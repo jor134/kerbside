@@ -1,7 +1,7 @@
 {
   "packageId": "com.jordanbreccia.pitside",
   "applicationId": "1783711359818317",
-  "host": "REPLACE_WITH_PITSIDE_WORKER_HOST",
+  "host": "pitside.jor134.workers.dev",
   "name": "PitSide",
   "launcherName": "PitSide",
   "display": "standalone",
@@ -15,8 +15,8 @@
   "enableNotifications": false,
   "enableMicrophone": true,
   "startUrl": "/?app=1",
-  "iconUrl": "https://REPLACE_WITH_PITSIDE_WORKER_HOST/icon-512.png?v=1",
-  "maskableIconUrl": "https://REPLACE_WITH_PITSIDE_WORKER_HOST/icon-512.png?v=1",
+  "iconUrl": "https://pitside.jor134.workers.dev/icon-512.png?v=1",
+  "maskableIconUrl": "https://pitside.jor134.workers.dev/icon-512.png?v=1",
   "splashScreenFadeOutDuration": 300,
   "signingKey": {
     "path": "./android.keystore",
@@ -26,7 +26,7 @@
   "appVersion": "1.0.0",
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
-  "webManifestUrl": "https://REPLACE_WITH_PITSIDE_WORKER_HOST/manifest.webmanifest",
+  "webManifestUrl": "https://pitside.jor134.workers.dev/manifest.webmanifest",
   "fallbackType": "customtabs",
   "features": {
     "horizonBilling": {
@@ -44,7 +44,7 @@
   "isChromeOSOnly": false,
   "isMetaQuest": true,
   "horizonOSAppMode": "immersive",
-  "fullScopeUrl": "https://REPLACE_WITH_PITSIDE_WORKER_HOST/",
+  "fullScopeUrl": "https://pitside.jor134.workers.dev/",
   "minSdkVersion": 23,
   "orientation": "landscape",
   "fingerprints": [
