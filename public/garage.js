@@ -1,4 +1,4 @@
-// Kerbside pit garage: a fully virtual team garage built around the circuit table, with the pit lane,
+// PitSide pit garage: a fully virtual team garage built around the circuit table, with the pit lane,
 // track and a grandstand out of the open front, and a pitwall stand across the pit lane you can jump to.
 // Full-size cars drive down the straight and through the pit lane from the live or replay data, and the
 // garage and pitwall screens show timing, the track map, weather and live camera views.

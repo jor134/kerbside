@@ -1,4 +1,4 @@
-// Kerbside relay: holds one connection to F1 live timing and fans it out to viewers.
+// PitSide relay: holds one connection to F1 live timing and fans it out to viewers.
 // Also keeps a shared store of circuit outlines, so every device can draw the track during a live session.
 import { DurableObject } from 'cloudflare:workers';
 import { weatherRequest, weatherRun } from './forecast-worker.js';
@@ -19,7 +19,7 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers
 async function videoProxy(request, url) {
   let target; try { target = new URL(url.searchParams.get('u') || ''); } catch (e) { return new Response('Bad address', { status: 400, headers: CORS }); }
   if (!/^https?:$/.test(target.protocol)) return new Response('Bad address', { status: 400, headers: CORS });
-  const h = new Headers({ 'User-Agent': 'Mozilla/5.0 (Kerbside room screen)' });
+  const h = new Headers({ 'User-Agent': 'Mozilla/5.0 (PitSide room screen)' });
   const range = request.headers.get('Range'); if (range) h.set('Range', range);
   let r; try { r = await fetch(target.toString(), { headers: h, redirect: 'follow' }); } catch (e) { return new Response('Couldn’t reach that address', { status: 502, headers: CORS }); }
   const ct = (r.headers.get('content-type') || '').toLowerCase();
@@ -89,7 +89,7 @@ export default {
       }));
       return new Response(r.body, { status: r.status, headers: { ...CORS, 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
-    return new Response('Kerbside relay is running.', { headers: CORS });
+    return new Response('PitSide relay is running.', { headers: CORS });
   },
   // Every 15 minutes (see [triggers] in wrangler.toml): check the circuit weather and send alerts;
   // once an hour, also save any circuit outlines still missing.
@@ -418,7 +418,7 @@ export class F1Relay extends DurableObject {
   }
 
   async connect() {
-    this.setStatus('connecting', 'Connecting to F1 live timing');
+    this.setStatus('connecting', 'Connecting to live timing');
     const tok = tokenFrom(this.env.F1TV_TOKEN);
     const headers = { 'User-Agent': 'BestHTTP', 'Accept-Encoding': 'gzip,identity' };
     if (tok) headers.Authorization = 'Bearer ' + tok;
@@ -433,27 +433,27 @@ export class F1Relay extends DurableObject {
       if (cookie) nh.Cookie = cookie;
       const n = await fetch(F1_BASE + '/negotiate?negotiateVersion=1', { method: 'POST', headers: nh });
       if (n.status === 401 || n.status === 403) {
-        throw new Error('F1 refused the token (HTTP ' + n.status + '). Paste a fresh F1 TV token into the F1TV_TOKEN secret.');
+        throw new Error('Live timing refused the connection (HTTP ' + n.status + ')');
       }
-      if (!n.ok) throw new Error('F1 negotiate failed (HTTP ' + n.status + ')');
+      if (!n.ok) throw new Error('Live timing negotiate failed (HTTP ' + n.status + ')');
       const c2 = cookiesFrom(n);
       if (c2) cookie = cookie ? cookie + '; ' + c2 : c2;
       const nj = await n.json();
       const id = nj.connectionToken || nj.connectionId;
-      if (!id) throw new Error('F1 negotiate returned no connection id');
+      if (!id) throw new Error('Live timing returned no connection id');
 
       const wh = { ...headers, Upgrade: 'websocket' };
       if (cookie) wh.Cookie = cookie;
       const r = await fetch(F1_BASE + '?id=' + encodeURIComponent(id), { headers: wh });
       const ws = r.webSocket;
-      if (!ws) throw new Error('F1 refused the WebSocket (HTTP ' + r.status + ')');
+      if (!ws) throw new Error('Live timing refused the WebSocket (HTTP ' + r.status + ')');
       ws.accept();
       this.upstream = ws;
       this.buf = '';
       this.handshaken = false;
       ws.addEventListener('message', e => this.onUpstream(e.data));
-      ws.addEventListener('close', e => { if (this.upstream === ws) this.upstreamLost('F1 closed the connection (' + e.code + ')'); });
-      ws.addEventListener('error', () => { if (this.upstream === ws) this.upstreamLost('F1 connection error'); });
+      ws.addEventListener('close', e => { if (this.upstream === ws) this.upstreamLost('Live timing closed the connection (' + e.code + ')'); });
+      ws.addEventListener('error', () => { if (this.upstream === ws) this.upstreamLost('Live timing connection error'); });
       ws.send(JSON.stringify({ protocol: 'json', version: 1 }) + RS);
       this.setStatus('connecting', 'Handshake sent');
     } catch (err) {
@@ -481,7 +481,7 @@ export class F1Relay extends DurableObject {
     this.pingTimer = setInterval(() => {
       if (!this.upstream) return;
       try { this.upstream.send(JSON.stringify({ type: 6 }) + RS); } catch (e) {}
-      if (this.lastMsgAt && Date.now() - this.lastMsgAt > 90000) this.upstreamLost('No data from F1 for 90 s');
+      if (this.lastMsgAt && Date.now() - this.lastMsgAt > 90000) this.upstreamLost('No live timing data for 90 s');
     }, 15000);
   }
 
@@ -513,9 +513,9 @@ export class F1Relay extends DurableObject {
         }
         this.retry = 0;
         const posNote = this.state['Position.z'] ? 'positions flowing' : 'waiting for positions';
-        this.setStatus('live', 'Subscribed to F1 live timing, ' + posNote);
+        this.setStatus('live', 'Following live timing, ' + posNote);
       } else if (m.type === 7) {
-        this.upstreamLost('F1 closed the session: ' + (m.error || 'no reason given'));
+        this.upstreamLost('Live timing closed the session: ' + (m.error || 'no reason given'));
         return;
       }
     }
@@ -716,7 +716,7 @@ export class HangRoom extends DurableObject {
   }
   async onPoker(id, p, m) {
     const err = e => { if (e) this.send(p.ws, { t: 'pk', a: 'err', msg: e }); return !!e; };
-    if (!p.pid) return err('Update Kerbside to play poker.');
+    if (!p.pid) return err('Update PitSide to play poker.');
     const T = this.table;
     switch (m.a) {
       case 'state': this.sendMe(p.pid); return this.pokerState();
@@ -757,14 +757,14 @@ export class HangRoom extends DurableObject {
       case 'open': {
         // Bets on the real race are the host's; a bet on a friends' drive race belongs to whoever hosts that race.
         if (m.kind !== 'race' && !host) return err('The host opens race bets.');
-        if (m.kind === 'race' && !p.pid) return err('Update Kerbside to open bets.');
+        if (m.kind === 'race' && !p.pid) return err('Update PitSide to open bets.');
         if (err(this.bets.open(String(m.kind), m.options, m.info))) return;
         this.bets.list[this.bets.list.length - 1].opener = p.pid || null;
         return this.pokerState();
       }
       case 'close': { const mk = this.bets.find(m.id); if (!mk || !(host || (mk.opener && mk.opener === p.pid))) return; this.bets.close(m.id); return this.pokerState(); }
       case 'place': {
-        if (!p.pid) return err('Update Kerbside to bet.');
+        if (!p.pid) return err('Update PitSide to bet.');
         await this.loadWallet(p.pid, p.name);
         const amt = Math.floor(+m.amt || 0), T = this.table, i = T.seatOf(p.pid);
         if (amt < 1 || amt > this.bal(p.pid)) return err('You don’t have that many chips.');

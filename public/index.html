@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kerbside</title>
+<title>PitSide</title>
 <meta name="description" content="Race positions on a model of the circuit, in your room.">
 <meta name="theme-color" content="#20262B">
 <script>
@@ -31,7 +31,7 @@ if (/[?&]reset\b/.test(location.search)) {
 window.__kbErr = function (msg) {
   var b = document.getElementById('kbErr');
   if (!b) { b = document.createElement('div'); b.id = 'kbErr'; b.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99;background:#D2342B;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:10px 12px;border-radius:8px;white-space:pre-wrap'; (document.body || document.documentElement).appendChild(b); }
-  b.textContent = 'Kerbside error: ' + msg + '\nOpen this page with ?reset at the end of the address to clear the saved copy.';
+  b.textContent = 'PitSide error: ' + msg + '\nOpen this page with ?reset at the end of the address to clear the saved copy.';
 };
 window.addEventListener('error', function (e) { window.__kbErr((e.message || 'unknown') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
 window.addEventListener('unhandledrejection', function (e) { var r = e.reason; if (r && /openf1|relay|imagery|outline/i.test(String(r.message || r))) return; });
@@ -139,7 +139,7 @@ body:not(.board-open) #board{display:none}
 <header id="bar">
   <div class="kerb"></div>
   <div class="barin">
-    <div class="brand">Kerbside</div>
+    <div class="brand">PitSide</div>
     <div id="status">Choose a session to begin</div>
     <div id="flag"></div>
     <button id="dockToggle" class="tog" aria-pressed="false">Menu</button>
@@ -162,27 +162,12 @@ body:not(.board-open) #board{display:none}
   </section>
 
   <section id="livePane" hidden>
-    <label>Relay address (leave blank to use this site)<input id="relayUrl" placeholder="This site" autocomplete="off"></label>
-    <label>Relay key<input id="relayKey" type="password" autocomplete="off"></label>
-    <button id="connectBtn" class="primary">Connect</button>
-    <button id="shareBtn" class="ghost">Share link with friends</button>
+    <!-- the store build talks to its own Worker with a built-in key: nothing to set up -->
+    <input id="relayUrl" type="hidden" value=""><input id="relayKey" type="hidden" value="ps-RW74y85U91u8">
+    <button id="connectBtn" class="primary">Follow the live race</button>
+    <button id="shareBtn" class="ghost">Invite friends</button>
     <label class="check" style="margin-top:10px"><input type="checkbox" id="forceEst"> Use estimated positions</label>
-    <p class="hint" id="liveHint">The relay forwards F1 live timing. Car positions need your F1 TV token on the relay.</p>
-    <details class="howto">
-      <summary>How to get your F1 TV token</summary>
-      <p>Do this on a computer in Chrome. The Quest browser has no developer tools.</p>
-      <ol>
-        <li>Go to <b>f1tv.formula1.com</b> and sign in with your F1 TV Pro account.</li>
-        <li>Press <b>F12</b> (Mac: <b>Cmd + Option + I</b>) to open DevTools.</li>
-        <li>Open the <b>Application</b> tab. If you can't see it, click <b>»</b> at the top of DevTools.</li>
-        <li>In the left column, expand <b>Storage → Cookies</b> and click each <b>formula1.com</b> entry until you find a cookie named <b>login-session</b>. Typing it into the filter box helps.</li>
-        <li>Click that row and copy the whole <b>Cookie Value</b> shown at the bottom. It's long; select all of it.</li>
-        <li>In the Cloudflare dashboard, open <b>Workers &amp; Pages → kerbside → Settings → Variables and Secrets</b>.</li>
-        <li>Edit the <b>F1TV_TOKEN</b> secret, paste the value, and click <b>Deploy</b>.</li>
-        <li>Press <b>Connect</b> here. The line above shows when the token expires.</li>
-      </ol>
-      <p>Repeat these steps when live positions stop and the relay says the token was refused. These steps are based on how F1's site worked when this was written and may change.</p>
-    </details>
+    <p class="hint" id="liveHint">Follows the cars on a model of the circuit during a live race weekend session, using public live timing. Positions are estimated when live positions aren't available.</p>
   </section>
 
   <section>
@@ -231,21 +216,19 @@ body:not(.board-open) #board{display:none}
     <div class="seg" id="lookSeg" style="margin-top:8px"><button data-look="team">Team garage</button><button data-look="casino">Casino</button></div>
     <div class="seg" id="spotSeg" style="margin-top:8px"><button data-spot="table">In the garage</button><button data-spot="pitwall">On the pitwall</button></div>
     <label class="check" style="margin-top:10px"><input type="checkbox" id="ptWinChk"> Window to my real room (headset)</label>
-    <p class="hint" id="envHint">In the pit garage, place your F1 TV browser window wherever you like, or cut a window through to your real TV.</p>
+    <p class="hint" id="envHint">In the pit garage, place your stream's browser window wherever you like, or cut a window through to your real TV.</p>
     <details class="howto" id="streamHowto">
-      <summary>Watch your F1 TV stream in the headset</summary>
+      <summary>Watch your race stream in the headset</summary>
       <ol>
         <li>Enter mixed reality or VR here and place the table.</li>
-        <li>Press <b>Open F1 TV</b> on the headset panel (or the link below). It opens in its own browser window, so Kerbside keeps running.</li>
-        <li>Sign in with your F1 TV account.</li>
-        <li>Choose <b>Watch live</b> on the session.</li>
-        <li>Make the player full screen.</li>
-        <li>Move the F1 TV window to the <b>left window slot</b>: grab the bar under the window and drag it left.</li>
-        <li>Minimize the Kerbside browser window. The table, garage and friends stay around you.</li>
-        <li>Back in Kerbside, raise <b>Broadcast delay</b> (Live tab) until the cars match the stream.</li>
+        <li>Press <b>Open a browser window</b> on the headset panel (or the link below). It opens in its own window, so PitSide keeps running.</li>
+        <li>Go to the streaming service you subscribe to and sign in.</li>
+        <li>Start the live session and make the player full screen.</li>
+        <li>Move that window to the <b>left window slot</b>: grab the bar under the window and drag it left.</li>
+        <li>Minimize the PitSide browser window. The table, garage and friends stay around you.</li>
+        <li>Back in PitSide, raise <b>Broadcast delay</b> (Live tab) until the cars match the stream.</li>
       </ol>
-      <p><a id="f1tvLink" href="https://f1tv.formula1.com" target="_blank" rel="noopener">Open F1 TV in a new window</a></p>
-      <p>If F1 TV won't open from inside the headset view, do steps 2 to 6 first in the normal browser, then come back to Kerbside and enter the headset view. Your browser windows, not Kerbside, decide where the stream can sit. These steps are based on the Quest browser as it works now and may change.</p>
+      <p><a id="f1tvLink" href="https://www.google.com" target="_blank" rel="noopener">Open a browser window</a></p>
     </details>
   </section>
 
@@ -448,7 +431,7 @@ function cacheTrack(tr) {
 // The relay keeps one copy of each circuit outline, so a device that has never seen a circuit
 // can still draw it during a live session, when OpenF1's free data is locked.
 function relayInfo() {
-  const key = store.get('relayKey', '') || ($('#relayKey') && $('#relayKey').value.trim());
+  const key = ($('#relayKey') && $('#relayKey').value.trim()) || store.get('relayKey', ''); // built into the store build
   if (!key) return null;
   const base = (store.get('relayUrl', '') || location.origin).replace(/\/+$/, '');
   return /^https?:/.test(base) ? { base, key } : null;
@@ -1078,7 +1061,7 @@ function refreshEnvUI() {
   const c = document.getElementById('ptWinChk'); if (c) { c.checked = App.ptWindow; c.disabled = App.env !== 'garage'; }
   const guest = window.KBHang && KBHang.active() && !KBHang.isHost();
   const h = document.getElementById('envHint');
-  if (h) h.textContent = guest ? 'The host chooses the surroundings in a hangout.' : 'In the pit garage, place your F1 TV browser window wherever you like, or cut a window through to your real TV.';
+  if (h) h.textContent = guest ? 'The host chooses the surroundings in a hangout.' : 'In the pit garage, place your stream\'s browser window wherever you like, or cut a window through to your real TV.';
 }
 function setScenery(on) {
   App.scenery = on; store.set('scenery', on); applyScenery();
@@ -1257,7 +1240,7 @@ async function loadSatellite(tr) {
       f = fitCircuit(tr, await loadOutlines());
       if (gen !== SAT.gen) return;
       const tol = Math.max(30, tr.extent * 0.012);
-      if (!f || f.rms > tol || f.sc < 0.85 || f.sc > 1.15) throw new Error('This circuit’s outline didn’t line up with the F1 data closely enough');
+      if (!f || f.rms > tol || f.sc < 0.85 || f.sc > 1.15) throw new Error('This circuit’s outline didn’t line up with the timing data closely enough');
       SAT.fits[ck] = f;
     }
     const mw = tr.w + tr.extent * 0.1, md = tr.d + tr.extent * 0.1;
@@ -1514,7 +1497,7 @@ const Live = {
     const typed = $('#relayUrl').value.trim().replace(/\/+$/, ''), key = $('#relayKey').value.trim();
     const base = typed || location.origin;
     if (!/^https?:\/\//.test(base)) { toast('The relay address must start with https://'); return; }
-    if (!key) { toast('Enter the relay key you set in Cloudflare.'); return; }
+    if (!key) { toast('Couldn’t reach the live timing service.'); return; }
     store.set('relayUrl', base); store.set('relayKey', key);
     Replay.gen++; Replay.sk = null; $('#transport').hidden = true; $('#delayPane').hidden = false;
     this.stop(); resetCars();
@@ -1526,7 +1509,7 @@ const Live = {
   open() {
     setStatus('Connecting to relay…');
     const ws = new WebSocket(this.url); this.ws = ws;
-    ws.onopen = () => { setStatus('Connected to relay. Waiting for F1 data…'); clearInterval(this.ping); this.ping = setInterval(() => { try { ws.send('ping'); } catch (e) {} }, 20000); };
+    ws.onopen = () => { setStatus('Connected. Waiting for live timing…'); clearInterval(this.ping); this.ping = setInterval(() => { try { ws.send('ping'); } catch (e) {} }, 20000); };
     ws.onmessage = e => { if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch (err) { return; } this.onMsg(m); };
     ws.onclose = e => {
       clearInterval(this.ping);
@@ -1540,7 +1523,7 @@ const Live = {
   stop() { this.wanted = false; if (this.ws) { const w = this.ws; this.ws = null; try { w.close(); } catch (e) {} } clearInterval(this.ping); },
   onMsg(m) {
     if (m.type === 'status') {
-      $('#liveHint').textContent = `Relay: ${m.detail}${m.tokenExpires ? `. Token expires ${new Date(m.tokenExpires).toLocaleString()}` : (m.tokenSet ? '' : '. No F1 TV token set')}.`;
+      $('#liveHint').textContent = `Relay: ${m.detail}${m.tokenExpires ? `. Token expires ${new Date(m.tokenExpires).toLocaleString()}` : ''}.`;
       if (m.status !== 'live') setStatus('Relay: ' + m.detail);
     } else if (m.type === 'init') {
       this.state = {};
@@ -1622,7 +1605,7 @@ const Live = {
     const mode = gps ? 'gps' : 'est';
     if (mode !== App.liveMode) {
       App.liveMode = mode;
-      if (this.lastPosRx || App.forceEst) toast(mode === 'gps' ? 'Live car positions are back.' : 'No live positions from F1. Showing estimated positions from timing gaps.', 6000);
+      if (this.lastPosRx || App.forceEst) toast(mode === 'gps' ? 'Live car positions are back.' : 'No live positions right now. Showing estimated positions from timing gaps.', 6000);
       for (const c of Cars.values()) c.estP = null;
     }
     const now = Date.now();
@@ -2056,10 +2039,10 @@ function drawChaseLabel() {
 const reticle = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.08, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xd2342b }));
 reticle.matrixAutoUpdate = false; reticle.visible = false; scene.add(reticle);
 
-function openF1TV() { // a separate window, so Kerbside keeps running
+function openF1TV() { // a separate window, so PitSide keeps running
   try { window.open('https://f1tv.formula1.com', '_blank', 'noopener'); }
-  catch (e) { toast('F1 TV didn’t open from here. Exit the headset view, use the link under Surroundings, then come back.', 7000); return; }
-  toast('F1 TV is opening in a new window. If nothing appears, exit the headset view and use the link under Surroundings.', 7000);
+  catch (e) { toast('The window didn’t open from here. Exit the headset view, use the link under Surroundings, then come back.', 7000); return; }
+  toast('A browser window is opening. Go to your stream there. If nothing appears, exit the headset view and use the link under Surroundings.', 7000);
 }
 function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 function drawXRPanel() {
@@ -2070,7 +2053,7 @@ function drawXRPanel() {
   for (let x = 0; x < UIW; x += 32) { c.fillStyle = (x / 32) % 2 ? '#E9E6DF' : '#D2342B'; c.fillRect(x, 0, 32, 12); }
   c.restore();
   c.textBaseline = 'alphabetic';
-  c.fillStyle = '#E9E6DF'; c.font = '700 44px "Barlow Condensed", sans-serif'; c.fillText('Kerbside', 32, 68);
+  c.fillStyle = '#E9E6DF'; c.font = '700 44px "Barlow Condensed", sans-serif'; c.fillText('PitSide', 32, 68);
   c.font = '500 24px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
   const ml = App.buffering ? 'Loading positions…' : (App.modeLabel || App.statusText || '');
   c.fillText(ml.length > 46 ? ml.slice(0, 45) + '…' : ml, 200, 64);
@@ -2153,18 +2136,18 @@ function drawXRPanel() {
   }
   if (window.KBWeather) { c.font = '600 24px "Barlow Condensed", sans-serif'; c.fillStyle = '#4F9FD9'; const t = KBWeather.headline(); c.fillText(t.length > 80 ? t.slice(0, 79) + '…' : t, 32, 900); }
   const y5 = 926;
-  btn(32, y5, 190, 'Open F1 TV', false, openF1TV);
+  btn(32, y5, 190, 'Stream window', false, openF1TV);
   const inGarage = App.env === 'garage' && window.KBGarage && KBGarage.setAway;
   if (inGarage) {
     const aw = KBGarage.atPitwall(); btn(UIW - 232, y5, 200, aw ? '‹ Back to garage' : 'Pitwall ›', aw, () => setSpot(!aw));
     btn(240, y5, 170, 'Casino', App.garageLook === 'casino', () => setLook(App.garageLook === 'casino' ? 'team' : 'casino'));
     c.font = '500 16px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
-    c.fillText('F1 TV: sign in, Watch live, full screen,', 428, y5 + 26);
-    c.fillText('left window slot, then minimize Kerbside.', 428, y5 + 48);
+    c.fillText('Your stream: sign in, play live, full screen,', 428, y5 + 26);
+    c.fillText('left window slot, then minimize PitSide.', 428, y5 + 48);
   } else {
     c.font = '500 19px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
     c.fillText('Sign in, choose Watch live, make the player full screen,', 240, y5 + 26);
-    c.fillText('move it to the left window slot, then minimize Kerbside.', 240, y5 + 50);
+    c.fillText('move it to the left window slot, then minimize PitSide.', 240, y5 + 50);
   }
   const y6 = 1012, room = window.KBHang && KBHang.active() && KBHang.code ? KBHang.code() : '';
   btn(32, y6, 250, window.KBHang && KBHang.active() && KBHang.others && KBHang.others() > 0 ? 'Race friends here' : 'Drive this circuit', false, driveFromHeadset);
@@ -2847,15 +2830,14 @@ $('#shareBtn').onclick = async () => {
   const typed = $('#relayUrl').value.trim().replace(/\/+$/, '');
   const link = location.origin + location.pathname + '#key=' + encodeURIComponent(key) + (typed && typed !== location.origin ? '&relay=' + encodeURIComponent(typed) : '');
   try {
-    if (navigator.share) { await navigator.share({ title: 'Kerbside', text: 'Live F1 positions on a model of the circuit', url: link }); return; }
-    await navigator.clipboard.writeText(link); toast('Link copied. Anyone with it can watch live through your relay.');
+    if (navigator.share) { await navigator.share({ title: 'PitSide', text: 'Follow the race with me in PitSide', url: link }); return; }
+    await navigator.clipboard.writeText(link); toast('Link copied. Send it to friends.');
   } catch (e) { if (e && e.name !== 'AbortError') prompt('Copy this link:', link); }
 };
 (function joinFromLink() {
   const h = new URLSearchParams(location.hash.slice(1));
   const key = h.get('key'); if (!key) return;
-  $('#relayKey').value = key; store.set('relayKey', key);
-  const relay = h.get('relay'); if (relay) { $('#relayUrl').value = relay; store.set('relayUrl', relay); }
+  /* the store build ignores keys and relay addresses in links: it always uses its own */
   history.replaceState(null, '', location.pathname + location.search);
   const hang = (h.get('hang') || '').toUpperCase();
   if (/^[A-Z]{4}$/.test(hang)) { // a hangout invite: open the room card; joining needs a tap for the microphone
@@ -2865,7 +2847,7 @@ $('#shareBtn').onclick = async () => {
   showSource('live');
   Live.connect();
 })();
-$('#relayUrl').value = store.get('relayUrl', ''); $('#relayKey').value = store.get('relayKey', '');
+store.set('relayUrl', ''); store.set('relayKey', $('#relayKey').value); // the store build always uses its own Worker and built-in key
 document.querySelectorAll('#srcSeg button').forEach(b => b.onclick = () => showSource(b.dataset.src));
 document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = () => setView(b.dataset.view));
 $('#chaseSel').onchange = e => setChase(e.target.value);
@@ -2992,7 +2974,7 @@ $('#driveBtn').onclick = async () => {
 let installEvt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; });
 $('#installBtn').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#installBtn').hidden = true; };
-addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('Kerbside installed.'); });
+addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('PitSide installed.'); });
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 </script>
 </body>

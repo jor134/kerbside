@@ -1,4 +1,4 @@
-// Kerbside service worker: keeps an offline copy of the app shell and satellite tiles.
+// PitSide service worker: keeps an offline copy of the app shell and satellite tiles.
 // The page itself is always fetched fresh when online, so a stale copy can't break a new version.
 const CACHE = 'kerbside-v77';
 const TILES = 'kerbside-tiles';
@@ -35,7 +35,7 @@ self.addEventListener('fetch', e => {
         return r;
       } catch (err) {
         const hit = await caches.match('/');
-        return (await clean(hit)) || new Response('<p style="font:16px system-ui;padding:20px">Kerbside is offline and has no saved copy yet.</p>', { headers: { 'content-type': 'text/html' } });
+        return (await clean(hit)) || new Response('<p style="font:16px system-ui;padding:20px">PitSide is offline and has no saved copy yet.</p>', { headers: { 'content-type': 'text/html' } });
       }
     })());
     return;
@@ -51,8 +51,8 @@ self.addEventListener('fetch', e => {
 
 // Weather alerts from the Worker
 self.addEventListener('push', e => {
-  let m = {}; try { m = e.data ? e.data.json() : {}; } catch (err) { m = { title: 'Kerbside', body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(m.title || 'Kerbside weather', {
+  let m = {}; try { m = e.data ? e.data.json() : {}; } catch (err) { m = { title: 'PitSide', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(m.title || 'PitSide weather', {
     body: m.body || '', tag: m.tag || 'kerbside', renotify: !!m.urgent, icon: 'icon-192.png', badge: 'icon-192.png', data: { url: m.url || '/' }
   }));
 });

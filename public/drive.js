@@ -1,4 +1,4 @@
-// Kerbside drive mode. Loaded on demand by index.html, so the viewer stays light.
+// PitSide drive mode. Loaded on demand by index.html, so the viewer stays light.
 // Race on the loaded circuit: time trial, the real field's fastest laps as ghosts,
 // computer rivals, or friends online with a room code. Works on iPad and in the Quest 3 headset.
 (function () {

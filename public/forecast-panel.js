@@ -1,4 +1,4 @@
-// Kerbside circuit weather: the next Grand Prix forecast in the menu, on a sign at the table and on the
+// PitSide circuit weather: the next Grand Prix forecast in the menu, on a sign at the table and on the
 // headset panel, plus push alerts (rain for a session, daily forecast, rain within the hour, severe weather,
 // any change). Forecasts and alerts come from the Worker every 15 minutes; this file only shows them.
 (function () {
@@ -79,12 +79,12 @@ const isApple = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 function hint() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-    if (isApple() && !standalone()) return 'On iPad and iPhone, alerts need the Home Screen app: tap Share, then Add to Home Screen, and open Kerbside from there.';
+    if (isApple() && !standalone()) return 'On iPad and iPhone, alerts need the Home Screen app: tap Share, then Add to Home Screen, and open PitSide from there.';
     return 'This browser can’t receive alerts. The forecast still shows here, on the table and in the headset.';
   }
   if (typeof Notification !== 'undefined' && Notification.permission === 'denied') return 'Notifications are blocked for this site. Allow them in the browser or system settings, then try again.';
   if (!store.get('relayKey', '')) return 'Alerts use your relay. Enter the relay key under Live (or open a share link) first.';
-  return store.get('wx:on', false) ? 'Alerts are on for this device. Checked every 15 minutes.' : 'Alerts arrive even when Kerbside is closed. Each device turns them on separately.';
+  return store.get('wx:on', false) ? 'Alerts are on for this device. Checked every 15 minutes.' : 'Alerts arrive even when PitSide is closed. Each device turns them on separately.';
 }
 
 /* ---------------- Push subscription ---------------- */

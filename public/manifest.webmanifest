@@ -1,7 +1,7 @@
 {
-  "name": "Kerbside",
-  "short_name": "Kerbside",
-  "description": "Race positions on a model of the circuit, in your room.",
+  "name": "PitSide",
+  "short_name": "PitSide",
+  "description": "A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

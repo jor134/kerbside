@@ -1,4 +1,4 @@
-/* Kerbside tutorial, for someone who has never used the app (or a headset) before.
+/* PitSide tutorial, for someone who has never used the app (or a headset) before.
    - First visit: a short card on the screen explains the headset basics, with Start and Skip.
    - In the headset: a floating card walks through the basics one step at a time. Each step waits until you've
      actually done the thing (pinched a button, moved a window, recentred, teleported, sat down, looked at your
@@ -23,7 +23,7 @@
   // need(): true once the step is done (null: an information step, read it and pinch Next)
   // skip(): true if the step doesn't apply right now, so the tour passes over it
   const STEPS = [
-    { title: 'Welcome to Kerbside', body: () => [
+    { title: 'Welcome to PitSide', body: () => [
         'This short tour shows you how to get around in the headset and how to play poker, with practice bots or with friends.',
         usingHands() ? 'Hand tracking is on: point with your hand, and touch your thumb to your index finger (a pinch) to press things.'
           : usingPads() ? 'Tip: hand tracking works best here. Put the controllers down and wait a moment; the headset switches to your hands. (If it doesn’t: Quest Settings → Movement tracking → Hand tracking.) With controllers, the trigger presses things.'
@@ -189,8 +189,8 @@
     const xrOK = () => { const b = document.getElementById('xrBtn'); return b && !b.disabled; };
     d.innerHTML = `<div style="max-width:520px;background:var(--tarmac-2,#2a3136);border:1px solid var(--tarmac-3,#3a454c);border-radius:12px;padding:22px 24px;color:var(--chalk,#E9E6DF);font:15px/1.5 Barlow,sans-serif">
       <div style="height:8px;margin:-22px -24px 16px;border-radius:12px 12px 0 0;background:repeating-linear-gradient(90deg,#E9E6DF 0 32px,#D2342B 32px 64px)"></div>
-      <h2 style="font:700 30px/1.1 'Barlow Condensed',sans-serif;margin:0 0 10px">Welcome to Kerbside</h2>
-      <p style="margin:0 0 10px">Watch Formula 1 races in 3D on a table in front of you, hang out with friends, and play poker in a casino garage while the race is on.</p>
+      <h2 style="font:700 30px/1.1 'Barlow Condensed',sans-serif;margin:0 0 10px">Welcome to PitSide</h2>
+      <p style="margin:0 0 10px">Race the real-world circuits with friends, follow live races on a 3D model of the circuit, watch together on a big screen, and play poker in a casino garage while the race is on.</p>
       <p style="margin:0 0 6px"><b>First time in a headset?</b></p>
       <ol style="margin:0 0 12px;padding-left:20px;color:var(--muted,#94A1A8)">
         <li>Clear a little space around you and sit or stand comfortably.</li>

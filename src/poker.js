@@ -1,4 +1,4 @@
-// Kerbside poker: no-limit Texas hold'em and race side bets for the hangout, played for chips with no
+// PitSide poker: no-limit Texas hold'em and race side bets for the hangout, played for chips with no
 // cash value. The hangout server (HangRoom) owns the table, so hole cards only ever go to the player
 // they belong to. Pure logic, no network or storage: time and randomness are passed in so it can be tested.
 

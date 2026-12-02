@@ -1,7 +1,7 @@
 /* The room screen: a cinema-sized screen on the garage's right wall that everyone in a room sees and hears.
    Anyone in the room can put something on it, three ways:
    - Share a tab (from a computer): the picture and sound of a browser tab go to everyone over the room's own
-     voice connections (hang.js does the sending). Copy-protected sites (F1 TV, Netflix...) usually share as black.
+     voice connections (hang.js does the sending). Copy-protected sites (paid streaming services) usually share as black.
    - Play a link: a direct video or live-stream address (.m3u8 or .mp4, not a web page). Everyone's app plays
      it itself, in step; if the site won't let other pages play it, it goes through the Worker (/vproxy).
    - Room browser: a cloud Chrome (Hyperbeam, started by the room on the Worker) streamed onto the screen. Point
@@ -335,7 +335,7 @@
   }
   async function playCopied() {
     try { const t = await navigator.clipboard.readText(); if (t && /^https?:\/\//i.test(t.trim())) return playLink(t); toast('Copy a stream link first (in the browser, before entering the headset), then pinch Play copied link.', 6000); }
-    catch (e) { toast('This browser didn’t let Kerbside read the clipboard. Use Play a link in Watch with friends instead.', 6000); }
+    catch (e) { toast('This browser didn’t let PitSide read the clipboard. Use Play a link in Watch with friends instead.', 6000); }
   }
   function stop() { if (window.KBHang && KBHang.sharing()) KBHang.stopShare(); sendScreen({ a: 'stop' }); }
   async function share() {

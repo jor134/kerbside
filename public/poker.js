@@ -1,4 +1,4 @@
-// Kerbside poker: no-limit hold'em and race side bets with friends in a hangout, for chips with no cash
+// PitSide poker: no-limit hold'em and race side bets with friends in a hangout, for chips with no cash
 // value. The hangout server deals and keeps the chips; this file draws the table in the casino garage,
 // handles hands and controllers in the headset, and shows a poker panel on flat screens.
 // Loaded on demand by index.html.

@@ -1,4 +1,4 @@
-// Kerbside circuit weather: forecasts for the next Grand Prix and push alerts to anyone who turns them on.
+// PitSide circuit weather: forecasts for the next Grand Prix and push alerts to anyone who turns them on.
 // Runs inside the relay Durable Object every 15 minutes (see [triggers] in wrangler.toml).
 // Weather: Open-Meteo (free, no key). Schedule: OpenF1. Alerts: standard Web Push, signed with keys
 // the Worker makes for itself on first use (VAPID), so there's nothing to set up in Cloudflare.
@@ -318,7 +318,7 @@ export async function weatherRequest(storage, request, url) {
     await storage.put(k, { sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, prefs, tz, dailySent: old && old.dailySent, since: (old && old.since) || Date.now() });
     if (b.origin && /^https:\/\//.test(b.origin)) await storage.put('wx:origin', b.origin);
     if (b.test) {
-      const v = await vapidKeys(storage), r = await sendPush(v, (await storage.get(k)).sub, { title: '🏁 Kerbside weather alerts are on', body: 'You’ll get the alerts you picked for each Grand Prix weekend.', tag: 'wx-test', url: '/?weather=1' }, (await storage.get('wx:origin')) || 'mailto:kerbside@invalid.example');
+      const v = await vapidKeys(storage), r = await sendPush(v, (await storage.get(k)).sub, { title: '🏁 PitSide weather alerts are on', body: 'You’ll get the alerts you picked for each Grand Prix weekend.', tag: 'wx-test', url: '/?weather=1' }, (await storage.get('wx:origin')) || 'mailto:kerbside@invalid.example');
       return Response.json({ ok: true, test: r });
     }
     return Response.json({ ok: true });

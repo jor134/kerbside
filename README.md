@@ -1,4 +1,17 @@
-# Kerbside
+# PitSide (store build)
+
+This is the **quest-store** branch: the Meta Horizon Store build of the app, called **PitSide**. It deploys to its own
+Cloudflare Worker, **pitside** (workers.dev address for now), and is packaged for the store as
+`com.jordanbreccia.pitside`. `main` stays the private development build (Kerbside) on the **kerbside** Worker.
+
+Store build differences:
+- Uses its own Worker with a built-in relay key (no relay address or key to type; links can't point it elsewhere).
+- No personal F1 TV token: the **F1TV_TOKEN** secret must stay unset on the pitside Worker. Without it, car positions
+  fall back to estimates from the timing gaps when live positions aren't available.
+- On-screen wording is neutral ("live timing", "your race stream"); no "F1" or "Formula 1" in app text, listing or art.
+- Planned: the shared screen (tab share, links, cloud browser) is the paid unlock; race tracking stays free.
+
+# PitSide
 
 One GitHub repo, one Cloudflare Worker. The Worker serves the app, runs the F1 live-timing relay, stores shared circuit outlines, and hosts online drive races and watch-together rooms.
 
@@ -37,7 +50,7 @@ public/icon-512.png
 The menu's **Circuit weather** section shows the forecast for each session of the next Grand Prix (in your own time zone), with a matching sign at the table and a line on the headset panel. The Worker checks every 15 minutes, from 9 days before the weekend.
 
 - **Turn on alerts** on each device you want them on. Pick any of: rain expected during a session, a daily 8 am forecast on race weekends, rain at the circuit within the hour, strong wind (gusts 60 km/h+), heat (35 °C+) or storms, and any change in a session's forecast. More than three at once arrive as one summary.
-- iPad and iPhone: alerts only work from the Home Screen app (Share → Add to Home Screen, then open Kerbside from there).
+- iPad and iPhone: alerts only work from the Home Screen app (Share → Add to Home Screen, then open PitSide from there).
 - Anyone with your relay key (your share link) can turn alerts on. Nothing to set up in Cloudflare: the Worker makes its own signing keys the first time.
 - Forecasts: Open-Meteo, for the town the circuit is named after (within about 10 km of the track). Schedule: OpenF1.
 - Check it any time at `/weather`; force a check with `/weather/run?key=<RELAY_KEY>`.
@@ -77,15 +90,15 @@ Under View → Surroundings, choose **Pit garage** for a fully virtual team gara
 
 - In the headset, place the table first (you see your real room while placing), then the garage forms around it. Turning the table doesn't turn the garage; **Turn garage** on the headset panel does.
 - Your F1 TV browser window can float anywhere over it, as usual in the Quest browser:
-  1. Enter mixed reality or VR in Kerbside and place the table.
+  1. Enter mixed reality or VR in PitSide and place the table.
   2. Press **Open F1 TV** on the headset panel (or use the link under Surroundings → "Watch your F1 TV stream in the headset"). It opens in its own window.
   3. Sign in, choose **Watch live**, and make the player full screen.
-  4. Move the F1 TV window to the left window slot, then minimize the Kerbside window.
+  4. Move the F1 TV window to the left window slot, then minimize the PitSide window.
   5. Set **Broadcast delay** on the Live tab until the cars match the stream.
 
   If F1 TV won't open from inside the headset view, do steps 2 to 4 in the normal browser first, then enter the headset view.
 - **TV window** cuts a window through the garage to your real room, so you can watch your real TV. **Place window**: point at the TV and pull the trigger. **Size** cycles small, medium and large. Needs mixed reality (passthrough).
-- **Screens.** The garage video wall shows timing, the track map, an onboard camera and the circuit weather. The pitwall row adds a TV-style helicopter camera. The onboard follows the car you're following; the TV camera follows the leader. These are Kerbside's own views of the 3D circuit: F1 TV's video can't be drawn into the scene.
+- **Screens.** The garage video wall shows timing, the track map, an onboard camera and the circuit weather. The pitwall row adds a TV-style helicopter camera. The onboard follows the car you're following; the TV camera follows the leader. These are PitSide's own views of the 3D circuit: F1 TV's video can't be drawn into the scene.
 - **Pitwall.** Choose **Pitwall ›** on the headset panel (or **On the pitwall** under Surroundings) to jump across the pit lane onto your team's stand; **‹ Back to garage** returns you. On an iPad or phone, drag to look around and pinch to zoom.
 - **Cars.** Every car within about 270 m of the start/finish line drives past full size at its real speed, from the live or replay positions. Cars the timing shows in the pits use the pit lane, and stop in the working lane for their stop, at their real place along the pit lane.
 - In a hangout, the host's choice of surroundings applies to everyone. The TV window and where you stand (garage or pitwall) stay personal; friends see you on the pitwall when you go there.

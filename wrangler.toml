@@ -1,4 +1,4 @@
-name = "kerbside"
+name = "pitside"
 main = "src/worker.js"
 compatibility_date = "2025-09-01"
 keep_vars = true

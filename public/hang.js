@@ -1,4 +1,4 @@
-// Kerbside hangout: watch together with friends, with voice chat. Loaded on demand by index.html.
+// PitSide hangout: watch together with friends, with voice chat. Loaded on demand by index.html.
 // Everyone sees the same race around their own table; people show up as avatars where they stand
 // (headset) or in a seat (iPad and phone). Voice goes device to device, through TURN when needed.
 (function () {
@@ -666,7 +666,7 @@ const UI = {
       h += `<p class="sub" style="margin-top:8px"><b style="color:var(--chalk)">Room screen</b> (garage wall)${H.screenLock ? ' 🔒 locked' : ''}${scr ? ' · ' + (scr.mode === 'share' ? escapeHtml(scr.name || 'A friend') + ' is sharing a tab' : scr.mode === 'browser' ? 'the room browser is open' : 'playing a link from ' + escapeHtml(scr.name || 'a friend')) : ': nothing on'}</p>`;
       h += `<div class="row">${scr && scr.mode === 'browser' ? '<button class="b on" data-act="usebrowser">Use the browser</button>' : '<button class="b" data-act="browser">Open browser</button>'}${sc && sc.canShare() ? `<button class="b ${H.share ? 'on' : ''}" data-act="share">${H.share ? 'Stop sharing' : 'Share a tab'}</button>` : ''}</div>`;
       h += `<div class="row"><button class="b" data-act="link">Play a link</button>${scr ? '<button class="b" data-act="scrstop">Stop the screen</button>' : ''}<button class="b ${H.screenLock ? 'on' : ''}" data-act="scrlock">${H.screenLock ? '🔓 Unlock' : '🔒 Lock'}</button></div>`;
-      if (scr && scr.mode === 'browser' && sc && sc.failed()) h += `<div class="row"><button class="b" data-act="testlink">Test the browser link</button></div><p class="sub">Opens the cloud browser on its own in a new tab. If it works there, the problem is in Kerbside; if it doesn’t, it’s the Hyperbeam session or key.</p>`;
+      if (scr && scr.mode === 'browser' && sc && sc.failed()) h += `<div class="row"><button class="b" data-act="testlink">Test the browser link</button></div><p class="sub">Opens the cloud browser on its own in a new tab. If it works there, the problem is in PitSide; if it doesn’t, it’s the Hyperbeam session or key.</p>`;
       if (!isHost()) h += `<label class="chk"><input type="checkbox" data-act="follow" ${me.follow ? 'checked' : ''}> Follow what the host watches</label>`;
     }
     h += `<p class="sub" style="margin-top:8px">Hangout build ${HANG_BUILD}</p>`;
@@ -698,7 +698,7 @@ const UI = {
     else if (a === 'invite') {
       const link = inviteLink(); if (!link) return;
       try {
-        if (navigator.share) { await navigator.share({ title: 'Kerbside', text: 'Watch the race with me in room ' + H.code, url: link }); return; }
+        if (navigator.share) { await navigator.share({ title: 'PitSide', text: 'Watch the race with me in room ' + H.code, url: link }); return; }
         await navigator.clipboard.writeText(link); toast('Invite link copied. It includes your relay key.');
       } catch (e) { if (e && e.name !== 'AbortError') prompt('Copy this invite link:', link); }
     }
