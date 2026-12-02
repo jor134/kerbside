@@ -1,29 +1,27 @@
-# The racing-driver avatar: turns the detailed Sketchfab driver (suit, gloves, HANS, helmet) into one light,
-# skinned mesh for the headset (public/models/driver/driver.glb).
-#  - Parts that can't be seen or carry brand marks are dropped (face and eyes inside the helmet, clear
-#    covers, tear-offs, the visor decal and stickers, logo patch, tag).
-#  - Five materials: suit, gloves and helmet keep their (white) textures so each person's colour tints them;
-#    everything else (HANS, straps, padding, balaclava) is baked to vertex colours; the visor is dark glass. All drawn double-sided, like the source.
-#  - Each material group is simplified with quadric edge collapses that keep original vertices (tools/qem.c
-#    `keep` mode), so texture coordinates, normals and skin weights carry across.
-#  - Skinned to 15 bones (pelvis, chest, head, and upper arm / forearm / hand / thigh / shin / foot per side)
-#    by distance to each bone, blending smoothly across each joint. The rest pose is the model's own seated
-#    driving pose; the app bends it into whatever pose it needs. Joint positions go in asset.extras.
-# usage: gcc -O2 -o /tmp/qem tools/qem.c -lm && python3 tools/driver_model.py driver_src.glb public/models/driver/driver.glb
-import json, struct, sys, io, os, subprocess, tempfile
+# The racing-driver avatar: turns "Race Car Driver - Low Poly" (tomkart, Sketchfab, CC BY 4.0) into one skinned mesh
+# for the headset (public/models/driver/driver.glb).
+#  - The face inside the helmet is dropped (never seen).
+#  - Five parts: suit, gloves and helmet keep their textures, turned to light greys (each pixel's brightness, so red
+#    and white panels both go light and black stays black), so each person's colour tints them; the HANS collar is
+#    baked to vertex colours; the visor and its strip are dark glass.
+#  - Scaled to 1.8 m, feet on the floor, turned to face -z like everything else in three.js.
+#  - Skinned to 15 bones (pelvis, chest, head, and upper arm / forearm / hand / thigh / shin / foot per side) by
+#    distance to each bone, blending smoothly across each joint. The joints are measured from the model's own
+#    limb parts (each part's two ends along its length); the rest pose is the model's standing A-pose. The app
+#    bends it into whatever pose it needs. Joint positions go in asset.extras.
+# usage: python3 tools/driver_model.py driver_src.glb public/models/driver/driver.glb
+import json, struct, sys, io, os
 import numpy as np
 from PIL import Image
 
-src, dst = sys.argv[1], sys.argv[2]; QEM = '/tmp/qem'
+src, dst = sys.argv[1], sys.argv[2]; HEIGHT = 1.8
 b = open(src, 'rb').read(); L = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + L]); B = b[20 + L + 8:]
-
 def acc(i):
     a = j['accessors'][i]; bv = j['bufferViews'][a['bufferView']]
     dt = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5121: np.uint8}[a['componentType']]; n = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}[a['type']]
     st = bv.get('byteStride'); off = bv.get('byteOffset', 0) + a.get('byteOffset', 0); isz = np.dtype(dt).itemsize
     if st and st != n * isz:
-        raw = np.frombuffer(B, np.uint8, st * a['count'], off).reshape(a['count'], st)[:, :n * isz]
-        return np.frombuffer(raw.tobytes(), dt).reshape(-1, n)
+        raw = np.frombuffer(B, np.uint8, st * a['count'], off).reshape(a['count'], st)[:, :n * isz]; return np.frombuffer(raw.tobytes(), dt).reshape(-1, n)
     return np.frombuffer(B, dt, a['count'] * n, off).reshape(-1, n)
 def node_mat(n):
     if 'matrix' in n: return np.array(n['matrix']).reshape(4, 4).T
@@ -43,106 +41,100 @@ def image(ti):
         images[s] = Image.open(io.BytesIO(B[o:o + bv['byteLength']])).convert('RGB')
     return images[s]
 
-DROP = ('Eyes', 'FACE', 'Clear_Wing', 'Comms_Clear', 'TearOff', 'Visor_Decal', 'VISOR_Sticker', 'Logo', 'Tag_HR')
 parts = []
-def walk(ni, M):
-    n = j['nodes'][ni]; W = M @ node_mat(n)
+def walk(ni, M, name):
+    n = j['nodes'][ni]; W = M @ node_mat(n); nm = n.get('name') or ''
+    if not nm.startswith('Object'): name = nm
     if 'mesh' in n:
-        name = j['meshes'][n['mesh']]['name']
-        if not any(d in name for d in DROP):
-            for p in j['meshes'][n['mesh']]['primitives']:
-                P = acc(p['attributes']['POSITION']).astype(float); P = (np.c_[P, np.ones(len(P))] @ W.T)[:, :3] * 100
-                N = acc(p['attributes']['NORMAL']).astype(float) @ W[:3, :3].T; N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-12
-                UV = acc(p['attributes']['TEXCOORD_0']).astype(float)
-                m = j['materials'][p['material']]; ti = m.get('pbrMetallicRoughness', {}).get('baseColorTexture', {}).get('index')
-                parts.append(dict(name=name, P=P, N=N, UV=UV, I=acc(p['indices']).reshape(-1, 3).astype(np.int64), tex=ti))
-    for c in n.get('children', []): walk(c, W)
-for r in j['scenes'][j.get('scene', 0)]['nodes']: walk(r, np.eye(4))
-# face -z like everything else in three.js (a half turn about y)
-for p in parts: p['P'][:, 0] *= -1; p['P'][:, 2] *= -1; p['N'][:, 0] *= -1; p['N'][:, 2] *= -1
+        for p in j['meshes'][n['mesh']]['primitives']:
+            m = j['materials'][p['material']]['name']
+            if m == 'RT_DRIVER_Face': continue
+            P = acc(p['attributes']['POSITION']).astype(float); P = (np.c_[P, np.ones(len(P))] @ W.T)[:, :3]
+            N = acc(p['attributes']['NORMAL']).astype(float) @ W[:3, :3].T; N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-12
+            parts.append(dict(name=name, mat=m, P=P, N=N, UV=acc(p['attributes']['TEXCOORD_0']).astype(float), I=acc(p['indices']).reshape(-1, 3).astype(np.int64),
+                              tex=j['materials'][p['material']]['pbrMetallicRoughness']['baseColorTexture']['index']))
+    for c in n.get('children', []): walk(c, W, name)
+for r in j['scenes'][j.get('scene', 0)]['nodes']: walk(r, np.eye(4), '')
 
-# joints, measured on the model (seated driving pose), after the half turn; side +1 is the right (x > 0)
-def side(x, y, z, sd): return np.array([sd * x, y, -z])
-JT = {'pelvis': np.array([0, 0.52, -0.03]), 'waist': np.array([0, 0.78, -0.03]), 'neck': np.array([0, 1.10, 0.0]), 'eye': np.array([0, 1.27, -0.07])}
-for sd, k in ((1, 'R'), (-1, 'L')):
-    JT['sh' + k] = side(0.19, 1.04, 0.0, sd); JT['el' + k] = side(0.23, 1.02, 0.22, sd); JT['wr' + k] = side(0.26, 1.02, 0.44, sd); JT['hand' + k] = side(0.28, 1.03, 0.70, sd)
-    JT['hip' + k] = side(0.10, 0.55, 0.05, sd); JT['kn' + k] = side(0.12, 0.66, 0.46, sd); JT['an' + k] = side(0.15, 0.56, 0.84, sd); JT['toe' + k] = side(0.15, 0.60, 1.0, sd)
+# into the app's frame: 1.8 m tall, feet at y = 0, centred, facing -z (a half turn about y); side +1 is the right (x > 0)
+allP = np.vstack([p['P'] for p in parts]); lo, hi = allP.min(0), allP.max(0); S = HEIGHT / (hi[1] - lo[1])
+def to_app(P): Q = (P - np.array([(lo[0] + hi[0]) / 2, lo[1], 0])) * S; return np.c_[-Q[:, 0], Q[:, 1], -Q[:, 2]]
+for p in parts: p['P'] = to_app(p['P']); p['N'] = np.c_[-p['N'][:, 0], p['N'][:, 1], -p['N'][:, 2]]
+
+# joints from the limb parts: each part's ends along its main axis (the mean of the 15% of points nearest each end)
+def ends(P, up_first=True):
+    c = P.mean(0); _, _, V = np.linalg.svd(P - c); ax = V[0]
+    if (ax[1] < 0) == up_first: ax = -ax
+    t = (P - c) @ ax; k = max(3, len(P) // 7); o = np.argsort(t)
+    return P[o[-k:]].mean(0), P[o[:k]].mean(0) # (end along +ax, end along -ax)
+def part(name): return np.vstack([p['P'] for p in parts if p['name'] == name])
+LIMB = {'R': {'upper': 'DRIVER:polymsh_detached5_10', 'fore': 'DRIVER:polymsh_extracted4_9', 'hand': 'DRIVER:polymsh_extracted5_8',
+              'thigh': 'DRIVER:Driver_Body1_19', 'shin': 'DRIVER:polymsh_extracted6_18', 'foot': 'DRIVER:polymsh_extracted7_17'},
+        'L': {'upper': 'DRIVER:polymsh_detached1_7', 'fore': 'DRIVER:polymsh_extracted_6', 'hand': 'DRIVER:polymsh_extracted3_5',
+              'thigh': 'DRIVER:Driver_Body_16', 'shin': 'DRIVER:polymsh_extracted8_15', 'foot': 'DRIVER:polymsh_extracted9_14'}}
+JT = {}
+for k, L_ in LIMB.items():
+    assert part(L_['upper'])[:, 0].mean() * (1 if k == 'R' else -1) > 0, 'sides are swapped'
+    sh, el1 = ends(part(L_['upper'])); el2, wr1 = ends(part(L_['fore'])); wr2, tip = ends(part(L_['hand']))
+    JT['sh' + k] = sh; JT['el' + k] = (el1 + el2) / 2; JT['wr' + k] = (wr1 + wr2) / 2; JT['hand' + k] = tip
+    hip, kn1 = ends(part(L_['thigh'])); kn2, an1 = ends(part(L_['shin']))
+    F = part(L_['foot']); toe = F[np.argsort(F[:, 2])[:max(3, len(F) // 7)]].mean(0) # the front of the foot (towards -z)
+    JT['hip' + k] = hip; JT['kn' + k] = (kn1 + kn2) / 2; JT['an' + k] = an1; JT['toe' + k] = toe
+for k in 'LR': JT['sh' + k][1] -= 0.03; JT['hip' + k][1] -= 0.02 # just inside the tops of the parts
+for k in 'LR': JT['hip' + k][2] = JT['kn' + k][2] # the thigh parts bulge at the front: hips sit above the knees, in line with the body
+hips = (JT['hipL'] + JT['hipR']) / 2; shoulders = (JT['shL'] + JT['shR']) / 2
+helm = np.vstack([p['P'] for p in parts if p['mat'].startswith('RT_Hel') or p['mat'].startswith('RT_HELMET')])
+hips = (JT['hipL'] + JT['hipR']) / 2
+JT['pelvis'] = np.array([0, hips[1] + 0.04, hips[2]]); JT['waist'] = np.array([0, hips[1] + 0.3 * (shoulders[1] - hips[1]), (hips[2] + shoulders[2]) / 2])
+JT['neck'] = np.array([0, shoulders[1] + 0.03, shoulders[2]])
+JT['eye'] = np.array([0, helm[:, 1].min() + 0.55 * (helm[:, 1].max() - helm[:, 1].min()), helm[:, 2].min() + 0.35 * (helm[:, 2].max() - helm[:, 2].min())])
+for k, v in sorted(JT.items()): print(f'  {k:7s} {np.round(v, 3)}')
+
 BONES = ['pelvis', 'chest', 'head', 'upperL', 'foreL', 'handL', 'upperR', 'foreR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR']
 SEG = {'pelvis': ('pelvis', 'waist'), 'chest': ('waist', 'neck')}
 for k in 'LR':
     SEG.update({'upper' + k: ('sh' + k, 'el' + k), 'fore' + k: ('el' + k, 'wr' + k), 'hand' + k: ('wr' + k, 'hand' + k),
                 'thigh' + k: ('hip' + k, 'kn' + k), 'shin' + k: ('kn' + k, 'an' + k), 'foot' + k: ('an' + k, 'toe' + k)})
-ADJ = {('pelvis', 'chest')} | {(a, b) for k in 'LR' for a, b in [('chest', 'upper' + k), ('upper' + k, 'fore' + k), ('fore' + k, 'hand' + k), ('pelvis', 'thigh' + k), ('thigh' + k, 'shin' + k), ('shin' + k, 'foot' + k)]}
-adj = lambda a, b: (a, b) in ADJ or (b, a) in ADJ
-def seg_dist(P, a, b):
-    A, Bp = JT[a], JT[b]; d = Bp - A; t = np.clip(((P - A) @ d) / (d @ d), 0, 1); return np.linalg.norm(P - (A + t[:, None] * d), axis=1)
+ADJ = {('pelvis', 'chest')} | {(a, b_) for k in 'LR' for a, b_ in [('chest', 'upper' + k), ('upper' + k, 'fore' + k), ('fore' + k, 'hand' + k), ('pelvis', 'thigh' + k), ('thigh' + k, 'shin' + k), ('shin' + k, 'foot' + k)]}
+adj = lambda a, b_: (a, b_) in ADJ or (b_, a) in ADJ
+def seg_dist(P, a, b_):
+    A, Bp = JT[a], JT[b_]; d = Bp - A; t = np.clip(((P - A) @ d) / (d @ d), 0, 1); return np.linalg.norm(P - (A + t[:, None] * d), axis=1)
 def skin(P, cands):
     D = np.stack([seg_dist(P, *SEG[c]) for c in cands], 1); o = np.argsort(D, 1); J = np.zeros((len(P), 4), np.uint8); W = np.zeros((len(P), 4), np.float32)
     for i in range(len(P)):
-        a, bb = o[i, 0], o[i, 1] if len(cands) > 1 else o[i, 0]
-        J[i, 0] = BONES.index(cands[a])
-        if len(cands) > 1 and adj(cands[a], cands[bb]):
-            w = np.exp(-(D[i, bb] - D[i, a]) / 0.02); J[i, 1] = BONES.index(cands[bb]); W[i, 0], W[i, 1] = 1 / (1 + w), w / (1 + w)
-        else: W[i, 0] = 1
+        a = o[i, 0]; J[i, 0] = BONES.index(cands[a]); W[i, 0] = 1
+        if len(cands) > 1:
+            bb = o[i, 1]
+            if adj(cands[a], cands[bb]):
+                w = np.exp(-(D[i, bb] - D[i, a]) / 0.02); J[i, 1] = BONES.index(cands[bb]); W[i, 0], W[i, 1] = 1 / (1 + w), w / (1 + w)
     return J, W
-BODY = [b for b in BONES if b != 'head']
-def group_of(p):
-    n = p['name']
-    if 'SUIT' in n: return 'suit'
-    if 'GLOVES' in n: return 'gloves'
-    if 'Helmet_Visor_Helmet_Visor' in n or 'Clear_Inlets' in n: return 'visor' # the clear vent covers close the helmet's vent holes
-    if p['tex'] == 7: return 'helmet'
-    return 'misc'
-def bones_of(p, P):
-    n = p['name']
-    if 'SUIT' in n: return skin(P, BODY)
-    if 'GLOVES' in n:
-        J = np.zeros((len(P), 4), np.uint8); W = np.zeros((len(P), 4), np.float32)
-        for k, m in (('R', P[:, 0] > 0), ('L', P[:, 0] <= 0)):
-            if m.any(): j2, w2 = skin(P[m], ['fore' + k, 'hand' + k]); J[m], W[m] = j2, w2
-        return J, W
-    rigid = BONES.index('chest' if ('COLLARE_HANS' in n or n.startswith('HansStrap')) else 'head')
-    J = np.zeros((len(P), 4), np.uint8); J[:, 0] = rigid; W = np.zeros((len(P), 4), np.float32); W[:, 0] = 1; return J, W
-
-def qem(V, T, target):
-    d = tempfile.mkdtemp(); a, bb = os.path.join(d, 'in.bin'), os.path.join(d, 'out.bin')
-    with open(a, 'wb') as f: f.write(struct.pack('<ii', len(V), len(T))); f.write(V.astype(np.float64).tobytes()); f.write(T.astype(np.int32).tobytes())
-    subprocess.run([QEM, a, bb, str(target), 'keep'], check=True, stderr=subprocess.DEVNULL)
-    r = open(bb, 'rb').read(); nv, nt = struct.unpack('<ii', r[:8]); o = 8
-    V2 = np.frombuffer(r, np.float64, nv * 3, o).reshape(nv, 3); o += nv * 24
-    T2 = np.frombuffer(r, np.int32, nt * 3, o).reshape(nt, 3); o += nt * 12
-    O = np.frombuffer(r, np.int32, nv, o); return V2, T2, O
-
-TARGET = {'suit': 11000, 'gloves': 3700, 'helmet': 20000, 'misc': 14500, 'visor': 5000} # full detail (about 52k); only exact duplicates go
+def rigid(n, bone): J = np.zeros((n, 4), np.uint8); J[:, 0] = BONES.index(bone); W = np.zeros((n, 4), np.float32); W[:, 0] = 1; return J, W
+def group_of(m):
+    if m == 'RT_DriverSuit': return 'suit'
+    if m == 'RT_Gloves': return 'gloves'
+    if m in ('RT_HELMET_Glass', 'RT_HELMET_Strip'): return 'visor'
+    if m.startswith('RT_Hel'): return 'helmet'
+    return 'misc' # HANS collar
+def light(im): # brightness only, so the person's colour can tint it: the brightest panel goes white
+    a = np.asarray(im, np.float32) / 255; v = a.max(2); v = np.clip(v / max(np.percentile(v, 98), 0.05), 0, 1)
+    return Image.fromarray((np.stack([v, v, v], 2) * 255).astype(np.uint8))
+TEX = {}
 groups = {}
 for p in parts:
-    g = group_of(p); J, W = bones_of(p, p['P'])
+    g = group_of(p['mat'])
+    if g == 'suit': J, W = skin(p['P'], [b_ for b_ in BONES if b_ != 'head'])
+    elif g == 'gloves':
+        k = 'R' if p['P'][:, 0].mean() > 0 else 'L'; J, W = skin(p['P'], ['fore' + k, 'hand' + k])
+    elif g == 'misc': J, W = rigid(len(p['P']), 'chest')
+    else: J, W = rigid(len(p['P']), 'head')
     C = None
-    if g == 'misc' and p['tex'] is not None: # bake the texture into vertex colours
+    if g in ('misc',):
         im = np.asarray(image(p['tex']), np.float32) / 255; h, w = im.shape[:2]
         C = im[(np.clip(p['UV'][:, 1] % 1, 0, 1) * (h - 1)).astype(int), (np.clip(p['UV'][:, 0] % 1, 0, 1) * (w - 1)).astype(int)]
-    elif g == 'misc': C = np.full((len(p['P']), 3), 0.5, np.float32)
+    if g in ('suit', 'gloves', 'helmet'): TEX[g] = p['tex']
     groups.setdefault(g, []).append(dict(P=p['P'], N=p['N'], UV=p['UV'], C=C, J=J, W=W, I=p['I']))
-out = {}
-for g, lst in groups.items():
-    P = np.vstack([x['P'] for x in lst]); N = np.vstack([x['N'] for x in lst]); UV = np.vstack([x['UV'] for x in lst])
-    J = np.vstack([x['J'] for x in lst]); W = np.vstack([x['W'] for x in lst]); C = np.vstack([x['C'] for x in lst]) if g == 'misc' else None
-    I = []; off = 0
-    for x in lst: I.append(x['I'] + off); off += len(x['P'])
-    I = np.vstack(I)
-    # weld vertices that share position and texture coordinate (and colour), so seams stay seams
-    key = np.c_[np.round(P / 0.0003), np.round(UV * 2048)] if C is None else np.c_[np.round(P / 0.0003), np.round(C * 32)]
-    _, first, inv = np.unique(key.astype(np.int64), axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1)
-    I2 = inv[I]; I2 = I2[(I2[:, 0] != I2[:, 1]) & (I2[:, 1] != I2[:, 2]) & (I2[:, 0] != I2[:, 2])]
-    V2, T2, O = qem(P[first], I2, min(len(I2), TARGET[g]))
-    src_idx = first[O]
-    out[g] = dict(P=V2.astype(np.float32), N=N[src_idx].astype(np.float32), UV=UV[src_idx].astype(np.float32), C=None if C is None else C[src_idx].astype(np.float32),
-                  J=J[src_idx], W=W[src_idx], I=T2.astype(np.uint16 if len(V2) < 65536 else np.uint32))
-    print(f'{g:7s} {len(I):6d} -> {len(T2):5d} triangles, {len(V2)} vertices')
 
-# textures: suit, gloves, helmet as JPEG
-TEX = {'suit': 20, 'gloves': 18, 'helmet': 7}
-bin_ = bytearray(); views = []; accs = []; imgs = []; prims = []
+bin_ = bytearray(); views = []; accs = []; imgs = []; prims = []; mats = []
 def put(data, target=None):
     while len(bin_) % 4: bin_.append(0)
     v = {'buffer': 0, 'byteOffset': len(bin_), 'byteLength': len(data)}
@@ -153,26 +145,29 @@ def acc_put(arr, ctype, typ, norm=False, minmax=False, target=34962):
     if norm: a['normalized'] = True
     if minmax: a['min'] = arr.min(0).tolist(); a['max'] = arr.max(0).tolist()
     accs.append(a); return len(accs) - 1
-mats = []
+total = 0
 for g in ('suit', 'gloves', 'helmet', 'misc', 'visor'):
-    if g not in out: continue
-    o = out[g]; attrs = {'POSITION': acc_put(o['P'], 5126, 'VEC3', minmax=True), 'NORMAL': acc_put(o['N'], 5126, 'VEC3'),
-                         'JOINTS_0': acc_put(o['J'], 5121, 'VEC4'), 'WEIGHTS_0': acc_put(o['W'], 5126, 'VEC4')}
+    if g not in groups: continue
+    lst = groups[g]; off = 0; I = []
+    for x in lst: I.append(x['I'] + off); off += len(x['P'])
+    cat = lambda k: np.vstack([x[k] for x in lst])
+    P, N, UV, J, W, I = cat('P').astype(np.float32), cat('N').astype(np.float32), cat('UV').astype(np.float32), cat('J'), cat('W'), np.vstack(I)
+    attrs = {'POSITION': acc_put(P, 5126, 'VEC3', minmax=True), 'NORMAL': acc_put(N, 5126, 'VEC3'), 'JOINTS_0': acc_put(J, 5121, 'VEC4'), 'WEIGHTS_0': acc_put(W, 5126, 'VEC4')}
     m = {'name': g}
     if g in TEX:
-        attrs['TEXCOORD_0'] = acc_put(o['UV'], 5126, 'VEC2')
-        im = image(TEX[g]); bio = io.BytesIO(); im.save(bio, 'JPEG', quality=82); imgs.append({'bufferView': put(bio.getvalue()), 'mimeType': 'image/jpeg', 'name': g})
+        attrs['TEXCOORD_0'] = acc_put(UV, 5126, 'VEC2')
+        bio = io.BytesIO(); light(image(TEX[g])).save(bio, 'JPEG', quality=85); imgs.append({'bufferView': put(bio.getvalue()), 'mimeType': 'image/jpeg', 'name': g})
         m['pbrMetallicRoughness'] = {'baseColorTexture': {'index': len(imgs) - 1}}
-    if o['C'] is not None: attrs['COLOR_0'] = acc_put((o['C'] * 255).astype(np.uint8), 5121, 'VEC3', norm=True)
+    if g == 'misc': attrs['COLOR_0'] = acc_put((cat('C') * 255).astype(np.uint8), 5121, 'VEC3', norm=True)
     mats.append(m)
-    prims.append({'attributes': attrs, 'indices': acc_put(o['I'].reshape(-1), 5123 if o['I'].dtype == np.uint16 else 5125, 'SCALAR', target=34963), 'material': len(mats) - 1})
+    prims.append({'attributes': attrs, 'indices': acc_put(I.reshape(-1).astype(np.uint16), 5123, 'SCALAR', target=34963), 'material': len(mats) - 1})
+    total += len(I); print(f'{g:7s} {len(I):5d} triangles')
 while len(bin_) % 4: bin_.append(0)
-extras = {'joints': {k: [round(float(x), 4) for x in v] for k, v in JT.items()}, 'bones': BONES, 'segments': SEG,
-          'credit': j['asset'].get('extras', {})}
+extras = {'joints': {k: [round(float(x), 4) for x in v] for k, v in JT.items()}, 'bones': BONES, 'segments': SEG, 'credit': j['asset'].get('extras', {})}
 g = {'asset': {'version': '2.0', 'generator': 'kerbside tools/driver_model.py', 'extras': extras}, 'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'name': 'driver', 'mesh': 0}],
      'meshes': [{'name': 'driver', 'primitives': prims}], 'materials': mats, 'textures': [{'source': i} for i in range(len(imgs))], 'images': imgs,
      'accessors': accs, 'bufferViews': views, 'buffers': [{'byteLength': len(bin_)}]}
 js = json.dumps(g, separators=(',', ':')).encode(); js += b' ' * ((4 - len(js) % 4) % 4)
 os.makedirs(os.path.dirname(dst), exist_ok=True)
 open(dst, 'wb').write(struct.pack('<III', 0x46546C67, 2, 28 + len(js) + len(bin_)) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(bin_), 0x004E4942) + bytes(bin_))
-print('written', dst, len(bin_) // 1024, 'KB')
+print('written', dst, total, 'triangles', len(bin_) // 1024, 'KB')

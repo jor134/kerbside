@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 const KB = window.KB, THREE = KB.THREE, App = KB.App, renderer = KB.renderer, scene = KB.scene;
-const GARAGE_BUILD = 25;
+const GARAGE_BUILD = 26;
 
 /* ---------------- Materials ---------------- */
 const toon = (c, gloss) => KBMat({ color: c }, gloss);
@@ -226,7 +226,7 @@ function neonText(text, color, w, h) {
 // the racing-seat model: positions, normals and baked colours, one mesh (read here: no loader needed)
 let seatModel = null;
 function loadSeat() {
-  if (!seatModel) seatModel = fetch('models/casino/seat.glb?v=2').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(buf => {
+  if (!seatModel) seatModel = fetch('models/casino/seat.glb?v=3').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(buf => {
     const dv = new DataView(buf), jl = dv.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl))), bin = 20 + jl + 8;
     const read = i => { const a = j.accessors[i], v = j.bufferViews[a.bufferView], o = bin + (v.byteOffset || 0), n = a.count * { SCALAR: 1, VEC3: 3 }[a.type];
       const T = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5121: Uint8Array }[a.componentType]; return new T(buf.slice(o, o + n * T.BYTES_PER_ELEMENT)); };
