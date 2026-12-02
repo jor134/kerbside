@@ -1,11 +1,11 @@
 # Race car
 
-`car.glb`: "Ferrari F1 2019" by valvetin (https://sketchfab.com/valvetin), https://sketchfab.com/3d-models/ferrari-f1-2019-1b050bffe4e749b586b4782ee7ff4fd0,
-licensed CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
+"F1 2022 Generic Free (for @TheoDevF12)" by Posti Cloudmuziq Mästaré Formula 1 Team (https://sketchfab.com/PostiF1),
+https://sketchfab.com/3d-models/f1-2022-generic-free-for-theodevf12-03a7c467b67e48ca9d0b6e9272ef0732,
+CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
 
-Changes: all textures and every sponsor/brand decal removed, cockpit details dropped, parts recoloured to solid groups
-(paint, carbon, metal, tyre, rim) and the mesh simplified with quadric edge collapses to about 50k triangles (tools/hq_car.py with tools/qem.c).
-`car_mini.glb` is a lighter copy made the same way (about 20k triangles) for the small cars on the table. Both are drawn from both sides and smooth-shaded with hard edges kept.
-In the app the paint takes each team's colour and the rest is drawn dark.
-
-Ferrari is a trademark of Ferrari S.p.A. No names or logos are used; the shape is still recognisably the 2019 car.
+Changes (tools/hq_car.py with tools/qem.c, the same models as You Can't Hide): all textures removed (with them the F1 and
+tyre-maker logos), the steering wheel and glass dropped, each part recoloured to a solid colour (team paint, carbon, metal,
+tyre, rim) and the mesh simplified with quadric edge collapses, which keeps the curves smooth. `car.glb` (about 80k triangles)
+is used for full-size cars, `car_mini.glb` (about 20k) for the small cars on the table. In the app the paint takes each
+team's colour and the rest is drawn dark.

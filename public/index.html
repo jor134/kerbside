@@ -725,7 +725,7 @@ const CarGeo = (() => {
   return { body: mergeGeos([tub, helmet, ...body]), bodyOpen: mergeGeos([tubOpen, ...body]), dark: mergeGeos(dark), post: mergeGeos(post) };
 })();
 const postGhostMat = KBMat({ color: 0x1c1f22, transparent: true, opacity: 0.12, depthWrite: false }, 'matte');
-// The downloaded car (models/f1/car.glb: "Ferrari F1 2019" by valvetin, CC BY 4.0, stripped to solid colours with no
+// The downloaded car (models/f1/car.glb: "F1 2022 Generic Free" by Posti F1 Team, CC BY 4.0, stripped to solid colours with no
 // decals and simplified; see models/f1/LICENSE.md). Same frame as the built-in car: nose towards +z, wheels on y = 0,
 // 5.6 m long. When it arrives its shapes replace the built-in ones in place, so every car already on screen changes too;
 // if it can't load, the built-in car stays. Paint goes to the team-colour body, everything else to the dark parts.
@@ -750,10 +750,10 @@ function creasedNormals(pos, angleDeg = 50) {
   }
   return out;
 }
-// The downloaded car (models/f1: "Ferrari F1 2019" by valvetin, CC BY 4.0, stripped to solid colours with no
+// The downloaded car (models/f1: "F1 2022 Generic Free" by Posti F1 Team, CC BY 4.0, stripped to solid colours with no
 // decals and simplified; see models/f1/LICENSE.md). Same frame as the built-in car: nose towards +z, wheels on y = 0,
 // 5.6 m long. When it arrives its shapes replace the built-in ones in place, so every car already on screen changes too;
-// if it can't load, the built-in car stays. car.glb (31k triangles) is for full-size cars; car_mini.glb (10k) for the
+// if it can't load, the built-in car stays. car.glb (80k triangles) is for full-size cars; car_mini.glb (20k) for the
 // small cars on the table. Paint goes to the team-colour body, everything else to the dark parts. Car materials are
 // drawn from both sides, so thin parts like the wings have a back without storing every triangle twice.
 CarGeo.miniBody = CarGeo.body.clone(); CarGeo.miniDark = CarGeo.dark.clone();
