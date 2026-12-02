@@ -11,6 +11,7 @@ const TOPICS = [
   'SessionInfo', 'SessionStatus', 'TrackStatus', 'LapCount',
   'RaceControlMessages', 'ExtrapolatedClock', 'WeatherData'
 ];
+const ASSET_LINKS = [{"relation": ["delegate_permission/common.handle_all_urls"], "target": {"namespace": "android_app", "package_name": "com.jordanbreccia.pitside", "sha256_cert_fingerprints": ["3C:B0:10:42:B5:6F:54:52:69:D7:44:D6:24:CB:F0:0D:5B:63:39:1D:4E:15:70:99:8F:95:DF:EA:D2:08:C9:F6"]}}];
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS' };
 
 // Video pass-through for the room screen. Only with the relay key (checked before this runs), only http(s),
@@ -44,6 +45,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
+    // Digital Asset Links: lets the Quest app (a Trusted Web Activity, com.jordanbreccia.pitside) open this site full screen in the
+    // headset. The fingerprint is the public SHA-256 of the app's signing certificate (not a secret).
+    if (url.pathname === '/.well-known/assetlinks.json') return new Response(JSON.stringify(ASSET_LINKS), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=300' } });
     const keys = String(env.RELAY_KEY || '').split(',').map(k => k.trim()).filter(Boolean);
     // Circuit outlines aren't secret: anyone using the app can read them, so Replay works without a key.
     const open = request.method === 'GET' && ['/track', '/tracks', '/weather', '/push/key'].includes(url.pathname);

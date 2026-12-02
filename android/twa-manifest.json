@@ -1,0 +1,58 @@
+{
+  "packageId": "com.jordanbreccia.pitside",
+  "applicationId": "1783711359818317",
+  "host": "REPLACE_WITH_PITSIDE_WORKER_HOST",
+  "name": "PitSide",
+  "launcherName": "PitSide",
+  "display": "standalone",
+  "themeColor": "#20262B",
+  "themeColorDark": "#20262B",
+  "navigationColor": "#000000",
+  "navigationColorDark": "#000000",
+  "navigationDividerColor": "#000000",
+  "navigationDividerColorDark": "#000000",
+  "backgroundColor": "#20262B",
+  "enableNotifications": false,
+  "enableMicrophone": true,
+  "startUrl": "/?app=1",
+  "iconUrl": "https://REPLACE_WITH_PITSIDE_WORKER_HOST/icon-512.png?v=1",
+  "maskableIconUrl": "https://REPLACE_WITH_PITSIDE_WORKER_HOST/icon-512.png?v=1",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "pitside"
+  },
+  "appVersionCode": 1,
+  "appVersion": "1.0.0",
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://REPLACE_WITH_PITSIDE_WORKER_HOST/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {
+    "horizonBilling": {
+      "enabled": true,
+      "horizonOSAppMode": "immersive"
+    },
+    "horizonPlatformSDK": {
+      "enabled": true
+    }
+  },
+  "alphaDependencies": {
+    "enabled": true
+  },
+  "enableSiteSettingsShortcut": false,
+  "isChromeOSOnly": false,
+  "isMetaQuest": true,
+  "horizonOSAppMode": "immersive",
+  "fullScopeUrl": "https://REPLACE_WITH_PITSIDE_WORKER_HOST/",
+  "minSdkVersion": 23,
+  "orientation": "landscape",
+  "fingerprints": [
+    {
+      "name": "release",
+      "value": "3C:B0:10:42:B5:6F:54:52:69:D7:44:D6:24:CB:F0:0D:5B:63:39:1D:4E:15:70:99:8F:95:DF:EA:D2:08:C9:F6"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": []
+}

@@ -1,0 +1,80 @@
+# Builds the Meta Quest app (APK) for PitSide with Meta's Bubblewrap fork (adapted from You Can't Hide).
+# The app is a thin wrapper that opens the pitside Worker's site in the headset, so most updates need no new APK:
+# rebuild only when android/twa-manifest.json changes (bump appVersionCode and appVersion there first).
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   ANDROID_KEYSTORE_BASE64   the release keystore, base64
+#   ANDROID_KEYSTORE_PASSWORD its password (also the key password)
+name: Quest APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [quest-store]
+    paths: ['android/twa-manifest.json', '.github/workflows/quest-apk.yml']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v3
+        with:
+          # the action's default list still asks for the retired 'tools' package, which made sdkmanager fail.
+          # build-tools 34.0.0 is the version Bubblewrap signs and aligns with; android-32 is the Quest target.
+          packages: 'platform-tools build-tools;34.0.0 platforms;android-32'
+      - name: Install Bubblewrap (Meta Quest fork)
+        run: npm install --global @meta-quest/bubblewrap-cli@1.24.1
+      - name: Point Bubblewrap at the JDK and Android SDK (skips its interactive installers)
+        run: |
+          mkdir -p ~/.bubblewrap
+          # Bubblewrap only accepts an SDK folder that has bin/ (or the old tools/) at its top level, the layout of the SDK it
+          # installs itself. The runner keeps sdkmanager under cmdline-tools/<version>/bin, so link it in.
+          if [ ! -e "$ANDROID_HOME/bin" ]; then SDKBIN="$(dirname "$(command -v sdkmanager)")"; ln -s "$SDKBIN" "$ANDROID_HOME/bin" 2>/dev/null || sudo ln -s "$SDKBIN" "$ANDROID_HOME/bin"; fi
+          ls -la "$ANDROID_HOME" "$ANDROID_HOME/build-tools"
+          echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$ANDROID_HOME\"}" > ~/.bubblewrap/config.json
+      - name: Wait for the site (Bubblewrap downloads the icon from it, so wait until it serves this commit's icon)
+        run: |
+          HOST=$(node -p "require('./android/twa-manifest.json').host")
+          case "$HOST" in *REPLACE*) echo "Set the pitside Worker's address in android/twa-manifest.json first"; exit 1;; esac
+          want=$(sha256sum public/icon-512.png | cut -d' ' -f1)
+          for i in $(seq 1 40); do got=$(curl -sf "https://$HOST/icon-512.png?b=$GITHUB_SHA" | sha256sum | cut -d' ' -f1); [ "$got" = "$want" ] && exit 0; sleep 15; done
+          echo "$HOST is not serving this commit's icon yet"; exit 1
+      - name: Restore the signing key
+        run: |
+          if [ -z "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then echo "Add the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD repository secrets first"; exit 1; fi
+          printf '%s' "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | tr -d '[:space:]' | base64 -d > android/android.keystore
+          # a pasted secret often picks up a stray space or line break: trim the password the same way
+          PW="$(printf '%s' "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" | tr -d '[:space:]')"; echo "::add-mask::$PW"; echo "KSPW=$PW" >> "$GITHUB_ENV"
+          echo "keystore $(wc -c < android/android.keystore) bytes, password ${#PW} characters (expected 2730 and 28)"
+      - name: Generate and build
+        working-directory: android
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ env.KSPW }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ env.KSPW }}
+        run: |
+          bubblewrap update --skipVersionUpgrade
+          # Meta's build scan flags android:allowBackup (anyone with the headset could copy the app's private data, e.g. the
+          # saved chips and unlock flag): switch backups off in the generated manifest before building.
+          M=app/src/main/AndroidManifest.xml
+          if grep -q 'android:allowBackup=' $M; then sed -i 's/android:allowBackup="[a-z]*"/android:allowBackup="false"/' $M; else sed -i '0,/<application/s//<application android:allowBackup="false"/' $M; fi
+          grep -o 'android:allowBackup="[a-z]*"' $M
+          bubblewrap build --skipPwaValidation
+          ls -la *.apk *.aab || true
+      - name: Check the APK targets Android API 32 or lower (Quest requirement)
+        working-directory: android
+        run: |
+          AAPT=$ANDROID_HOME/build-tools/34.0.0/aapt
+          $AAPT dump badging app-release-signed.apk | grep -E "package:|targetSdkVersion|uses-permission" | head -20
+          $AAPT dump xmltree app-release-signed.apk AndroidManifest.xml | grep -i allowBackup
+          $AAPT dump xmltree app-release-signed.apk AndroidManifest.xml | grep -iq 'allowBackup.*0x0' || { echo "allowBackup is not false"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pitside-apk
+          path: |
+            android/app-release-signed.apk
+          if-no-files-found: error
+      - name: Remove the signing key
+        if: always()
+        run: rm -f android/android.keystore

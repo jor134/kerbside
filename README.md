@@ -4,6 +4,13 @@ This is the **quest-store** branch: the Meta Horizon Store build of the app, cal
 Cloudflare Worker, **pitside** (workers.dev address for now), and is packaged for the store as
 `com.jordanbreccia.pitside`. `main` stays the private development build (Kerbside) on the **kerbside** Worker.
 
+Quest app (APK): `android/twa-manifest.json` (Meta's Bubblewrap fork, immersive mode, App ID 1783711359818317, package
+`com.jordanbreccia.pitside`) is built by `.github/workflows/quest-apk.yml` (Actions tab, or a push that changes the manifest).
+It opens `/?app=1`, where `boot.js` asks for mixed reality at once and shows a loading card until the app takes the session
+over. The Worker serves `/.well-known/assetlinks.json` with the signing key's fingerprint. The workflow needs the repository
+secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`; keep the keystore and its password safe (losing them means
+you can never update the app).
+
 Store build differences:
 - Uses its own Worker with a built-in relay key (no relay address or key to type; links can't point it elsewhere).
 - No personal F1 TV token: the **F1TV_TOKEN** secret must stay unset on the pitside Worker. Without it, car positions

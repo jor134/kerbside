@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>PitSide</title>
-<meta name="description" content="Race positions on a model of the circuit, in your room.">
+<meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
+<script src="boot.js"></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -2623,8 +2624,9 @@ let hitSource = null;
 async function enterXR() {
   if (renderer.xr.isPresenting) { renderer.xr.getSession().end(); return; }
   try {
-    const mode = App.arOK ? 'immersive-ar' : 'immersive-vr';
-    const session = await navigator.xr.requestSession(mode, { requiredFeatures: ['local-floor'], optionalFeatures: ['hit-test', 'hand-tracking'] });
+    const B = window.__boot, ready = B && B.session && !B.taken; // the store app's session, opened at launch by boot.js
+    const mode = ready ? B.mode : App.arOK ? 'immersive-ar' : 'immersive-vr';
+    const session = ready ? B.take() : await navigator.xr.requestSession(mode, { requiredFeatures: ['local-floor'], optionalFeatures: ['hit-test', 'hand-tracking'] });
     await renderer.xr.setSession(session);
     App.xrMode = mode;
     scene.background = mode === 'immersive-ar' ? null : BG;
@@ -2897,6 +2899,9 @@ setPanels(true, !narrow()); // menu open on every screen size; on phones the ord
     if (vr) { b.disabled = false; b.textContent = App.arOK ? 'Enter mixed reality' : 'Enter VR'; b.onclick = enterXR; }
     else b.textContent = 'Open on Quest 3 for mixed reality';
   } catch (e) { b.textContent = 'Headset view unavailable'; }
+  // the store app: take over the session boot.js opened at launch (or, if the headset refused it, wait for the button)
+  const B = window.__boot;
+  if (B && B.store) B.on(what => { if (what === 'session' && !renderer.xr.isPresenting) enterXR(); else if (what === 'refused') toast('Press Enter mixed reality to start.', 8000); });
 })();
 
 /* ---- Drive mode (separate file, loaded on first use) ---- */
