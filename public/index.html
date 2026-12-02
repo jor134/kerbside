@@ -2501,17 +2501,34 @@ function wristClick(e) { // pointing at a wrist button and clicking (trigger or 
   if (resetBtn.visible && raycaster.intersectObject(resetBtn, false)[0]) { resetView(); return true; }
   return false;
 }
-// Your own hands, as gloves, in the pit garage (in your own room you can see your real ones).
-const gloveMat = KBMat({ color: 0xdcd7cc }, 'satin'), gloveDark = KBMat({ color: 0xd2342b }, 'plastic');
-const jointGeo = new THREE.SphereGeometry(1, 10, 8), boneGeo = new THREE.CylinderGeometry(1, 1, 1, 8), UPV = new THREE.Vector3(0, 1, 0);
+// Your own hands, as race gloves, in the pit garage (in your own room you can see your real ones).
+/* Gloves: suede-look charcoal fingers, grey grip pads on the palm side of the fingertips, a padded knuckle panel
+   and a gauntlet cuff with a strap in your team colour, and white piping. Built round the 25 joints, so they follow
+   tracked fingers and controller grips alike. */
+const gloveTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), d = x.createImageData(64, 64);
+  for (let i = 0; i < 64 * 64; i++) { const v = 200 + Math.random() * 55; d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = v; d.data[i * 4 + 3] = 255; }
+  x.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2); return t;
+})();
+const gloveMat = KBMat({ color: 0x2a2d31, map: gloveTex, bumpMap: gloveTex, bumpScale: 0.0006 }, 'satin');
+const gripMat = KBMat({ color: 0x6b7076, map: gloveTex }, 'satin');
+const gloveAccent = KBMat({ color: new THREE.Color((store.get('hang:me', {}) || {}).color || '#d2342b') }, 'paint');
+const pipeMat = KBMat({ color: 0xf2f2ee }, 'paint');
+const gloveDark = gloveMat;
+window.KBGloveColor = c => { try { gloveAccent.color.set(c); } catch (e) { /* not a colour */ } };
+const jointGeo = new THREE.SphereGeometry(1, 12, 10), boneGeo = new THREE.CylinderGeometry(1, 1, 1, 10), UPV = new THREE.Vector3(0, 1, 0);
+const cuffGeo = new THREE.CylinderGeometry(1, 1.18, 1, 16), panelGeo = new THREE.SphereGeometry(1, 16, 10);
 // WebXR's 25 hand joints: 0 wrist, then thumb (4), index, middle, ring and little finger (5 each)
 const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [8, 9], [0, 10], [10, 11], [11, 12], [12, 13], [13, 14], [0, 15], [15, 16], [16, 17], [17, 18], [18, 19], [0, 20], [20, 21], [21, 22], [22, 23], [23, 24], [1, 5], [5, 10], [10, 15], [15, 20], [6, 11], [11, 16], [16, 21]];
+const TIPS = [4, 9, 14, 19, 24];
 const handRigs = [0, 1].map(() => {
   const g = new THREE.Group(), tracked = new THREE.Group(); g.visible = false; g.add(tracked); scene.add(g);
   const joints = [], bones = [], pts = [], rad = [];
-  for (let i = 0; i < 25; i++) { const m = new THREE.Mesh(jointGeo, i === 0 ? gloveDark : gloveMat); tracked.add(m); joints.push(m); pts.push(new THREE.Vector3()); rad.push(0.008); }
+  for (let i = 0; i < 25; i++) { const m = new THREE.Mesh(jointGeo, TIPS.includes(i) ? gripMat : gloveMat); tracked.add(m); joints.push(m); pts.push(new THREE.Vector3()); rad.push(0.008); }
   for (let i = 0; i < BONES.length; i++) { const m = new THREE.Mesh(boneGeo, gloveMat); tracked.add(m); bones.push(m); }
-  return { g, tracked, joints, bones, pts, rad };
+  const M = (geo, mat) => { const m = new THREE.Mesh(geo, mat); tracked.add(m); return m; };
+  const glove = { palm: M(panelGeo, gloveMat), panel: M(panelGeo, gloveAccent), pipe: M(panelGeo, pipeMat), cuff: M(cuffGeo, gloveMat), strap: M(cuffGeo, gloveAccent), band: M(cuffGeo, pipeMat) };
+  return { g, tracked, joints, bones, pts, rad, glove, n: new THREE.Vector3(0, 1, 0) };
 });
 /* Holding a controller: the same jointed glove a tracked hand gets, with its 25 joints worked out from where
    the controller's grip is. The fingers rest wrapped round the handle; the index finger and thumb close into a
@@ -2560,22 +2577,46 @@ function drawTrackedHand(rig, hand, frame, ref) {
     if (k >= 25) break;
     const jp = frame.getJointPose(joint, ref); if (!jp) { rig.g.visible = false; return; }
     const p = jp.transform.position, r = Math.max(0.006, Math.min(0.013, jp.radius || 0.008));
+    if (k === 0) { const o = jp.transform.orientation; _bq.set(o.x, o.y, o.z, o.w); rig.n.set(0, 1, 0).applyQuaternion(_bq); }
     rig.pts[k].set(p.x, p.y, p.z); rig.rad[k] = r; rig.joints[k].position.copy(rig.pts[k]); rig.joints[k].scale.setScalar(k === 0 ? 0.02 : r * 1.05); k++;
   }
   if (k < 25) { rig.g.visible = false; return; }
   drawRig(rig);
 }
 function drawPadHand(rig, J) { // a controller's worked-out hand, drawn the same way
+  rig.n.copy(J.n);
   for (let k = 0; k < 25; k++) { rig.pts[k].copy(J.pts[k]); rig.rad[k] = J.rad[k]; rig.joints[k].position.copy(J.pts[k]); rig.joints[k].scale.setScalar(k === 0 ? 0.02 : J.rad[k] * 1.05); }
+  for (const t of TIPS) rig.joints[t].scale.multiplyScalar(1.08);
   drawRig(rig);
+}
+const _ga = new THREE.Vector3(), _gb = new THREE.Vector3(), _gn = new THREE.Vector3(), _gc = new THREE.Vector3(), _gm = new THREE.Matrix4(), _gk = new THREE.Matrix4(), _gd = new THREE.Vector3();
+function dressGlove(rig) { // palm, knuckle panel and gauntlet cuff, laid along the hand's own frame
+  const P = rig.pts, G = rig.glove;
+  _gc.copy(P[6]).add(P[11]).add(P[16]).add(P[21]).multiplyScalar(0.25); // the knuckle line
+  _ga.copy(_gc).sub(P[0]); const len = _ga.length(); if (len < 0.02) return; _ga.multiplyScalar(1 / len); // wrist to knuckles
+  _gb.copy(P[6]).sub(P[21]); const wid = Math.max(0.05, _gb.length()); // across the knuckles
+  _gn.copy(rig.n).addScaledVector(_ga, -rig.n.dot(_ga)).normalize(); // out of the back of the hand
+  _gb.crossVectors(_gn, _ga).normalize();
+  _gm.makeBasis(_gb, _gn, _ga);
+  const lay = (m, along, out, sx, sy, sz) => { m.position.copy(P[0]).addScaledVector(_ga, along).addScaledVector(_gn, out); m.quaternion.setFromRotationMatrix(_gm); m.scale.set(sx, sy, sz); };
+  lay(G.palm, len * 0.5, 0, wid * 0.56, 0.016, len * 0.56);
+  lay(G.panel, len * 0.62, 0.011, wid * 0.42, 0.006, len * 0.3);
+  lay(G.pipe, len * 0.62, 0.0095, wid * 0.46, 0.006, len * 0.34);
+  // the cuff runs back up the forearm from the wrist
+  _gk.makeBasis(_gb, _ga, _gd.copy(_gn).negate()); G.cuff.quaternion.setFromRotationMatrix(_gk); G.strap.quaternion.copy(G.cuff.quaternion); G.band.quaternion.copy(G.cuff.quaternion);
+  const cw = wid * 0.5, back = (m, d, r, h) => { m.position.copy(P[0]).addScaledVector(_ga, -d); m.scale.set(r, h, r * 0.78); };
+  back(G.cuff, 0.035, cw * 0.95, 0.075);
+  back(G.strap, 0.03, cw * 1.0, 0.022);
+  back(G.band, 0.068, cw * 1.08, 0.008);
 }
 function drawRig(rig) {
   BONES.forEach(([a, b], n) => {
     const m = rig.bones[n], A = rig.pts[a], B = rig.pts[b]; _bv.copy(B).sub(A); const len = _bv.length();
     if (len < 1e-4) { m.visible = false; return; }
     m.visible = true; m.position.copy(A).addScaledVector(_bv, 0.5); m.quaternion.setFromUnitVectors(UPV, _bv.multiplyScalar(1 / len));
-    const r = Math.min(rig.rad[a], rig.rad[b]) * (n >= 24 || a === 0 ? 1.25 : 1); m.scale.set(r, len, r);
+    const r = Math.min(rig.rad[a], rig.rad[b]) * (n >= 24 || a === 0 ? 1.25 : 1) * 1.08; m.scale.set(r, len, r);
   });
+  dressGlove(rig);
   rig.g.visible = true;
 }
 function xrBodyTick(frame, dt) {
@@ -2957,7 +2998,7 @@ document.querySelectorAll('#lookSeg button').forEach(b => b.onclick = () => setL
 $('#ptWinChk').onchange = e => setPtWindow(e.target.checked);
 refreshEnvUI();
 if (App.env === 'garage') loadGarage().catch(() => {});
-const HANG_VER = '20';
+const HANG_VER = '21';
 const POKER_VER = '21';
 let pokerLoading = null;
 window.KBLoadPoker = function loadPoker() { // poker and race bets, for people in a hangout

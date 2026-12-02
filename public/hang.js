@@ -79,7 +79,7 @@ function leave(quiet) {
   if (!quiet) UI.render();
 }
 function send(m) { if (H.ws && H.ws.readyState === 1) H.ws.send(JSON.stringify(m)); }
-function sendHello() { if (window.KBGarage) KBGarage.setTeamColor(me.color); send({ t: 'hello', name: myName(), color: me.color, device: device(), muted: H.muted || !H.mic, pid }); }
+function sendHello() { if (window.KBGarage) KBGarage.setTeamColor(me.color); if (window.KBGloveColor) KBGloveColor(me.color); send({ t: 'hello', name: myName(), color: me.color, device: device(), muted: H.muted || !H.mic, pid }); }
 
 function onMsg(m) {
   if (m.t === 'welcome') {
@@ -683,7 +683,7 @@ const UI = {
     else if (a === 'link') { const u = prompt('Paste a direct video or live-stream link (.m3u8 or .mp4):', ''); if (u && window.KBScreen) KBScreen.playLink(u); }
     else if (a === 'scrstop') { if (window.KBScreen) KBScreen.stop(); }
     else if (a === 'poker') { if (window.KBLoadPoker) KBLoadPoker().then(() => KBPoker.open()).catch(e => toast('Poker: ' + e.message + '.', 6000)); }
-    else if (a === 'color') { me.color = b.dataset.c; saveMe(); this.render(); }
+    else if (a === 'color') { me.color = b.dataset.c; saveMe(); if (window.KBGloveColor) KBGloveColor(me.color); this.render(); }
     else if (a === 'create') {
       const nm = $('#hName'); if (nm) { me.name = nm.value.trim(); saveMe(); }
       const A = 'ABCDEFGHJKMNPQRSTUVWXYZ'; let c = ''; for (let i = 0; i < 4; i++) c += A[Math.floor(Math.random() * A.length)];
