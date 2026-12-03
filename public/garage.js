@@ -642,7 +642,7 @@ for (const c of KB.controllers) {
   c.addEventListener('selectend', () => { if (!tp.stick) tpRelease(c); });
 }
 // Controllers can also teleport the usual way: push a thumbstick forward to aim, let it go to jump.
-// (Not while Thumbsticks is switched on in the menu: the sticks then turn and resize the table.)
+// (Thumbstick turning and resizing of the table is gone: it made people queasy. Teleporting stays.)
 const stickY = c => { const gp = c.userData.src && !c.userData.src.hand && c.userData.src.gamepad; return gp && gp.axes.length >= 4 ? gp.axes[3] : 0; };
 let padHinted = false;
 function teleportStick() {
