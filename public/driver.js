@@ -1,5 +1,5 @@
-/* Racing-driver avatars: one skinned model (models/driver/driver.glb, made by tools/driver_model.py from
-   the Sketchfab driver) that bends into any pose. Friends in the hangout and the poker bots use it, each with
+/* Racing-driver avatars: one skinned model (models/driver/driver.glb, made by tools/racer_model.py from
+   "Racer Bike/Car" by Subhash5922j, CC BY 4.0) that bends into any pose. Friends in the hangout and the poker bots use it, each with
    their own colour on the suit, gloves and helmet.
    KBDriver.load()  starts loading (once) and resolves when ready; KBDriver.ready() says if it has loaded.
    KBDriver.make(colour) gives { g, setBone(name, at, dir, out), setHead(at, quaternion), J, len, setColor }:
@@ -7,10 +7,10 @@
      - setBone points a bone from `at` along `dir`, with its outer side towards `out`. Bones: pelvis, chest
        (pivots at the neck), upperL/R, foreL/R, handL/R, thighL/R, shinL/R, footL/R.
      - setHead puts the helmet's eye point at `at`, turned by `quaternion`.
-     - J is the model's own joints (seated driving pose, facing -z), len its limb lengths. */
+     - J is the model's own joints (standing T-pose, facing -z), len its limb lengths. */
 (function () {
   const { THREE } = KB;
-  const VER = '5';
+  const VER = '6';
   let model = null, loading = null;
   const log = m => window.KBLog && KBLog(m);
 
@@ -39,7 +39,7 @@
       g.setAttribute('skinWeight', new THREE.BufferAttribute(read(A.WEIGHTS_0), 4));
       g.setIndex(new THREE.BufferAttribute(read(p.indices), 1));
       const m = j.materials[p.material], ti = m.pbrMetallicRoughness && m.pbrMetallicRoughness.baseColorTexture;
-      return { name: m.name, geo: g, map: ti ? texs[ti.index] : null };
+      return { name: m.name, geo: g, map: ti ? texs[ti.index] : null, normal: m.normalTexture ? texs[m.normalTexture.index] : null };
     });
     const ex = j.asset.extras, J = {};
     for (const k in ex.joints) { const v = ex.joints[k]; J[k] = new THREE.Vector3(v[0], v[1], v[2]); }
@@ -73,7 +73,10 @@
       if (name === 'pelvis') { p = J.pelvis; dir = UP; out = X; }
       else if (name === 'chest') { p = J.neck; dir = J.neck.clone().sub(J.waist); out = X; }
       else if (name === 'head') { p = J.eye; dir = UP; out = X; }
-      else { const k = name.slice(-1), s = seg[name.slice(0, -1)]; p = J[s[0] + k]; dir = J[s[1] + k].clone().sub(p); out = new THREE.Vector3(k === 'L' ? -1 : 1, 0, 0); }
+      else {
+        const k = name.slice(-1), s = seg[name.slice(0, -1)]; p = J[s[0] + k]; dir = J[s[1] + k].clone().sub(p); out = new THREE.Vector3(k === 'L' ? -1 : 1, 0, 0);
+        if (Math.abs(dir.clone().normalize().x) > 0.7) out = UP.clone(); // arms out sideways (a T-pose): the top of the arm is what faces out once it hangs down
+      }
       rest[name] = { p: p.clone(), inv: basis(dir, out, new THREE.Matrix4()).clone().invert() };
     }
     const bones = M.bones.map(name => { const b = new THREE.Bone(); b.name = name; b.position.copy(rest[name].p); g.add(b); return b; });
@@ -84,7 +87,7 @@
       let mat;
       if (p.name === 'visor') mat = KBMat({ color: 0x14181b, transparent: true, opacity: 0.9 }, 'glass');
       else if (p.name === 'misc') mat = KBMat({ vertexColors: true }, 'satin');
-      else mat = KBMat({ map: p.map, color: p.name === 'suit' ? col : light }, p.name === 'helmet' ? 'paint' : 'satin');
+      else { mat = KBMat({ map: p.map, normalMap: p.normal || null, color: p.name === 'suit' ? col : light }, p.name === 'helmet' ? 'paint' : 'satin'); if (p.normal) mat.normalScale = new THREE.Vector2(1, -1); }
       mat.skinning = true; mat.side = THREE.DoubleSide; mats[p.name] = mat; // the source model is double-sided throughout
       const mesh = new THREE.SkinnedMesh(p.geo, mat); mesh.frustumCulled = false; mesh.bind(skeleton, new THREE.Matrix4()); g.add(mesh);
     }

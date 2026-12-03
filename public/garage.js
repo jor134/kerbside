@@ -572,7 +572,7 @@ function updateTraffic(dt) {
 // hangout see you standing on the pitwall too. On a flat screen the camera moves there instead.
 // spot: null (at the circuit table), or where to stand: { pos: local feet position, yaw: local facing (or
 // null to keep the way you're facing), eye: flat-screen eye height, seat: poker seat number }
-let spot = null, OFF = null, BASE = null, offFor = null, settle = 0, offLift = 0;
+let spot = null, OFF = null, BASE = null, offFor = null, settle = 0, offLift = 0, TURN = null; // TURN: the room after snap turns (an offset of the headset's own space)
 // Seat height: how far the poker table's room is lowered under you (a positive lift puts your eyes higher
 // above the table). Saved on this device, so the headset remembers how you like to sit.
 let lift = (() => { try { const v = parseFloat(localStorage.getItem('kerbside:pokerLift')); return Number.isFinite(v) ? v : null; } catch (e) { return null; } })();
@@ -582,7 +582,7 @@ function setLift(v) { lift = Math.max(-0.6, Math.min(1.2, v)); try { localStorag
 function fitHeight() { const real = KB.xrHead().y - (OFF ? standW.y + offLift : 0); setLift(POKER.top + 0.48 - real); }
 (function patchPoses() {
   if (typeof XRFrame === 'undefined') return;
-  const P = XRFrame.prototype, swap = s => (OFF && s === BASE ? OFF : s);
+  const P = XRFrame.prototype, swap = s => (s === renderer.xr.getReferenceSpace() ? OFF || TURN || s : s);
   const gv = P.getViewerPose, gp = P.getPose, gj = P.getJointPose;
   if (gv) P.getViewerPose = function (s) { return gv.call(this, swap(s)); };
   if (gp) P.getPose = function (a, s) { return gp.call(this, a, swap(s)); };
@@ -598,7 +598,7 @@ function syncTeleport(show) {
   if (OFF && (offFor !== want || offLift !== liftFor(want))) { OFF = null; BASE = null; offFor = null; settle = 2; if (!want) setTimeout(() => KB.positionPanels(), 150); return; }
   if (settle > 0) { settle--; return; }
   if (want && !OFF) {
-    const ref = renderer.xr.getReferenceSpace(); if (!ref || typeof XRRigidTransform === 'undefined') return;
+    const ref = TURN || renderer.xr.getReferenceSpace(); if (!ref || typeof XRRigidTransform === 'undefined') return;
     const head = KB.xrHead(); standW.copy(want.pos); built.G.localToWorld(standW);
     // turn the room so that the way you're facing now becomes the way the spot faces
     const th = want.yaw == null ? 0 : yawOf(KB.xrForward()) - (want.yaw + built.G.rotation.y);
@@ -643,6 +643,25 @@ for (const c of KB.controllers) {
 }
 // Controllers can also teleport the usual way: push a thumbstick forward to aim, let it go to jump.
 // (Thumbstick turning and resizing of the table is gone: it made people queasy. Teleporting stays.)
+/* Snap turning: 45 degrees at a time, about where you stand. Controllers: flick either thumbstick left or right.
+   Hand tracking: the turn buttons on the menu. */
+function snapTurn(dir) {
+  if (!renderer.xr.isPresenting || typeof XRRigidTransform === 'undefined' || App.env !== 'garage' || (window.KBDrive && KBDrive.active)) return false;
+  const th = dir * Math.PI / 4, c = Math.cos(th), s = Math.sin(th), h = KB.xrHead();
+  const turned = sp => sp.getOffsetReferenceSpace(new XRRigidTransform({ x: h.x - (c * h.x + s * h.z), y: 0, z: h.z - (-s * h.x + c * h.z) }, { x: 0, y: Math.sin(th / 2), z: 0, w: Math.cos(th / 2) }));
+  TURN = turned(TURN || renderer.xr.getReferenceSpace());
+  if (OFF) OFF = turned(OFF); // standing somewhere you teleported to: turn on the spot there too
+  return true;
+}
+const stickX = c => { const gp = c.userData.src && !c.userData.src.hand && c.userData.src.gamepad; return gp && gp.axes.length >= 4 ? gp.axes[2] : 0; };
+const snapArmed = new Map();
+function snapStick() {
+  for (const c of KB.controllers) {
+    const x = stickX(c), armed = snapArmed.get(c) !== false;
+    if (armed && Math.abs(x) > 0.75 && Math.abs(stickY(c)) < 0.6) { if (snapTurn(x > 0 ? 1 : -1)) snapArmed.set(c, false); }
+    else if (Math.abs(x) < 0.3) snapArmed.set(c, true);
+  }
+}
 const stickY = c => { const gp = c.userData.src && !c.userData.src.hand && c.userData.src.gamepad; return gp && gp.axes.length >= 4 ? gp.axes[3] : 0; };
 let padHinted = false;
 function teleportStick() {
@@ -650,11 +669,12 @@ function teleportStick() {
   if (tp.src || App.sticks || !canTeleport()) return;
   for (const c of KB.controllers) {
     const src = c.userData.src; if (!src || src.hand || !src.gamepad) continue;
-    if (!padHinted) { padHinted = true; KB.toast('Controllers: push a thumbstick forward (or hold the trigger), aim at the floor and let go to teleport. The grip button picks up cards and chips.', 9000); }
+    if (!padHinted) { padHinted = true; KB.toast('Controllers: push a thumbstick forward (or hold the trigger), aim at the floor and let go to teleport. Flick it left or right to turn. The grip button picks up cards and chips.', 9000); }
     if (stickY(c) < -0.7) { tp.src = c; tp.stick = true; tp.t0 = performance.now() - 400; tp.ok = false; return; }
   }
 }
 function teleportAim() {
+  if (!tp.src) snapStick();
   teleportStick();
   if (!tp.src) return;
   if (!canTeleport()) { tp.src = null; tp.ok = false; tp.stick = false; tpMark.visible = false; return; }
@@ -785,11 +805,11 @@ function frame(dt) {
   }
   if (!xr && App.placingWindow) App.placingWindow = false;
 }
-function sessionEnded() { win.placed = false; frozenYaw = null; lastAnchor.set(1e9, 0, 0); App.placingWindow = false; OFF = null; BASE = null; offFor = null; settle = 0; }
+function sessionEnded() { TURN = null; win.placed = false; frozenYaw = null; lastAnchor.set(1e9, 0, 0); App.placingWindow = false; OFF = null; BASE = null; offFor = null; settle = 0; }
 
 window.KBGarage = { frame, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
   setLook, look: () => look_, seatAt, seated: () => spot && spot.seat != null ? spot.seat : -1,
   pokerAnchor: () => built && built.casino.anchor, pokerGeo: POKER, chairR: CHAIR_R, seatSpot, stencil: outsideWindow,
-  roaming: () => !!(spot && spot.free && App.env === 'garage'), pickSeat, group: () => built && built.G, setLift, lift: () => lift, fitHeight, hoverSeat: () => (seatsShown() ? hoverSeat : -1),
+  snapTurn, roaming: () => !!(spot && spot.free && App.env === 'garage'), pickSeat, group: () => built && built.G, setLift, lift: () => lift, fitHeight, hoverSeat: () => (seatsShown() ? hoverSeat : -1),
   _dbg: () => ({ TR, built, SCR, OFF, look, spot, tp, tpMark }) };
 })();
