@@ -252,7 +252,7 @@ export class PokerTable {
 /* ---------------- Practice bots ---------------- */
 // Computer players for practice. They play a simple, readable game: strong hands bet, medium hands call
 // when the price is right, weak hands fold, with a little bluffing so they aren't trivial to read.
-export const BOT_NAMES = ['Sena', 'Hunt', 'Lawda', 'Shoemacher', 'Fangio', 'Villanove'];
+export const BOT_NAMES = ['James', 'Nikki', 'Michael', 'Iarton', 'Juan', 'Gilles'];
 export const isBot = pid => typeof pid === 'string' && pid.startsWith('bot-');
 function preflopStrength(h) { // 0..1 from the two hole cards
   const v = h.map(c => RANKS.indexOf(c[0]) + 2).sort((a, b) => b - a), suited = h[0][1] === h[1][1], gap = v[0] - v[1];

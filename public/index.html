@@ -2601,10 +2601,13 @@ const PADHAND = (() => {
   function joints(src, frame, ref) {
     if (!src || !src.gripSpace || !frame) return null;
     const pose = frame.getPose(src.gripSpace, ref); if (!pose) return null;
-    const side = src.handedness === 'left' ? 'left' : 'right', sx = side === 'left' ? -1 : 1, H = cache[side] || (cache[side] = mk());
     const b = src.gamepad && src.gamepad.buttons, val = i => (b && b[i] ? Math.max(b[i].value || 0, b[i].pressed ? 1 : 0) : 0);
-    const trig = val(0), sq = val(1), pin = Math.max(trig, sq);
-    const tp = pose.transform.position, tq = pose.transform.orientation; q.set(tq.x, tq.y, tq.z, tq.w); o.set(tp.x, tp.y, tp.z);
+    const tp = pose.transform.position, tq = pose.transform.orientation;
+    return at(src.handedness, tp, tq, val(0), val(1));
+  }
+  function at(handedness, tp, tq, trig, sq) { // the hand for a grip pose (position, orientation) and how far the trigger and grip are in
+    const side = handedness === 'left' ? 'left' : 'right', sx = side === 'left' ? -1 : 1, H = cache[side] || (cache[side] = mk()), pin = Math.max(trig, sq);
+    q.set(tq.x, tq.y, tq.z, tq.w); o.set(tp.x, tp.y, tp.z);
     const put = (v, a, bb, n) => { a -= C[0]; bb -= C[1]; n -= C[2]; return v.set(sx * n, a * A.y + bb * Bv.y, a * A.z + bb * Bv.z).applyQuaternion(q).add(o); };
     put(H.pts[0], 0, 0, 0);
     for (let k = 0; k < 4; k++) { const r = THUMB.rest[k], s2 = THUMB.shut[k]; put(H.pts[1 + k], r[0] + (s2[0] - r[0]) * pin, r[1] + (s2[1] - r[1]) * pin, r[2] + (s2[2] - r[2]) * pin); }
@@ -2618,7 +2621,7 @@ const PADHAND = (() => {
     H.n.set(sx, 0, 0).applyQuaternion(q); // out of the back of the hand
     return H;
   }
-  return { joints };
+  return { joints, at };
 })();
 function padJoints(src, frame, ref) { return PADHAND.joints(src, frame, ref || renderer.xr.getReferenceSpace()); }
 const _bv = new THREE.Vector3(), _bq = new THREE.Quaternion(), _bp = new THREE.Vector3(); const _bw = [new THREE.Vector3(), new THREE.Vector3()];
@@ -2696,14 +2699,17 @@ function xrBodyTick(frame, dt) {
       }
       const tj = src.hand.get('index-finger-tip'), tp = tj && frame.getJointPose(tj, ref);
       if (tp && side === 'right') poke = tp.transform.position; else if (tp && side === 'left') pokeL = tp.transform.position;
-      if (showHands && n < 2 && src.hand.values) drawTrackedHand(handRigs[n++], src.hand, frame, ref, side);
+      const onWheel = driving && KBDrive.gripPose && KBDrive.gripPose(side);
+      if (showHands && n < 2 && onWheel) drawPadHand(handRigs[n++], PADHAND.at(side, onWheel.pos, onWheel.quat, 1, 1), side); // holding the wheel: your hand stays on its grip
+      else if (showHands && n < 2 && src.hand.values) drawTrackedHand(handRigs[n++], src.hand, frame, ref, side);
     } else if (src.gripSpace) { // a controller: the same hand, worked out from the grip, with the same wrist buttons and fingertip
       const J = padJoints(src, frame, ref); if (!J) continue;
       if (side === 'left' || side === 'right') {
         const spot = _bw[side === 'left' ? 0 : 1].copy(J.pts[0]).addScaledVector(J.n, 0.034);
         if (side === 'left') { left = spot; pokeL = J.pts[9]; } else { right = spot; poke = J.pts[9]; }
       }
-      if (showHands && n < 2) drawPadHand(handRigs[n++], J, side);
+      const onWheel = driving && KBDrive.gripPose && KBDrive.gripPose(side);
+      if (showHands && n < 2) drawPadHand(handRigs[n++], onWheel ? PADHAND.at(side, onWheel.pos, onWheel.quat, 1, 1) : J, side);
     }
   }
   for (; n < 2; n++) handRigs[n].g.visible = false;
@@ -3045,7 +3051,7 @@ const TUT_VER = '3', SCREEN_VER = '9';
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
 })();
-const DRIVE_VER = '13'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '14'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
@@ -3063,7 +3069,7 @@ $('#ptWinChk').onchange = e => setPtWindow(e.target.checked);
 refreshEnvUI();
 if (App.env === 'garage') loadGarage().catch(() => {});
 const HANG_VER = '22';
-const POKER_VER = '22';
+const POKER_VER = '23';
 let pokerLoading = null;
 window.KBLoadPoker = function loadPoker() { // poker and race bets, for people in a hangout
   if (window.KBPoker) return Promise.resolve();
