@@ -1015,7 +1015,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; }
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '27';
+const GARAGE_VER = '28';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -2149,7 +2149,9 @@ function drawXRPanel() {
   const y6 = 1012, room = window.KBHang && KBHang.active() && KBHang.code ? KBHang.code() : '';
   btn(32, y6, 250, window.KBHang && KBHang.active() && KBHang.others && KBHang.others() > 0 ? 'Race friends here' : 'Drive this circuit', false, driveFromHeadset);
   btn(292, y6, 250, room ? 'Invite · room ' + room : 'Invite friends', !!room, inviteFromHeadset);
-  btn(552, y6, 440, '♠ Poker', false, pokerFromHeadset);
+  btn(552, y6, 200, '♠ Poker', false, pokerFromHeadset);
+  const turn = d => { if (!(window.KBGarage && KBGarage.snapTurn && KBGarage.snapTurn(d))) toast('Turning works in the pit garage.', 3000); };
+  btn(762, y6, 110, '⟲ Turn', false, () => turn(-1)); btn(882, y6, 110, 'Turn ⟳', false, () => turn(1));
   // the room screen on the garage wall: a cloud browser, a stream link (typed or pasted), or a shared tab
   const y7 = 1096, sc = window.KBScreen, onNow = sc && sc.state && sc.state(), mode = onNow && onNow.mode;
   c.font = '600 26px "Barlow Condensed", sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Screen', 32, y7 + 40);
@@ -2497,10 +2499,10 @@ function wristClick(e) { // pointing at a wrist button and clicking (trigger or 
   return false;
 }
 // Your own hands, as race gloves, in the pit garage (in your own room you can see your real ones).
-/* The gloves are the driver model's own (models/driver/gloves.glb, made by tools/glove_model.py), tinted with your
-   team colour like your avatar's. Holding a controller you get the whole glove, a closed fist round the handle.
-   With hand tracking the fingers have to follow yours, so you get the glove's gauntlet with a black jointed hand
-   and grey fingertip grips inside it. Until the model has loaded (or if it can't), the jointed hand shows alone. */
+/* The hands are the driver model's own (models/driver/hands.glb, made by tools/racer_model.py), at full detail,
+   tinted with your team colour like your avatar. Each finger has three bones that follow your tracked fingers,
+   or, holding a controller, a grip worked out from the trigger and grip buttons. Until the model has loaded
+   (or if it can't), a simple jointed hand shows instead. */
 const gloveTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), d = x.createImageData(64, 64);
   for (let i = 0; i < 64 * 64; i++) { const v = 200 + Math.random() * 55; d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = v; d.data[i * 4 + 3] = 255; }
@@ -2510,29 +2512,56 @@ const gloveMat = KBMat({ color: 0x1d1e21, map: gloveTex }, 'satin');
 const gripMat = KBMat({ color: 0x8d9297, map: gloveTex }, 'satin');
 const gloveDark = gloveMat;
 const teamGlove = KBMat({ color: new THREE.Color((store.get('hang:me', {}) || {}).color || '#d2342b'), side: THREE.DoubleSide }, 'satin');
+teamGlove.skinning = true; teamGlove.normalScale = new THREE.Vector2(1, -1);
 window.KBGloveColor = c => { try { teamGlove.color.set(c); } catch (e) { /* not a colour */ } };
-const GLOVES = { ok: false, geo: {}, width: 0.093 };
-fetch('models/driver/gloves.glb?v=1').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(async buf => {
+// each bone runs from one of WebXR's 25 hand joints to the next
+const HPAIRS = { hand: [0, 11], Thumb1: [1, 2], Thumb2: [2, 3], Thumb3: [3, 4] };
+['Index', 'Middle', 'Ring', 'Pinky'].forEach((f, i) => { for (let n = 1; n <= 3; n++) HPAIRS[f + n] = [5 + i * 5 + n, 6 + i * 5 + n]; });
+const HANDS = { ok: false, side: {} };
+const _hd = new THREE.Vector3(), _hs = new THREE.Vector3(), _hx = new THREE.Vector3(), _hz = new THREE.Vector3(), _ha = new THREE.Vector3(), _hc = new THREE.Vector3(), _hn = new THREE.Vector3(), _hm = new THREE.Matrix4(), _hv = new THREE.Vector3();
+function handFrame(P, bn, out) { // a bone's frame: y along the bone, x towards the back of the hand (the thumb: square to the palm)
+  const [a, b] = HPAIRS[bn]; _hd.subVectors(P[b], P[a]).normalize();
+  if (bn.startsWith('Thumb')) _hs.crossVectors(_hd, _hc); else _hs.copy(_hn);
+  _hx.copy(_hs).addScaledVector(_hd, -_hs.dot(_hd)); if (_hx.lengthSq() < 1e-10) _hx.set(1, 0, 0); _hx.normalize(); _hz.crossVectors(_hx, _hd);
+  return out.makeBasis(_hx, _hd, _hz);
+}
+function palmOf(P) { _ha.subVectors(P[11], P[0]); _hc.subVectors(P[6], P[21]); _hn.crossVectors(_hc, _ha).normalize(); return _ha.length(); }
+fetch('models/driver/hands.glb?v=1').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(async buf => {
   const dv = new DataView(buf), jl = dv.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl))), bin = 20 + jl + 8;
   const read = i => {
     const a = j.accessors[i], v = j.bufferViews[a.bufferView], o = bin + (v.byteOffset || 0) + (a.byteOffset || 0);
-    const n = a.count * { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type], T = { 5126: Float32Array, 5123: Uint16Array }[a.componentType];
+    const n = a.count * { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type], T = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5121: Uint8Array }[a.componentType];
     return new T(buf.slice(o, o + n * T.BYTES_PER_ELEMENT));
   };
-  const im = j.images[0], iv = j.bufferViews[im.bufferView], url = URL.createObjectURL(new Blob([new Uint8Array(buf, bin + (iv.byteOffset || 0), iv.byteLength)], { type: im.mimeType }));
-  const img = new Image(); img.src = url; await img.decode(); URL.revokeObjectURL(url);
-  const tex = new THREE.Texture(img); tex.flipY = false; tex.needsUpdate = true; teamGlove.map = tex; teamGlove.needsUpdate = true;
-  j.nodes.forEach(nd => {
-    const p = j.meshes[nd.mesh].primitives[0], g = new THREE.BufferGeometry();
+  const tex = await Promise.all(j.images.map(async im => {
+    const iv = j.bufferViews[im.bufferView], url = URL.createObjectURL(new Blob([new Uint8Array(buf, bin + (iv.byteOffset || 0), iv.byteLength)], { type: im.mimeType }));
+    const img = new Image(); img.src = url; await img.decode(); URL.revokeObjectURL(url);
+    const t = new THREE.Texture(img); t.flipY = false; t.needsUpdate = true; return t;
+  }));
+  teamGlove.map = tex[0]; teamGlove.normalMap = tex[1]; teamGlove.needsUpdate = true;
+  const ex = j.asset.extras;
+  for (const nd of j.nodes) {
+    const k = nd.name.slice(-1), p = j.meshes[nd.mesh].primitives[0], g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(read(p.attributes.POSITION), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(read(p.attributes.NORMAL), 3));
     g.setAttribute('uv', new THREE.BufferAttribute(read(p.attributes.TEXCOORD_0), 2));
-    g.setIndex(new THREE.BufferAttribute(read(p.indices), 1)); GLOVES.geo[nd.name] = g;
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(read(p.attributes.JOINTS_0)), 4));
+    g.setAttribute('skinWeight', new THREE.BufferAttribute(read(p.attributes.WEIGHTS_0), 4));
+    g.setIndex(new THREE.BufferAttribute(read(p.indices), 1));
+    const R0 = ex[k].joints.map(v => new THREE.Vector3(v[0], v[1], v[2])), bones = ex[k].bones, L0 = palmOf(R0);
+    const inv = {}; for (const bn of bones) inv[bn] = handFrame(R0, bn, new THREE.Matrix4()).clone().transpose(); // rest frame, undone
+    HANDS.side[k] = { geo: g, R0, bones, L0, inv };
+  }
+  handRigs.forEach(r => {
+    for (const k of ['L', 'R']) {
+      const H = HANDS.side[k], bones = H.bones.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; r.g.add(b); return b; });
+      const m = new THREE.SkinnedMesh(H.geo, teamGlove); m.frustumCulled = false; m.visible = false;
+      m.bind(new THREE.Skeleton(bones, H.bones.map(() => new THREE.Matrix4())), new THREE.Matrix4()); r.g.add(m);
+      r.skin[k] = { mesh: m, bones };
+    }
   });
-  GLOVES.width = (j.asset.extras.R && j.asset.extras.R.width) || 0.093;
-  handRigs.forEach(r => { for (const k of ['gloveL', 'gloveR', 'bodyL', 'bodyR']) r.glove[k].geometry = GLOVES.geo[k]; });
-  GLOVES.ok = true;
-}).catch(e => { if (window.KBLog) KBLog('gloves failed: ' + e.message); });
+  HANDS.ok = true;
+}).catch(e => { if (window.KBLog) KBLog('hands failed: ' + e.message); });
 const jointGeo = new THREE.SphereGeometry(1, 12, 10), boneGeo = new THREE.CylinderGeometry(1, 1, 1, 10), UPV = new THREE.Vector3(0, 1, 0);
 const panelGeo = new THREE.SphereGeometry(1, 16, 10);
 // WebXR's 25 hand joints: 0 wrist, then thumb (4), index, middle, ring and little finger (5 each)
@@ -2544,9 +2573,8 @@ const handRigs = [0, 1].map(() => {
   for (let i = 0; i < 25; i++) { const m = new THREE.Mesh(jointGeo, TIPS.includes(i) ? gripMat : gloveMat); tracked.add(m); joints.push(m); pts.push(new THREE.Vector3()); rad.push(0.008); }
   for (let i = 0; i < BONES.length; i++) { const m = new THREE.Mesh(boneGeo, gloveMat); tracked.add(m); bones.push(m); }
   const M = (geo, mat) => { const m = new THREE.Mesh(geo, mat); tracked.add(m); return m; };
-  const empty = new THREE.BufferGeometry(), gl = () => { const m = new THREE.Mesh(empty, teamGlove); m.matrixAutoUpdate = false; m.visible = false; g.add(m); return m; };
-  const glove = { palm: M(panelGeo, gloveMat), gloveL: gl(), gloveR: gl(), bodyL: gl(), bodyR: gl() };
-  return { g, tracked, joints, bones, pts, rad, glove, n: new THREE.Vector3(0, 1, 0), side: 'R', fist: false };
+  const glove = { palm: M(panelGeo, gloveMat) };
+  return { g, tracked, joints, bones, pts, rad, glove, skin: {}, n: new THREE.Vector3(0, 1, 0), side: 'R' };
 });
 /* Holding a controller: the same jointed glove a tracked hand gets, with its 25 joints worked out from where
    the controller's grip is. The fingers rest wrapped round the handle; the index finger and thumb close into a
@@ -2590,7 +2618,7 @@ const PADHAND = (() => {
 function padJoints(src, frame, ref) { return PADHAND.joints(src, frame, ref || renderer.xr.getReferenceSpace()); }
 const _bv = new THREE.Vector3(), _bq = new THREE.Quaternion(), _bp = new THREE.Vector3(); const _bw = [new THREE.Vector3(), new THREE.Vector3()];
 function drawTrackedHand(rig, hand, frame, ref, side) {
-  rig.side = side === 'left' ? 'L' : 'R'; rig.fist = false;
+  rig.side = side === 'left' ? 'L' : 'R';
   let k = 0;
   for (const joint of hand.values()) {
     if (k >= 25) break;
@@ -2602,16 +2630,27 @@ function drawTrackedHand(rig, hand, frame, ref, side) {
   if (k < 25) { rig.g.visible = false; return; }
   drawRig(rig);
 }
-function drawPadHand(rig, J, side) { // a controller's worked-out hand: the whole glove, a fist round the handle
-  rig.side = side === 'left' ? 'L' : 'R'; rig.fist = true;
+function drawPadHand(rig, J, side) { // a controller's worked-out hand, drawn the same way
+  rig.side = side === 'left' ? 'L' : 'R';
   rig.n.copy(J.n);
   for (let k = 0; k < 25; k++) { rig.pts[k].copy(J.pts[k]); rig.rad[k] = J.rad[k]; rig.joints[k].position.copy(J.pts[k]); rig.joints[k].scale.setScalar(k === 0 ? 0.02 : J.rad[k] * 1.05); }
   for (const t of TIPS) rig.joints[t].scale.multiplyScalar(1.08);
   drawRig(rig);
 }
 const _ga = new THREE.Vector3(), _gb = new THREE.Vector3(), _gn = new THREE.Vector3(), _gc = new THREE.Vector3(), _gm = new THREE.Matrix4(), _gk = new THREE.Matrix4(), _gd = new THREE.Vector3();
-function dressGlove(rig) { // the driver's glove (and the palm under it), laid along the hand's own frame
-  const P = rig.pts, G = rig.glove;
+function dressGlove(rig) { // the driver's hand, its bones laid along your hand's joints (or the simple hand's palm)
+  const P = rig.pts, G = rig.glove, on = HANDS.ok && rig.skin[rig.side];
+  rig.tracked.visible = !on;
+  for (const k in rig.skin) rig.skin[k].mesh.visible = !!on && k === rig.side;
+  if (on) {
+    const H = HANDS.side[rig.side], S = rig.skin[rig.side], sc = Math.max(0.75, Math.min(1.35, palmOf(P) / H.L0));
+    H.bones.forEach((bn, i) => {
+      const m = S.bones[i].matrix, a = HPAIRS[bn][0];
+      handFrame(P, bn, _hm); m.multiplyMatrices(_hm, H.inv[bn]); m.scale(_hv.setScalar(sc)); // rest frame -> your hand's frame, at your hand's size
+      _hv.copy(H.R0[a]).applyMatrix4(m); m.setPosition(_hv.set(P[a].x - _hv.x + m.elements[12], P[a].y - _hv.y + m.elements[13], P[a].z - _hv.z + m.elements[14]));
+    });
+    return;
+  }
   _gc.copy(P[6]).add(P[11]).add(P[16]).add(P[21]).multiplyScalar(0.25); // the knuckle joints
   _ga.copy(_gc).sub(P[0]); const len = _ga.length(); if (len < 0.02) return; _ga.multiplyScalar(1 / len); // wrist to knuckles
   _gb.copy(P[6]).sub(P[21]); const wid = Math.max(0.045, _gb.length()); // across the knuckles
@@ -2619,13 +2658,6 @@ function dressGlove(rig) { // the driver's glove (and the palm under it), laid a
   _gb.crossVectors(_gn, _ga).normalize(); if (rig.side === 'L') _gb.negate(); // towards the thumb
   _gm.makeBasis(_gb, _gn, _ga);
   G.palm.position.copy(P[0]).addScaledVector(_ga, len * 0.5); G.palm.quaternion.setFromRotationMatrix(_gm); G.palm.scale.set(wid * 0.56, 0.016, len * 0.56);
-  const fist = rig.fist && GLOVES.ok, s = Math.max(0.8, Math.min(1.25, (wid + 0.026) / GLOVES.width));
-  for (const k of ['gloveL', 'gloveR', 'bodyL', 'bodyR']) G[k].visible = false;
-  if (GLOVES.ok) {
-    const m = G[(fist ? 'glove' : 'body') + rig.side]; m.visible = true;
-    _gk.copy(_gm).scale(_gd.setScalar(s)).setPosition(_gc); m.matrix.copy(_gk);
-  }
-  rig.tracked.visible = !fist; // with the fist on, the jointed hand would only poke through it
 }
 function drawRig(rig) {
   BONES.forEach(([a, b], n) => {
@@ -2996,7 +3028,7 @@ window.KB = {
   layoutModel, rebuildModelTrack, positionPanels, xrHead, xrForward, enterXR, placementTick, placeAtReticle,
   pokerFromHeadset, inviteFromHeadset, padJoints, uiMesh, chaseMesh, controllers, applyTrackVis, showSource, setEnv, setLook, setGhostPost, rayFrom, raycaster, drawXRPanel, getSessions: () => sessions
 };
-const DRIVER_VER = '5';
+const DRIVER_VER = '6';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
