@@ -1,6 +1,6 @@
 /* The room screen: a cinema-sized screen on the garage's right wall that everyone in a room sees and hears.
    Anyone in the room can put something on it, three ways:
-   - Share a tab (from a computer): the picture and sound of a browser tab go to everyone over the room's own
+   - Share your screen (the Quest's own screen sharing, which asks first): your view goes to everyone over the room's own
      voice connections (hang.js does the sending). Copy-protected sites (paid streaming services) usually share as black.
    - Play a link: a direct video or live-stream address (.m3u8 or .mp4, not a web page). Everyone's app plays
      it itself, in step; if the site won't let other pages play it, it goes through the Worker (/vproxy).
@@ -39,7 +39,7 @@
     const msg = S.err ? 'Can’t play that' : !s ? 'Room screen' : s.mode === 'share' ? `Waiting for ${s.name || 'a friend'}’s screen…` : s.mode === 'browser' ? (S.note || 'Starting the browser…') : 'Loading…';
     c.fillText(msg, 512, 250);
     c.fillStyle = '#94A1A8'; c.font = '500 30px Barlow, sans-serif';
-    const lines = S.err ? wrapLines(c, S.err, 900) : !s ? ['Open browser under the screen, or share a tab or play a link', 'from Watch with friends. Everyone in the room sees it.'] : [];
+    const lines = S.err ? wrapLines(c, S.err, 900) : !s ? ['Open the browser under the screen, play a link, or share your', 'screen from the menu. Everyone in the room sees it.'] : [];
     lines.forEach((l, i) => c.fillText(l, 512, 320 + i * 42));
     c.textAlign = 'left';
     idleTex.needsUpdate = true;
@@ -65,7 +65,7 @@
     } else {
       b(12, 10, 300, '🌐 Open browser', openBrowser, true);
       b(324, 10, 300, 'Play copied link', playCopied);
-      c.fillStyle = '#94A1A8'; c.font = '500 24px Barlow, sans-serif'; c.fillText('Or share a tab / play a link', 640, 40); c.fillText('from Watch with friends', 640, 70);
+      c.fillStyle = '#94A1A8'; c.font = '500 24px Barlow, sans-serif'; c.fillText('Or play a link, or share your', 640, 40); c.fillText('screen from the menu', 640, 70);
     }
     b(12, 100, 110, 'Vol −', () => setVol(S.vol - 0.15));
     c.fillStyle = '#94A1A8'; c.font = '600 26px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.fillText(Math.round(S.vol * 100) + '%', 146, 146, 44); c.textAlign = 'left';
@@ -373,12 +373,12 @@
   function stop() { if (window.KBHang && KBHang.sharing()) KBHang.stopShare(); sendScreen({ a: 'stop' }); }
   async function share() {
     if (!window.KBHang || !KBHang.active()) { toast('Start or join a room first (Watch with friends).', 5000); return; }
-    if (!canShare()) { // a headset can't send its own screen from a web app: a friend's computer can
-      toast('The headset can’t share its own screen. On a computer, open your room invite link in Chrome or Edge, join, then choose Share a tab: everyone sees it here.', 9000); return;
-    }
+    if (!canShare()) { toast('Screen sharing isn’t available on this headset’s software. Update the headset, then try again.', 7000); return; }
+    if (window.KBHang && KBHang.sharing && KBHang.sharing()) { KBHang.stopShare(); toast('Stopped sharing your screen.', 3000); return; }
+    toast('Your Quest will ask what to share: choose your whole view to show everyone what you see, including other apps.', 6000);
     try { await KBHang.startShare(); } catch (e) { if (e && e.name !== 'NotAllowedError') toast('Couldn’t share: ' + (e.message || e), 6000); }
   }
-  const canShare = () => !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) && !renderer.xr.isPresenting && !/OculusBrowser|Quest/i.test(navigator.userAgent);
+  const canShare = () => !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia); // the Quest's own screen sharing: it asks, then casts your view
 
   /* ---------------- pointing in the headset ---------------- */
   const shown = () => !!(S.group && S.group.parent && S.group.parent.visible && App.env === 'garage');

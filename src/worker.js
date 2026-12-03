@@ -60,6 +60,9 @@ export default {
     // headset. The fingerprint is the public SHA-256 of the app's signing certificate (not a secret).
     if (url.pathname === '/.well-known/assetlinks.json') return new Response(JSON.stringify(ASSET_LINKS), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=300' } });
     if (url.pathname === '/admin/reports') return reportsPage(env, url); // the studio's report inbox (needs the creator code)
+    // VR only (VR_ONLY in wrangler.toml): rooms, live data and the unlock answer Meta Quest headsets only
+    if (String(env.VR_ONLY || '') === '1' && !/OculusBrowser|Quest|Oculus|Horizon/i.test(request.headers.get('User-Agent') || ''))
+      return new Response(JSON.stringify({ error: 'PitSide runs on Meta Quest headsets only.' }), { status: 403, headers: { ...CORS, 'content-type': 'application/json' } });
     const keys = String(env.RELAY_KEY || '').split(',').map(k => k.trim()).filter(Boolean);
     // Circuit outlines aren't secret: anyone using the app can read them, so Replay works without a key.
     const open = request.method === 'GET' && ['/track', '/tracks', '/weather', '/push/key'].includes(url.pathname);

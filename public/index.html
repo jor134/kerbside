@@ -2160,13 +2160,13 @@ function drawXRPanel() {
     btn(278, y7, 170, '🌐 Browser', mode === 'browser', () => screenFromHeadset(k => k.openBrowser()));
     btn(458, y7, 180, '⌨ Type a link', !!(sc && sc.linkOpen && sc.linkOpen()), () => screenFromHeadset(k => k.typeLink()));
     btn(648, y7, 160, 'Paste link', mode === 'link', () => screenFromHeadset(k => k.pasteLink()));
-    btn(818, y7, 174, 'Share screen', mode === 'share', () => screenFromHeadset(k => k.share()));
+    btn(818, y7, 174, mode === 'share' && window.KBHang && KBHang.sharing && KBHang.sharing() ? 'Stop sharing' : 'Share screen', mode === 'share', () => screenFromHeadset(k => k.share()));
   } else {
     c.font = '600 26px "Barlow Condensed", sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Screen', 32, y7 + 40);
     btn(120, y7, 210, '🌐 Browser', mode === 'browser', () => screenFromHeadset(k => k.openBrowser()));
     btn(340, y7, 210, '⌨ Type a link', !!(sc && sc.linkOpen && sc.linkOpen()), () => screenFromHeadset(k => k.typeLink()));
     btn(560, y7, 210, 'Paste link', mode === 'link', () => screenFromHeadset(k => k.pasteLink()));
-    btn(780, y7, 212, 'Share screen', mode === 'share', () => screenFromHeadset(k => k.share()));
+    btn(780, y7, 212, mode === 'share' && window.KBHang && KBHang.sharing && KBHang.sharing() ? 'Stop sharing' : 'Share screen', mode === 'share', () => screenFromHeadset(k => k.share()));
   }
   const y8 = 1184;
   btn(32, y8, 300, App.xrPage === 'races' ? 'Back to timing' : 'Load a race', App.xrPage === 'races', () => { App.xrPage = App.xrPage === 'races' ? 'main' : 'races'; if (App.xrPage === 'races' && !sessions.length) loadSessionList(App.xrYear || new Date().getFullYear()).then(() => { App.uiDirty = true; }); });
@@ -3052,7 +3052,7 @@ const DRIVER_VER = '6';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '3', SCREEN_VER = '10';
+const TUT_VER = '3', SCREEN_VER = '11';
 (function loadTutorial() { // first-visit intro and the headset tour; the room screen in the garage
   const sc = document.createElement('script'); sc.src = 'tutorial.js?v=' + TUT_VER; sc.async = true; document.head.appendChild(sc);
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);

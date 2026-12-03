@@ -44,3 +44,4 @@ enabled = true
 # Also needs the Worker secrets META_APP_SECRET (Meta app secret) and CREATOR_CODE (your test unlock code).
 [vars]
 SCREEN_GATE = "iap"
+VR_ONLY = "1"   # rooms, live data and the unlock answer Meta Quest headsets only
