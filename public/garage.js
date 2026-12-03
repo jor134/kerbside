@@ -35,7 +35,9 @@ function setTeamColor(hex) { teamHex = hex || '#D2342B'; if (look_ !== 'casino')
 // Local frame: floor at y = 0, the table at the origin, +z towards where you stood when you placed the table,
 // the open front onto the pit lane at -z.
 const W = 9, Dback = 5.5, Dfront = -6.5, Ht = 4.6;
-const STRAIGHT = 560, HALF = 270; // metres of straight you can see either side of your garage
+const STRAIGHT = 440, HALF = 270; // metres of pit lane either side of your garage, and of straight the cars are drawn on
+const SPAN = { lo: -HALF, hi: HALF }; // where cars show along the straight: Spa's straight runs 210 m one way and 135 m the other (models/track/spa.glb)
+let trackY = () => -0.02; // the track's height under a car on the straight (Spa's isn't quite level)
 const Z = { work: Dfront - 2.6, fast: Dfront - 7.3, wall: Dfront - 10.5, track: Dfront - 18 }; // lanes, wall and track centre lines
 const STAND = { floor: 1.1, screenY: 3.32, feetZ: Dfront - 10.5 + 0.75 }; // pitwall platform height, screen height, where you stand
 const teamMats = [];
@@ -105,14 +107,16 @@ function build() {
   }
   for (let x = -GAP + 2.1; x < GAP - 0.1; x += 2.1) box(G, 0.06, 3.5, 0.06, x, 1.75, FZ, M.steel);
   box(G, 2 * GAP, 0.04, 0.04, 0, 3.5, FZ, M.steel);
-  box(G, L, 0.2, 14, 0, -0.12, Z.track, M.asphalt); // track surface 2 cm below the pit lane
-  for (const z of [Z.track + 6.6, Z.track - 6.6]) box(G, L, 0.01, 0.2, 0, -0.015, z, M.paintWhite); // track edges
-  for (let k = 0; k < 28; k++) for (let j = 0; j < 2; j++) box(G, 0.5, 0.01, 0.5, (j - 0.5) * 0.5, -0.014, Z.track - 7 + 0.25 + k * 0.5, (k + j) % 2 ? M.white : M.dark); // chequered start/finish line
-  const grass = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), M.grass); grass.rotation.x = -Math.PI / 2; grass.position.y = -0.35; G.add(grass); // well below everything, so it never flickers through at a distance
-  box(G, L + 20, 0.32, 9, 0, -0.19, Dfront - 29.5, M.grass); // verge between the track and the grandstand, level with the track
-  for (let k = 0; k < 7; k++) box(G, L * 0.7, 0.9 * (k + 1) + 0.35, 2.2, 0, 0.45 * (k + 1) - 0.175, Dfront - 34 - k * 2.2, M.stand); // down to the grass
-  box(G, L * 0.7 + 4, 0.5, 18, 0, 9.5, Dfront - 40, M.roof);
-  for (let x = -L * 0.35; x <= L * 0.35; x += 40) box(G, 0.6, 9.85, 0.6, x, 4.575, Dfront - 48, M.steel);
+  // the plain track, grass and grandstand: shown only until Spa (models/track/spa.glb) has loaded, or if it can't
+  const plain = new THREE.Group(); G.add(plain);
+  box(plain, L, 0.2, 14, 0, -0.12, Z.track, M.asphalt); // track surface 2 cm below the pit lane
+  for (const z of [Z.track + 6.6, Z.track - 6.6]) box(plain, L, 0.01, 0.2, 0, -0.015, z, M.paintWhite); // track edges
+  for (let k = 0; k < 28; k++) for (let j = 0; j < 2; j++) box(plain, 0.5, 0.01, 0.5, (j - 0.5) * 0.5, -0.014, Z.track - 7 + 0.25 + k * 0.5, (k + j) % 2 ? M.white : M.dark); // chequered start/finish line
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), M.grass); grass.rotation.x = -Math.PI / 2; grass.position.y = -0.35; plain.add(grass); // well below everything, so it never flickers through at a distance
+  box(plain, L + 20, 0.32, 9, 0, -0.19, Dfront - 29.5, M.grass); // verge between the track and the grandstand, level with the track
+  for (let k = 0; k < 7; k++) box(plain, L * 0.7, 0.9 * (k + 1) + 0.35, 2.2, 0, 0.45 * (k + 1) - 0.175, Dfront - 34 - k * 2.2, M.stand); // down to the grass
+  box(plain, L * 0.7 + 4, 0.5, 18, 0, 9.5, Dfront - 40, M.roof);
+  for (let x = -L * 0.35; x <= L * 0.35; x += 40) box(plain, 0.6, 9.85, 0.6, x, 4.575, Dfront - 48, M.steel);
   // the rest of the pit row: other teams' garages either side of yours
   const TEAM = [0x3671c6, 0x27f4d2, 0xff8000, 0x229971, 0x0093cc, 0x64c4ff, 0xb6babd, 0x52e252, 0xe8002d, 0x6692ff];
   for (const sx of [-1, 1]) {
@@ -179,6 +183,7 @@ function build() {
   bake(G, keep);
   const casino = buildCasino(); G.add(casino.group); // added after baking: it's switched on and off
   G.traverse(o => { if (o.material) [].concat(o.material).forEach(outsideWindow); });
+  loadSpa(G, plain);
   return { G, plinth, top, edge, traffic, casino };
 }
 
@@ -207,6 +212,48 @@ function bake(G, keep) {
     for (const m of drop) G.remove(m);
   } catch (e) { /* if merging fails, the separate pieces still draw */ }
 }
+
+/* ---------------- Spa-Francorchamps outside ---------------- */
+// "Circuit de Spa-Francorchamps 1992 layout" by Dave Love (Sketchfab, CC BY 4.0), laid out around the garage by
+// tools/spa_model.py: the start/finish straight runs past the pit wall, La Source at one end, the run to Bus Stop at the
+// other. Only scenery: whichever circuit is live, its cars are drawn on this straight.
+async function loadSpa(G, plain) {
+  try {
+    const buf = await (await fetch('models/track/spa.glb?v=1')).arrayBuffer(), dv = new DataView(buf), jl = dv.getUint32(12, true);
+    const j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl))), bin = 20 + jl + 8;
+    const read = i => {
+      const a = j.accessors[i], v = j.bufferViews[a.bufferView], o = bin + (v.byteOffset || 0) + (a.byteOffset || 0);
+      const n = a.count * { SCALAR: 1, VEC2: 2, VEC3: 3 }[a.type], T = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5120: Int8Array }[a.componentType];
+      return new T(buf.slice(o, o + n * T.BYTES_PER_ELEMENT));
+    };
+    const tex = await Promise.all(j.images.map(async im => {
+      const iv = j.bufferViews[im.bufferView], url = URL.createObjectURL(new Blob([new Uint8Array(buf, bin + (iv.byteOffset || 0), iv.byteLength)], { type: im.mimeType }));
+      const img = new Image(); img.src = url; await img.decode(); URL.revokeObjectURL(url);
+      const t = new THREE.Texture(img); t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; return t;
+    }));
+    const spa = new THREE.Group(); spa.name = 'spa';
+    for (const nd of j.nodes) {
+      const p = j.meshes[nd.mesh].primitives[0], md = j.materials[p.material], g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(read(p.attributes.POSITION), 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(read(p.attributes.NORMAL), 3, true));
+      g.setAttribute('uv', new THREE.BufferAttribute(read(p.attributes.TEXCOORD_0), 2));
+      g.setIndex(new THREE.BufferAttribute(read(p.indices), 1));
+      const ti = md.pbrMetallicRoughness.baseColorTexture, draw = (md.extras || {}).draw;
+      const mat = KBMat({ map: ti ? tex[ti.index] : null, color: 0xffffff, side: THREE.DoubleSide }, 'matte');
+      if (draw === 'cutout') mat.alphaTest = 0.5; // trees, fences, frames
+      if (draw === 'overlay') { mat.transparent = true; mat.depthWrite = false; mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2; } // kerbs and markings painted over the ground
+      outsideWindow(mat);
+      spa.add(new THREE.Mesh(g, mat));
+    }
+    // grass where the model's own paddock was cut away, behind the pit row
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(2 * KEEP_X, 110), M.grass); back.rotation.x = -Math.PI / 2; back.position.set(0, -0.15, 13 + 55); spa.add(back);
+    G.add(spa); plain.visible = false;
+    const ex = j.asset.extras || {};
+    if (ex.span) { SPAN.lo = ex.span[0]; SPAN.hi = ex.span[1]; }
+    if (ex.profile) { const pr = ex.profile; trackY = x => { const f = (x - pr.x0) / pr.step, i = Math.max(0, Math.min(pr.y.length - 2, Math.floor(f))), t = Math.max(0, Math.min(1, f - i)); return pr.y[i] + (pr.y[i + 1] - pr.y[i]) * t; }; }
+  } catch (e) { if (window.KBLog) KBLog('Spa scenery not loaded: ' + (e.message || e)); }
+}
+const KEEP_X = 290;
 
 /* ---------------- Casino look ---------------- */
 // Same garage, dressed for a night in Vegas: patterned carpet, burgundy walls, gold trim, neon, chandeliers,
@@ -546,19 +593,19 @@ function updateTraffic(dt) {
     if (tr && car.valid) {
       const pr = tr.project(car.pos, car.idx), L = tr.length;
       let rel = pr.s % L; if (rel > L / 2) rel -= L; if (rel < -L / 2) rel += L;
-      if (Math.abs(rel) < HALF) {
+      if (rel > SPAN.lo && rel < SPAN.hi) {
         show = true;
         if (!t) { t = trafficCar(car); TR.set(car.num, t); group.add(t.g); }
         const inPit = pits.get(car.num) || Math.abs(pr.lat) > 12;
         const vx = t.on ? (rel - t.x) / Math.max(dt, 1e-3) : 0;
         t.slow = Math.abs(vx) < 3 ? Math.min(2, t.slow + dt) : 0; // stopped for a second or more: it's in its box
-        const zWant = inPit ? (t.slow > 1 ? Z.work : Z.fast) : Z.track - Math.max(-6, Math.min(6, pr.lat));
+        const zWant = inPit ? (t.slow > 1 ? Z.work : Z.fast) : Z.track - Math.max(-4.5, Math.min(4.5, pr.lat)); // Spa's straight is about 11 m wide
         if (!t.on) { t.x = rel; t.z = zWant; t.on = true; }
         const ox = t.x, oz = t.z;
         t.x = rel; t.z += (zWant - t.z) * Math.min(1, dt * (inPit ? 1.4 : 3));
         const dx = t.x - ox, dz = t.z - oz;
         const yaw = Math.abs(dx) + Math.abs(dz) > 0.02 ? Math.atan2(dx, dz) : t.g.rotation.y || Math.PI / 2;
-        t.g.position.set(t.x, inPit || t.z > Z.wall ? 0 : -0.02, t.z); t.g.rotation.y = yaw;
+        t.g.position.set(t.x, inPit || t.z > Z.wall ? 0 : trackY(t.x), t.z); t.g.rotation.y = yaw;
       }
     }
     if (t) { t.g.visible = show; if (!show) t.on = false; }
