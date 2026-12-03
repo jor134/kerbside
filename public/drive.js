@@ -239,9 +239,9 @@ const AI_COLORS = ['#2E6FD9', '#F28A1E', '#2BB5A0', '#C9CED3', '#2F8F4E', '#E66B
 const cfg = Object.assign({
   type: 'tt', laps: 3, pace: 85, rivals: 9, skill: 88, gridPos: 'back', view: 'chase',
   touch: 'tilt', tiltInv: false, quest: 'wheel', autoThrottle: false, brakeAssist: false, steerAssist: false,
-  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatY: -0.08, seatZ: 0
+  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, gears: 'auto'
 }, store.get('drive:cfg', {}));
-const SEAT0 = { y: -0.08, z: 0 }; // the seat sits 8 cm lower than the car's design eye point, so you look over the wheel, not down on it
+const SEAT0 = { y: 0, z: 0 }; // your seat adjustment, from the car's own driver position
 const saveCfg = () => store.set('drive:cfg', cfg);
 
 const D = {
@@ -377,6 +377,27 @@ const Snd = {
   stop() { if (this.ctx) { this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); } }
 };
 const GEAR_V = [0, 20, 30, 40, 50, 60, 70, 80, 200];
+/* Manual gears (headset controllers: right grip up, left grip down; keyboard E / Q; game controller bumpers).
+   Too high a gear bogs down; at the top of a gear the rev limiter cuts the power. */
+function rpmIn(g, v) { const lo = GEAR_V[g - 1], hi = GEAR_V[g] === 200 ? 95 : GEAR_V[g]; return 5500 + 6500 * (Math.abs(v) - lo) / (hi - lo); }
+const manual = () => cfg.gears === 'manual' && !D.handsDriving;
+function playerGear(p) {
+  if (!manual()) return gearRpm(p.v);
+  D.gear = D.gear || 1; return { gear: D.gear, rpm: clamp(rpmIn(D.gear, p.v), 3000, 12400) };
+}
+function shift(d) {
+  if (!manual() || !D.player) return;
+  const g = clamp((D.gear || 1) + d, 1, 8);
+  if (d < 0 && rpmIn(g, D.player.v) > 12600) { if (window.KBSfx) KBSfx('deny'); return; } // would over-rev: the box refuses
+  D.gear = g;
+}
+function gearLimits(inp, p) {
+  if (!manual()) return inp;
+  const r = rpmIn(D.gear || 1, p.v);
+  if (r >= 12000) inp.throttle = 0; // the limiter
+  else if (r < 5000) inp.throttle *= clamp(0.25 + 0.75 * (r - 1500) / 3500, 0.25, 1); // lugging in too high a gear
+  return inp;
+}
 function gearRpm(v) {
   v = Math.abs(v); let g = 1; while (g < 8 && v > GEAR_V[g]) g++;
   const lo = GEAR_V[g - 1], hi = GEAR_V[g] === 200 ? 95 : GEAR_V[g];
@@ -385,7 +406,7 @@ function gearRpm(v) {
 
 /* ---------------- Input ---------------- */
 const keys = new Set();
-addEventListener('keydown', e => { if (!D.active || /INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '')) return; keys.add(e.key.toLowerCase()); if (e.key === 'Escape' || e.key.toLowerCase() === 'p') togglePause(); if (/^arrow/i.test(e.key)) e.preventDefault(); });
+addEventListener('keydown', e => { if (!D.active || /INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '')) return; keys.add(e.key.toLowerCase()); if (e.key === 'Escape' || e.key.toLowerCase() === 'p') togglePause(); if (!e.repeat && e.key.toLowerCase() === 'e') shift(1); if (!e.repeat && e.key.toLowerCase() === 'q') shift(-1); if (/^arrow/i.test(e.key)) e.preventDefault(); });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 const touch = { left: false, right: false, gas: false, brake: false, steer: 0 };
 const Tilt = {
@@ -422,6 +443,7 @@ function gatherInput(dt, xrIn) {
     const b = i => (gp.buttons[i] ? gp.buttons[i].value || (gp.buttons[i].pressed ? 1 : 0) : 0);
     out.throttle = Math.max(out.throttle, b(7), b(0)); out.brake = Math.max(out.brake, b(6));
     if (b(9) && !D.gpStart) togglePause(); D.gpStart = b(9) > 0;
+    if (b(5) && !D.gpUp) shift(1); if (b(4) && !D.gpDn) shift(-1); D.gpUp = b(5) > 0; D.gpDn = b(4) > 0;
   }
   if (cfg.touch === 'buttons') {
     touch.steer += ((touch.right ? 1 : 0) - (touch.left ? 1 : 0) - touch.steer) * Math.min(1, dt * 6);
@@ -478,10 +500,13 @@ function xrInput(frame) {
     if (side === 'r') res.throttle = Math.max(res.throttle, trig); else res.brake = Math.max(res.brake, trig);
     sticks[side] = gp.axes.length >= 4 ? gp.axes[2] : (gp.axes[0] || 0);
     const by = gp.buttons[5] && gp.buttons[5].pressed, st = gp.buttons[3] && gp.buttons[3].pressed;
+    const sq = gp.buttons[1] && gp.buttons[1].pressed;
+    if (sq && !D.xrButtons[side + 'g']) shift(side === 'r' ? 1 : -1); D.xrButtons[side + 'g'] = sq;
     if (by && !D.xrButtons[side + 'b']) togglePause();
     if (st && !D.xrButtons[side + 's']) recenter();
     D.xrButtons[side + 'b'] = by; D.xrButtons[side + 's'] = st;
   }
+  D.handsDriving = res.hands; // hand tracking has no grip buttons: gears stay automatic
   const useWheel = (cfg.quest === 'wheel' || res.hands) && gotL && gotR;
   if (useWheel) {
     const f = KB.xrForward(), right = new THREE.Vector3(-f.z, 0, f.x);
@@ -652,7 +677,7 @@ function gridSlot(k) { return { s: -14 - 8 * k, lat: k % 2 ? -2.6 : 2.6 }; }
 function startRace(kind) {
   const tr = D.track; if (!tr) { toast('Load a circuit first.'); return; }
   clearField(); Snd.start();
-  D.kind = kind || cfg.type; D.raceT = 0; D.lightsT = 0; D.accum = 0; D.results = null; D.finishT = null; D.fieldT = 0;
+  D.gear = 1; D.kind = kind || cfg.type; D.raceT = 0; D.lightsT = 0; D.accum = 0; D.results = null; D.finishT = null; D.fieldT = 0;
   D.lap = { n: 0, start: 0, best: D.kind === 'tt' ? D.ttBest : null, last: null, sectors: [], invalid: false, sectorStart: 0, lastSectors: [] };
   D.ghostRec = [];
   let slot = 0, field = 1;
@@ -797,7 +822,7 @@ const driveCam = new THREE.PerspectiveCamera(70, 1, 0.1, 16000); driveCam.layers
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(); let camYaw = 0, camInit = false;
 function eyeFor(view, c, yaw, out) {
   const f = tmpV.set(Math.sin(yaw), 0, Math.cos(yaw));
-  if (view === 'cockpit') return out.set(c.x, c.y + EYE.y + cfg.seatY, c.z).addScaledVector(f, EYE.z + cfg.seatZ); // your seat, moved as you set it
+  if (view === 'cockpit') return out.set(c.x, c.y + EYE.y + cfg.seatDy, c.z).addScaledVector(f, EYE.z + cfg.seatDz); // your seat, moved as you set it
   return out.set(c.x, c.y + 2.6, c.z).addScaledVector(f, -7.5);
 }
 function updateFlatCam(dt) {
@@ -880,7 +905,10 @@ function updateVignette(dt) {
 // The inside of the car you're sitting in. Everything is in the car's own coordinates (nose towards +z,
 // your eyes at 0.98 m up, 0.45 m ahead of the middle) and rides on the car, on a screen and in the headset.
 // In cockpit view your car swaps to a body with an open cockpit and no helmet, so you're not inside one.
-const EYE = { y: 0.98, z: 0.45 }, WHEEL = { y: 0.56, z: 0.85, tilt: 0.809 }; // the wheel faces your eyes, 42 cm below and 40 cm ahead
+/* Measured on the car model (models/f1/car.glb): the cockpit opening runs from 0.33 m behind the middle to 0.2 m ahead,
+   the seat back is at the rear, and the bodywork in front of you tops out at 0.89 m. Your eyes sit at the back of the
+   opening, just above that line; the wheel sits at the front lip, 25 cm below and 31 cm ahead of your eyes, facing you. */
+const EYE = { y: 0.95, z: -0.15 }, WHEEL = { y: 0.70, z: 0.16 }; WHEEL.tilt = Math.atan2(EYE.y - WHEEL.y, WHEEL.z - EYE.z);
 const dash = { cv: document.createElement('canvas') }; dash.cv.width = 256; dash.cv.height = 144; dash.tex = new THREE.CanvasTexture(dash.cv);
 const cockpit = (() => {
   const rig = new THREE.Group(); rig.visible = false;
@@ -888,16 +916,8 @@ const cockpit = (() => {
     suit = KBMat({ color: 0xe9e6df }, 'satin'), glove = KBMat({ color: 0x1c1f22 }, 'satin'), metal = KBMat({ color: 0x9aa1a6 }, 'metal');
   const box = (p, w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); p.add(o); return o; };
   const cyl = (p, r, h, x, y, z, m, seg = 12) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), m); o.position.set(x, y, z); p.add(o); return o; };
-  // cockpit well: padded floor, the rim around the opening, headrest pads beside and behind your head
-  box(rig, 0.4, 0.012, 0.88, 0, 0.458, 0.55, pad);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(1, 0.045, 8, 40), carbon); rim.rotation.x = Math.PI / 2; rim.scale.set(0.285, 0.5, 0.6); rim.position.set(0, 0.675, 0.55); rig.add(rim); // lies on the well's side walls; ahead and behind it tucks under the bodywork
-  for (const sx of [-1, 1]) box(rig, 0.07, 0.27, 0.36, sx * 0.275, 0.8, 0.3, pad);
-  box(rig, 0.5, 0.2, 0.08, 0, 0.9, 0.12, pad);
-  // dash bulkhead ahead of the wheel, with the wheel's column
-  box(rig, 0.4, 0.05, 0.1, 0, 0.69, 1.03, carbon);
-  const col = cyl(rig, 0.022, 0.2, 0, 0.5, 0.94, metal); col.rotation.x = WHEEL.tilt + Math.PI / 2;
-  // you: knees under the wheel and arms out to it (no chest: it blocked the view down into the seat)
-  for (const sx of [-1, 1]) box(rig, 0.13, 0.09, 0.36, sx * 0.1, 0.505, 0.6, suit); // knees stay under the wheel
+  // the car model has its own cockpit, seat and halo: this adds only the wheel on its column (and, on a screen, arms)
+  const col = cyl(rig, 0.022, 0.2, 0, WHEEL.y - 0.07 * Math.cos(WHEEL.tilt), WHEEL.z + 0.07 * Math.sin(WHEEL.tilt) + 0.06, metal); col.rotation.x = WHEEL.tilt + Math.PI / 2;
   const arms = [-1, 1].map(() => { const a = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.036, 1, 10), suit); rig.add(a); return a; });
   // the steering wheel: carbon plate, hand grips, screen, shift lights, buttons, dials and paddles.
   // Built to be looked at from its -z side, which is the side that faces you.
@@ -936,15 +956,36 @@ function updateCockpit() {
   const ct = Math.cos(WHEEL.tilt), st = Math.sin(WHEEL.tilt);
   cockpit.arms.forEach((arm, i) => {
     const sx = i ? 1 : -1, hx = sx * 0.14 * Math.cos(-a), hy = sx * 0.14 * Math.sin(-a), hz = -0.03; // hand on its grip, in the wheel's plane
-    armB.set(hx, WHEEL.y + hy * ct - hz * st, WHEEL.z + hy * st + hz * ct); armA.set(sx * 0.19, EYE.y + cfg.seatY - 0.2, EYE.z + cfg.seatZ - 0.06); // from your shoulders, wherever your seat is
+    armB.set(hx, WHEEL.y + hy * ct - hz * st, WHEEL.z + hy * st + hz * ct); armA.set(sx * 0.19, EYE.y + cfg.seatDy - 0.2, EYE.z + cfg.seatDz - 0.06); // from your shoulders, wherever your seat is
     const d = armB.sub(armA), len = d.length();
     arm.position.copy(armA).addScaledVector(d, 0.5); arm.scale.set(1, len, 1); arm.quaternion.setFromUnitVectors(armUp, d.multiplyScalar(1 / len));
   });
 }
+/* Your hands lock onto the wheel's grips when you bring them within 15 cm, and stay there (turning with the wheel)
+   until you pull them more than 32 cm away. gripPose gives where to draw a locked hand: a controller-style grip pose
+   on the wheel grip, with the forearm running back towards you. */
+const gripLock = { l: false, r: false }, _gq = new THREE.Quaternion(), _gw = new THREE.Vector3(), _gB = new THREE.Matrix4(), _gwq = new THREE.Quaternion();
+_gB.makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -0.834, -0.552), new THREE.Vector3(0, 0.552, -0.834));
+const _gBq = new THREE.Quaternion().setFromRotationMatrix(_gB);
+function gripWorld(side, out) { const sx = side === 'l' ? -1 : 1; return out.set(sx * 0.14, 0, -0.03).applyMatrix4(wheel.matrixWorld); }
+function updateGripLock() {
+  wheel.updateWorldMatrix(true, false);
+  const on = cockpit.rig.visible && renderer.xr.isPresenting && D.view === 'cockpit';
+  for (const side of ['l', 'r']) {
+    if (!on) { gripLock[side] = false; continue; }
+    const d = gripWorld(side, _gw).distanceTo(xrPos[side]);
+    if (!gripLock[side] && d < 0.15) gripLock[side] = true; else if (gripLock[side] && d > 0.32) gripLock[side] = false;
+  }
+}
+function gripPose(handedness) {
+  const side = handedness === 'left' ? 'l' : 'r'; if (!gripLock[side]) return null;
+  wheel.getWorldQuaternion(_gwq); _gq.copy(_gwq).multiply(_gBq);
+  return { pos: gripWorld(side, new THREE.Vector3()), quat: _gq.clone() };
+}
 function drawDash() { // the screen on the wheel: shift lights, gear, speed
   const c = dash.cv.getContext('2d'), p = D.player; c.fillStyle = '#05070a'; c.fillRect(0, 0, 256, 144);
   if (!p) { dash.tex.needsUpdate = true; return; }
-  const { gear, rpm } = gearRpm(p.v), lit = Math.round((rpm - 5500) / 6500 * 15);
+  const { gear, rpm } = playerGear(p), lit = Math.round((rpm - 5500) / 6500 * 15);
   for (let i = 0; i < 15; i++) { c.fillStyle = i >= lit ? '#1b2228' : i < 5 ? '#34d058' : i < 10 ? '#e8362b' : '#3f8cff'; c.fillRect(8 + i * 16.2, 6, 12, 12); }
   c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = '#E9E6DF';
   c.font = '700 96px "Barlow Condensed", sans-serif'; c.fillText(p.v < -0.5 ? 'R' : String(gear), 128, 84);
@@ -955,7 +996,7 @@ function drawDash() { // the screen on the wheel: shift lights, gear, speed
 }
 
 /* ---------------- Headset panels (menu and HUD) ---------------- */
-const XW = 1024, XH = 990, hudW = 768, hudH = 224;
+const XW = 1024, XH = 1100, hudW = 768, hudH = 224;
 const xmCanvas = document.createElement('canvas'); xmCanvas.width = XW; xmCanvas.height = XH;
 const xmTex = new THREE.CanvasTexture(xmCanvas);
 const xrMenuMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62 * XH / XW), new THREE.MeshBasicMaterial({ map: xmTex, transparent: true, depthTest: false }));
@@ -974,7 +1015,8 @@ function placeXrMenu() {
 function placeHud() {
   if (!renderer.xr.isPresenting) return;
   if (fullSizeXR() && D.seat) {
-    seatTo(0, -0.3, 0.6, hudMesh.position); hudMesh.lookAt(D.seat.pos);
+    if (D.view === 'cockpit') seatTo(-0.42, 0.14, 1.1, hudMesh.position); else seatTo(0, -0.3, 0.6, hudMesh.position); // cockpit: up and to the left, clear of the wheel (its screen shows gear and speed)
+    hudMesh.lookAt(D.seat.pos);
   } else {
     const h = KB.xrHead(), a = App.placed ? App.anchor : h.clone().addScaledVector(KB.xrForward(), 0.7);
     const toUser = h.clone().sub(a).setY(0).normalize();
@@ -1058,12 +1100,16 @@ function drawXrMenu() {
     btn(x, y, 220, 'Steer assist', cfg.steerAssist, () => { cfg.steerAssist = !cfg.steerAssist; saveCfg(); UI.refresh(); }); x += 234;
     const lv = ['off', 'low', 'medium', 'high'];
     btn(x, y, 258, 'Vignette: ' + cfg.comfort, cfg.comfort !== 'off', () => { cfg.comfort = lv[(lv.indexOf(cfg.comfort) + 1) % 4]; saveCfg(); });
+    y += 108; c.fillStyle = '#94A1A8'; c.font = '600 26px "Barlow Condensed"'; c.fillText('Gears', 32, y - 8);
+    btn(32, y, 220, 'Automatic', cfg.gears !== 'manual', () => { cfg.gears = 'auto'; saveCfg(); });
+    btn(266, y, 300, 'Manual (grip buttons)', cfg.gears === 'manual', () => { cfg.gears = 'manual'; D.gear = D.player ? gearRpm(D.player.v).gear : 1; saveCfg(); });
+    c.fillStyle = '#94A1A8'; c.font = '500 22px Barlow, sans-serif'; c.fillText('Right grip: up · left grip: down', 590, y + 40);
     if (D.view === 'cockpit') { // where you sit in the car: 3 cm a press
       y += 108; c.fillStyle = '#94A1A8'; c.font = '600 26px "Barlow Condensed"'; c.fillText('Seat', 32, y - 8);
-      const seat = (dy, dz) => { cfg.seatY = clamp(cfg.seatY + dy, -0.25, 0.15); cfg.seatZ = clamp(cfg.seatZ + dz, -0.25, 0.2); saveCfg(); };
+      const seat = (dy, dz) => { cfg.seatDy = clamp(cfg.seatDy + dy, -0.25, 0.15); cfg.seatDz = clamp(cfg.seatDz + dz, -0.25, 0.2); saveCfg(); };
       btn(32, y, 180, '▼ Lower', false, () => seat(-0.03, 0)); btn(226, y, 180, '▲ Higher', false, () => seat(0.03, 0));
       btn(420, y, 180, '◀ Back', false, () => seat(0, -0.03)); btn(614, y, 180, 'Forward ▶', false, () => seat(0, 0.03));
-      btn(808, y, 184, 'Reset seat', false, () => { cfg.seatY = SEAT0.y; cfg.seatZ = SEAT0.z; saveCfg(); });
+      btn(808, y, 184, 'Reset seat', false, () => { cfg.seatDy = SEAT0.y; cfg.seatDz = SEAT0.z; saveCfg(); });
     }
   }
   c.font = '400 20px Barlow'; c.fillStyle = '#94A1A8';
@@ -1075,7 +1121,7 @@ function drawHud() {
   c.clearRect(0, 0, hudW, hudH);
   KB.rr(c, 0, 0, hudW, hudH, 22); c.fillStyle = 'rgba(32,38,43,0.88)'; c.fill();
   if (!p) { hudTex.needsUpdate = true; return; }
-  const { gear } = gearRpm(p.v);
+  const { gear } = playerGear(p);
   c.fillStyle = '#E9E6DF'; c.font = '700 96px "Barlow Condensed", sans-serif'; c.textBaseline = 'alphabetic';
   c.fillText(String(Math.round(Math.abs(p.v) * 3.6)), 28, 112);
   c.font = '600 28px "Barlow Condensed"'; c.fillStyle = '#94A1A8'; c.fillText('km/h', 30, 148);
@@ -1278,7 +1324,7 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
   },
   tick() {
     const p = D.player; if (!p) return;
-    const { gear } = gearRpm(p.v);
+    const { gear } = playerGear(p);
     $('#hKmh').textContent = Math.round(Math.abs(p.v) * 3.6); $('#hGear').textContent = p.v < -0.5 ? 'R' : gear;
     const st = standings(), pos = st.findIndex(r => r.you) + 1;
     $('#hPos').textContent = D.kind === 'tt' ? 'TT' : 'P' + pos + '/' + st.length;
@@ -1456,11 +1502,11 @@ function frame(dt, xrFrame) {
   const xin = xr ? xrInput(xrFrame) : null;
   const running = tr && D.player && (D.state === 'race' || D.state === 'lights' || D.state === 'finished') && !D.paused;
   if (running) {
-    const inp = applyAssists(gatherInput(dt, xin), D.player);
+    const inp = gearLimits(applyAssists(gatherInput(dt, xin), D.player), D.player);
     D.accum = Math.min(D.accum + dt, 0.1);
     const STEP = 1 / 120;
     while (D.accum >= STEP) { simStep(STEP, inp); D.accum -= STEP; }
-    const { rpm } = gearRpm(D.player.v);
+    const { rpm } = playerGear(D.player);
     Snd.update(rpm, D.state === 'race' ? inp.throttle : 0.2, true);
   }
   // others
@@ -1495,7 +1541,7 @@ function frame(dt, xrFrame) {
     if (cockpit.rig.visible) drawDash();
   }
   // render
-  updateCockpit();
+  updateCockpit(); updateGripLock();
   if (xr) {
     KB.setGhostPost(null);
     const full = fullSizeXR();
@@ -1547,7 +1593,7 @@ const Drive = {
   },
   frame, onSelect: onSelectXR, recenter, joinFriends, raceFriends,
   allowMapGestures() { return D.view === 'rc'; },
-  handsOn: () => fullSizeXR(), pause: () => togglePause(), _D: D, _Sim: Sim, _cockpit: cockpit, _menu: () => xmHits, _net: Net
+  handsOn: () => fullSizeXR(), gripPose, pause: () => togglePause(), _D: D, _Sim: Sim, _cockpit: cockpit, _menu: () => xmHits, _net: Net
 };
 window.KBDrive = Drive;
 })();
