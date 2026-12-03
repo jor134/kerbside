@@ -19,7 +19,11 @@ window.KBUnlock = (() => {
       if (j.id) { U.id = j.id; put('ps_id', j.id); }
     } catch (e) { U.err = String(e.message || e); }
     if (window.KB && KB.App) KB.App.uiDirty = true;
+    window.KBLog && KBLog('unlock: ' + U.status());
   }
+  // one line for Debug info: what the unlock can see (shown in the log, never to players)
+  U.status = () => 'store ' + (U.store ? 'yes' : 'no') + ' · Meta user id ' + (U.uid ? 'yes' : 'NO (Data Use Checkup: User ID not approved yet?)') + ' · gate ' + U.gate
+    + ' · owned ' + U.owned + (U.check ? ' · Meta check: ' + U.check : '') + (U.trial ? ' · free session ' + U.trial : '') + (U.dev ? ' · dev unlock on' : '') + (U.err ? ' · error: ' + U.err : '');
   U.ready = (async () => {
     const q = new URLSearchParams(location.search), code = q.get('dev');
     if (code === 'off') { U.dev = ''; put('ps_dev', ''); }
@@ -49,7 +53,7 @@ window.KBUnlock = (() => {
     try { const mine = (await U.svc.listPurchases()).find(p => skuOf(p) === SKU); if (!mine) return false; } catch (e) { /* the Worker checks with Meta anyway */ }
     await refresh();
     if (U.owned) { toastU('Room screen unlocked. Thanks!'); return true; }
-    toastU('Meta hasn’t confirmed the purchase yet. Try again in a minute.'); return false;
+    toastU(U.uid ? 'Meta hasn’t confirmed the purchase yet. Try again in a minute.' : 'Purchase made, but the app can’t see your Meta account yet, so it can’t confirm it. It will unlock once that’s sorted; you won’t be charged twice.'); return false;
   };
   // the room said no: why, and what to do
   U.blocked = why => {
