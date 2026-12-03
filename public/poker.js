@@ -297,7 +297,7 @@ function openUI() { buildUI(); P.open = true; el.hidden = false; send({ t: 'pk',
 const CW = 0.063, CH = 0.088;
 const cardTex = new Map(), cardCv = new Map(); // textures for the 3D cards, and the same drawings for the poker panel
 function cardTexture(code) {
-  const key = code || 'back'; if (cardTex.has(key)) return cardTex.get(key);
+  const key = code || '_back'; if (cardTex.has(key)) return cardTex.get(key); // (not 'back': that was read as a card code, and drew "undefined")
   // drawn at four times the old size, with anisotropic filtering, so cards stay readable lying flat across the table
   const cv = document.createElement('canvas'); cv.width = 504; cv.height = 704; const c = cv.getContext('2d'); c.scale(4, 4);
   KB.rr(c, 2, 2, 122, 172, 12); c.fillStyle = '#fbfaf6'; c.fill();
@@ -315,7 +315,7 @@ const CARD_T = 0.003, CARD_Y = 0.004; // thickness, and how high a card's centre
 const cardSlab = new THREE.BoxGeometry(CW, CH, CARD_T), cardEdge = new THREE.MeshBasicMaterial({ color: 0xd9d4c8 });
 function makeCard() {
   const g = new THREE.Group();
-  const face = new THREE.Mesh(cardGeo, new THREE.MeshBasicMaterial({ map: cardTexture('back') }));
+  const face = new THREE.Mesh(cardGeo, new THREE.MeshBasicMaterial({ map: cardTexture(null) }));
   const back = new THREE.Mesh(cardGeo, new THREE.MeshBasicMaterial({ map: cardTexture(null) })); back.rotation.y = Math.PI;
   // a 3 mm slab between the two faces: cards have real thickness and sit clear of the felt, so they don't flicker
   const slab = new THREE.Mesh(cardSlab, cardEdge); face.position.z = CARD_T / 2 + 0.0002; back.position.z = -CARD_T / 2 - 0.0002;
@@ -474,8 +474,8 @@ function update3D(frame) {
       if (turn) { c.fillStyle = '#1c0f12'; c.fillRect(20, h - 14, (w - 40) * left, 6); }
     });
     S.plate.userData.seat = i; S.plate.userData.empty = !st;
-    // name plates sit beside each player's head; yours is hidden in the headset (you know who you are)
-    S.plate.visible = !(renderer.xr.isPresenting && mine && P.mySeat >= 0);
+    // name plates sit beside each player's head; yours is hidden (you know who you are: your chips show on your panel)
+    S.plate.visible = !(mine && P.mySeat >= 0);
   }
   botBodies(s);
   if (s) {
