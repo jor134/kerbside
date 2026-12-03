@@ -909,7 +909,7 @@ function updateVignette(dt) {
    the seat back is at the rear, and the bodywork in front of you tops out at 0.89 m. Your eyes sit at the back of the
    opening, just above that line; the wheel sits at the front lip, 25 cm below and 31 cm ahead of your eyes, facing you. */
 const EYE = { y: 0.95, z: -0.15 }, WHEEL = { y: 0.70, z: 0.16 }; WHEEL.tilt = Math.atan2(EYE.y - WHEEL.y, WHEEL.z - EYE.z);
-const dash = { cv: document.createElement('canvas') }; dash.cv.width = 256; dash.cv.height = 144; dash.tex = new THREE.CanvasTexture(dash.cv);
+const dash = { cv: document.createElement('canvas') }; dash.cv.width = 256; dash.cv.height = 164; dash.tex = new THREE.CanvasTexture(dash.cv);
 const cockpit = (() => {
   const rig = new THREE.Group(); rig.visible = false;
   const carbon = KBMat({ color: 0x1b1e21 }, 'carbon'), pad = KBMat({ color: 0x101214 }, 'matte'), grip = KBMat({ color: 0x15171a }, 'matte'),
@@ -922,22 +922,56 @@ const cockpit = (() => {
   // the steering wheel: carbon plate, hand grips, screen, shift lights, buttons, dials and paddles.
   // Built to be looked at from its -z side, which is the side that faces you.
   const wheel = new THREE.Group(), gloves = []; wheel.position.set(0, WHEEL.y, WHEEL.z); rig.add(wheel);
-  box(wheel, 0.27, 0.15, 0.018, 0, 0, 0, carbon);
-  box(wheel, 0.2, 0.03, 0.018, 0, 0.085, 0, carbon); box(wheel, 0.16, 0.025, 0.018, 0, -0.085, 0, carbon);
+  const proc = new THREE.Group(); wheel.add(proc); // the simple wheel, shown until the model (loadWheel) arrives
+  box(proc, 0.27, 0.15, 0.018, 0, 0, 0, carbon);
+  box(proc, 0.2, 0.03, 0.018, 0, 0.085, 0, carbon); box(proc, 0.16, 0.025, 0.018, 0, -0.085, 0, carbon);
   for (const sx of [-1, 1]) {
-    const g1 = cyl(wheel, 0.019, 0.15, sx * 0.14, 0, 0, grip, 10); g1.rotation.z = sx * 0.12;
-    box(wheel, 0.05, 0.02, 0.02, sx * 0.125, 0.07, 0, grip); box(wheel, 0.05, 0.02, 0.02, sx * 0.125, -0.07, 0, grip);
-    box(wheel, 0.07, 0.09, 0.006, sx * 0.105, 0.0, 0.03, metal); // shift paddles behind
-    gloves.push(box(wheel, 0.05, 0.085, 0.07, sx * 0.14, 0, -0.012, glove)); // your gloves on the grips (on a screen: in the headset you see your own hands)
-    const th = box(wheel, 0.022, 0.022, 0.06, sx * 0.11, 0.035, -0.03, glove); th.rotation.y = sx * 0.5; gloves.push(th);
+    const g1 = cyl(proc, 0.019, 0.15, sx * 0.14, 0, 0, grip, 10); g1.rotation.z = sx * 0.12;
+    box(proc, 0.05, 0.02, 0.02, sx * 0.125, 0.07, 0, grip); box(proc, 0.05, 0.02, 0.02, sx * 0.125, -0.07, 0, grip);
+    box(proc, 0.07, 0.09, 0.006, sx * 0.105, 0.0, 0.03, metal); // shift paddles behind
+    gloves.push(box(proc, 0.05, 0.085, 0.07, sx * 0.14, 0, -0.012, glove)); // your gloves on the grips (on a screen: in the headset you see your own hands)
+    const th = box(proc, 0.022, 0.022, 0.06, sx * 0.11, 0.035, -0.03, glove); th.rotation.y = sx * 0.5; gloves.push(th);
   }
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.105, 0.059), new THREE.MeshBasicMaterial({ map: dash.tex })); screen.rotation.y = Math.PI; screen.position.set(0, 0.022, -0.0095); wheel.add(screen);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.105, 0.059), new THREE.MeshBasicMaterial({ map: dash.tex })); screen.rotation.y = Math.PI; screen.position.set(0, 0.022, -0.0095); proc.add(screen);
   const colours = [0xd2342b, 0x2f8f4e, 0xe8c33a, 0x2f6fd0, 0xf28a1e, 0xe9e6df, 0x8e5bd6, 0x2f8f4e];
-  colours.forEach((cl, i) => { const sx = i < 4 ? -1 : 1, k = i % 4; const b = cyl(wheel, 0.008, 0.008, sx * (0.075 + (k % 2) * 0.026), 0.045 - Math.floor(k / 2) * 0.03, -0.012, KBMat({ color: cl }, 'plastic'), 10); b.rotation.x = Math.PI / 2; });
-  for (const x of [-0.045, 0, 0.045]) { const d = cyl(wheel, 0.013, 0.012, x, -0.045, -0.014, metal, 12); d.rotation.x = Math.PI / 2; box(wheel, 0.004, 0.012, 0.004, x, -0.038, -0.021, KBMat({ color: 0xd2342b }, 'plastic')); }
+  colours.forEach((cl, i) => { const sx = i < 4 ? -1 : 1, k = i % 4; const b = cyl(proc, 0.008, 0.008, sx * (0.075 + (k % 2) * 0.026), 0.045 - Math.floor(k / 2) * 0.03, -0.012, KBMat({ color: cl }, 'plastic'), 10); b.rotation.x = Math.PI / 2; });
+  for (const x of [-0.045, 0, 0.045]) { const d = cyl(proc, 0.013, 0.012, x, -0.045, -0.014, metal, 12); d.rotation.x = Math.PI / 2; box(proc, 0.004, 0.012, 0.004, x, -0.038, -0.021, KBMat({ color: 0xd2342b }, 'plastic')); }
+  loadWheel(wheel, proc);
   rig.traverse(o => { o.layers.enable(0); o.layers.enable(KB.REAL); });
   return { rig, wheel, arms, gloves, suit, body: null };
 })();
+// The steering wheel model (models/f1/wheel.glb, made by tools/wheel_model.py from "Race Steering wheel" by SDC PERFORMANCE,
+// CC BY 4.0): read here with no loader. Its screen was taken out; the app's own live screen (drawDash) goes in its place,
+// and the shift-light strip glows with the revs.
+const shiftMat = { m: null };
+function loadWheel(wheel, proc) {
+  fetch('models/f1/wheel.glb?v=1').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(async buf => {
+    const dv = new DataView(buf), jl = dv.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl))), bin = 20 + jl + 8;
+    const view = i => { const v = j.bufferViews[i]; return buf.slice(bin + (v.byteOffset || 0), bin + (v.byteOffset || 0) + v.byteLength); };
+    const read = i => { const a = j.accessors[i], n = a.count * { SCALAR: 1, VEC2: 2, VEC3: 3 }[a.type];
+      const T = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array }[a.componentType]; return new T(view(a.bufferView), 0, n); };
+    const texs = await Promise.all((j.images || []).map(im => createImageBitmap(new Blob([view(im.bufferView)], { type: im.mimeType })).then(b => {
+      const t = new THREE.Texture(b); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = false; t.needsUpdate = true; return t; })));
+    const g = new THREE.Group();
+    for (const node of j.nodes) {
+      const mesh = j.meshes[node.mesh], p = mesh.primitives[0], mt = j.materials[p.material], pbr = mt.pbrMetallicRoughness, geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(read(p.attributes.POSITION), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(read(p.attributes.NORMAL), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(read(p.attributes.TEXCOORD_0), 2));
+      geo.setIndex(new THREE.BufferAttribute(read(p.indices), 1));
+      const cf = pbr.baseColorFactor || [1, 1, 1, 1], prm = { color: new THREE.Color(cf[0], cf[1], cf[2]) };
+      if (pbr.baseColorTexture) prm.map = texs[j.textures[pbr.baseColorTexture.index].source];
+      let mat;
+      if (mesh.name === 'shift') { mat = new THREE.MeshBasicMaterial({ color: 0x1b2228 }); shiftMat.m = mat; }
+      else mat = KBMat(prm, (pbr.metallicFactor || 0) > 0.5 ? 'metal' : (pbr.roughnessFactor || 0.5) < 0.35 ? 'carbon' : 'matte');
+      mat.side = THREE.DoubleSide; g.add(new THREE.Mesh(geo, mat));
+    }
+    const sc = j.asset.extras.screen, screen = new THREE.Mesh(new THREE.PlaneGeometry(sc.size[0], sc.size[1]), new THREE.MeshBasicMaterial({ map: dash.tex }));
+    screen.rotation.y = Math.PI; screen.position.set(sc.centre[0], sc.centre[1], sc.centre[2] - 0.0008); g.add(screen);
+    g.traverse(o => { o.layers.enable(0); o.layers.enable(KB.REAL); });
+    wheel.remove(proc); wheel.add(g);
+  }).catch(e => { window.KBLog && KBLog('wheel model: ' + e.message); });
+}
 const wheel = cockpit.wheel;
 const armA = new THREE.Vector3(), armB = new THREE.Vector3(), armUp = new THREE.Vector3(0, 1, 0);
 // Call every frame: puts the cockpit on your car (the full-size one in the headset, the camera's one on a
@@ -983,15 +1017,18 @@ function gripPose(handedness) {
   return { pos: gripWorld(side, new THREE.Vector3()), quat: _gq.clone() };
 }
 function drawDash() { // the screen on the wheel: shift lights, gear, speed
-  const c = dash.cv.getContext('2d'), p = D.player; c.fillStyle = '#05070a'; c.fillRect(0, 0, 256, 144);
+  const c = dash.cv.getContext('2d'), p = D.player; c.fillStyle = '#05070a'; c.fillRect(0, 0, 256, 164);
   if (!p) { dash.tex.needsUpdate = true; return; }
   const { gear, rpm } = playerGear(p), lit = Math.round((rpm - 5500) / 6500 * 15);
   for (let i = 0; i < 15; i++) { c.fillStyle = i >= lit ? '#1b2228' : i < 5 ? '#34d058' : i < 10 ? '#e8362b' : '#3f8cff'; c.fillRect(8 + i * 16.2, 6, 12, 12); }
   c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = '#E9E6DF';
-  c.font = '700 96px "Barlow Condensed", sans-serif'; c.fillText(p.v < -0.5 ? 'R' : String(gear), 128, 84);
-  c.font = '700 36px "Barlow Condensed", sans-serif'; c.textAlign = 'left'; c.fillText(String(Math.round(Math.abs(p.v) * 3.6)), 10, 62);
-  c.font = '600 18px "Barlow Condensed", sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('km/h', 10, 92);
-  c.textAlign = 'right'; c.fillStyle = '#E9E6DF'; c.font = '700 30px "Barlow Condensed", sans-serif'; c.fillText('L' + ((D.lap && D.lap.n || 0) + 1), 246, 62);
+  c.font = '700 96px "Barlow Condensed", sans-serif'; c.fillText(p.v < -0.5 ? 'R' : String(gear), 128, 96);
+  c.font = '700 36px "Barlow Condensed", sans-serif'; c.textAlign = 'left'; c.fillText(String(Math.round(Math.abs(p.v) * 3.6)), 10, 70);
+  c.font = '600 18px "Barlow Condensed", sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('km/h', 10, 100);
+  c.textAlign = 'right'; c.fillStyle = '#E9E6DF'; c.font = '700 30px "Barlow Condensed", sans-serif'; c.fillText('L' + ((D.lap && D.lap.n || 0) + 1), 246, 70);
+  c.font = '600 18px "Barlow Condensed", sans-serif'; c.fillStyle = '#94A1A8'; c.fillText(cfg.gears === 'manual' && !D.handsDriving ? 'MAN' : 'AUTO', 246, 100);
+  c.fillStyle = '#E9E6DF'; c.font = '600 20px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.fillText(Math.round(rpm) + ' rpm', 128, 150);
+  if (shiftMat.m) shiftMat.m.color.setHex(lit >= 15 ? ((performance.now() / 90 | 0) % 2 ? 0x3f8cff : 0x1b2228) : lit >= 10 ? 0xe8362b : lit >= 5 ? 0x34d058 : lit > 0 ? 0x2a6b3c : 0x1b2228);
   c.textAlign = 'left'; dash.tex.needsUpdate = true;
 }
 
