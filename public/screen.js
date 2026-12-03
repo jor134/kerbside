@@ -12,7 +12,7 @@
 (function () {
   const { THREE, App, renderer, toast } = KB;
   const S = { s: null, key: '', video: null, tex: null, hls: null, proxied: false, streams: new Map(), err: '', vol: 0.8, mute: false, mesh: null, strip: null, hits: [], hover: -1, needTap: false,
-    lock: null, unlockArm: 0, hb: null, hbTex: null, hbAudio: null, ctl: null, lastCtlSent: 0, kb: null, kbOpen: false, kbView: 'keys', field: '', shift: false, kbHits: [], kbHover: -1, ov: null, cursor: null, lastMove: 0 };
+    lock: null, unlockArm: 0, hb: null, hbTex: null, hbAudio: null, ctl: null, lastCtlSent: 0, kb: null, kbOpen: false, linkMode: false, kbView: 'keys', field: '', shift: false, kbHits: [], kbHover: -1, ov: null, cursor: null, lastMove: 0 };
   try { const v = JSON.parse(localStorage.getItem('kerbside:screen') || '{}'); if (v.vol != null) S.vol = v.vol; S.mute = !!v.mute; } catch (e) {}
   const saveVol = () => { try { localStorage.setItem('kerbside:screen', JSON.stringify({ vol: S.vol, mute: S.mute })); } catch (e) {} };
   let sites = [{ name: 'Google', url: 'https://www.google.com' }, { name: 'YouTube', url: 'https://www.youtube.com' }, { name: 'Twitch', url: 'https://www.twitch.tv' }];
@@ -80,12 +80,25 @@
   const KEYS = [['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-'], ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '/'], ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ':', '.'], ['⇧', 'z', 'x', 'c', 'v', 'b', 'n', 'm', '@', '?', '⌫']];
   function drawKb() {
     if (!S.kb) return;
-    S.kb.visible = browsing() && S.kbOpen && !S.lock;
+    if (browsing()) S.linkMode = false;
+    S.kb.visible = (browsing() || S.linkMode) && S.kbOpen && !S.lock;
     const c = kbCv.getContext('2d'); S.kbHits = []; const b = (x, y, w, h, label, fn, hot) => button(c, S.kbHits, S.kbHover, x, y, w, h, label, fn, hot);
     c.clearRect(0, 0, 1024, 440); rr(c, 0, 0, 1024, 440, 18); c.fillStyle = 'rgba(20,24,27,.94)'; c.fill();
     rr(c, 12, 10, 1000, 56, 10); c.fillStyle = '#0d1114'; c.fill();
-    c.fillStyle = S.field ? '#E9E6DF' : '#6E7A80'; c.font = '500 30px Barlow, sans-serif'; c.fillText((S.field || 'Type an address or a search…') + (S.field ? '▏' : ''), 26, 48);
-    if (S.kbView === 'sites') {
+    const hint = S.linkMode ? 'Type a stream link (.m3u8 or .mp4)…' : 'Type an address or a search…', shownField = S.field.length > 52 ? '…' + S.field.slice(-51) : S.field;
+    c.fillStyle = S.field ? '#E9E6DF' : '#6E7A80'; c.font = '500 30px Barlow, sans-serif'; c.fillText((shownField || hint) + (S.field ? '▏' : ''), 26, 48);
+    if (S.linkMode) { // typing a stream link to play on the screen
+      KEYS.forEach((row, r) => row.forEach((k, i) => {
+        const label = S.shift && k.length === 1 && /[a-z]/.test(k) ? k.toUpperCase() : k;
+        b(12 + i * 91, 74 + r * 74, 85, 66, label, () => key(k), k === '⇧' && S.shift);
+      }));
+      b(12, 370, 180, 64, 'https://', () => { S.field += 'https://'; drawKb(); });
+      b(200, 370, 110, 64, '.com', () => { S.field += '.com'; drawKb(); });
+      b(318, 370, 180, 64, 'Paste', pasteField);
+      b(506, 370, 150, 64, 'Clear', () => { S.field = ''; drawKb(); });
+      b(664, 370, 160, 64, 'Cancel', closeLink);
+      b(834, 370, 178, 64, 'Play', () => { const u = S.field.trim(); if (!u) return; playLink(/^https?:\/\//i.test(u) ? u : 'https://' + u); closeLink(); }, true);
+    } else if (S.kbView === 'sites') {
       sites.slice(0, 8).forEach((st, i) => {
         const x = 12 + (i % 4) * 252, y = 78 + Math.floor(i / 4) * 84;
         b(x, y, 200, 72, st.name.slice(0, 16), () => go(st.url));
@@ -337,9 +350,31 @@
     try { const t = await navigator.clipboard.readText(); if (t && /^https?:\/\//i.test(t.trim())) return playLink(t); toast('Copy a stream link first (in the browser, before entering the headset), then pinch Play copied link.', 6000); }
     catch (e) { toast('This browser didn’t let Kerbside read the clipboard. Use Play a link in Watch with friends instead.', 6000); }
   }
+  /* typing or pasting a link from the headset menu: the keyboard opens under the screen */
+  function typeLink() {
+    if (S.lock) { toast('The screen is locked. Unlock it under the screen first.', 4000); return; }
+    if (browsing()) { S.kbOpen = true; drawStrip(); drawKb(); toast('The keyboard is under the room screen: type the address and choose Go.', 5000); return; }
+    S.linkMode = true; S.kbOpen = true; S.field = ''; drawKb(); toast('The keyboard is under the room screen. Type the stream link and choose Play.', 5000);
+  }
+  function closeLink() { S.linkMode = false; S.kbOpen = false; S.field = ''; drawKb(); }
+  async function pasteField() {
+    try { const t = await navigator.clipboard.readText(); if (t) { S.field = t.trim(); drawKb(); } else toast('Nothing has been copied yet.', 4000); }
+    catch (e) { toast('This browser didn’t let PitSide read what you copied. Type the link instead.', 5000); }
+  }
+  async function pasteLink() {
+    if (S.lock) { toast('The screen is locked. Unlock it under the screen first.', 4000); return; }
+    try {
+      const t = (await navigator.clipboard.readText() || '').trim();
+      if (/^https?:\/\//i.test(t)) { playLink(t); toast('Playing the copied link on the room screen.', 4000); return; }
+      toast(t ? 'What you copied isn’t a web link. Choose Type a link instead.' : 'Nothing has been copied yet. Copy the stream link first, or choose Type a link.', 6000);
+    } catch (e) { toast('This browser didn’t let PitSide read what you copied. Choose Type a link instead.', 6000); }
+  }
   function stop() { if (window.KBHang && KBHang.sharing()) KBHang.stopShare(); sendScreen({ a: 'stop' }); }
   async function share() {
     if (!window.KBHang || !KBHang.active()) { toast('Start or join a room first (Watch with friends).', 5000); return; }
+    if (!canShare()) { // a headset can't send its own screen from a web app: a friend's computer can
+      toast('The headset can’t share its own screen. On a computer, open your room invite link in Chrome or Edge, join, then choose Share a tab: everyone sees it here.', 9000); return;
+    }
     try { await KBHang.startShare(); } catch (e) { if (e && e.name !== 'NotAllowedError') toast('Couldn’t share: ' + (e.message || e), 6000); }
   }
   const canShare = () => !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) && !renderer.xr.isPresenting && !/OculusBrowser|Quest/i.test(navigator.userAgent);
@@ -373,11 +408,11 @@
     }
     const sig = hv + '|' + !!S.s + '|' + S.mute + '|' + S.needTap + '|' + busyOther() + '|' + !!S.lock + '|' + (performance.now() - S.unlockArm < 3000);
     if (sig !== lastSig) { lastSig = sig; S.hover = hv; drawStrip(); }
-    const ks = kv + '|' + S.kbOpen + '|' + browsing();
+    const ks = kv + '|' + S.kbOpen + '|' + browsing() + '|' + S.linkMode;
     if (ks !== lastKbSig) { lastKbSig = ks; S.kbHover = kv; drawKb(); }
   }
   // for checking a browser that won't connect: open the cloud browser's own page in a new tab
   function testLink() { if (browsing() && S.s.embed) window.open(S.s.embed, '_blank', 'noopener'); }
-  window.KBScreen = { set, setLock, toggleLock, locked: () => !!S.lock, remote, ctl, frame, onSelect, playLink, share, stop, canShare, openBrowser, openOverlay, browsing, testLink, failed: () => !!S.failed, state: () => S.s,
+  window.KBScreen = { typeLink, pasteLink, linkOpen: () => S.linkMode && S.kbOpen, set, setLock, toggleLock, locked: () => !!S.lock, remote, ctl, frame, onSelect, playLink, share, stop, canShare, openBrowser, openOverlay, browsing, testLink, failed: () => !!S.failed, state: () => S.s,
     mesh: () => S.strip, meshes: () => [S.strip, S.kb, browsing() ? S.mesh : null].filter(m => m && m.visible), _S: S };
 })();

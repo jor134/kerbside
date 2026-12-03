@@ -13,6 +13,8 @@
 import json, struct, sys, io, os
 import numpy as np
 from PIL import Image
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import glove_tex # paints the glove maker's logos out
 
 src, dst = sys.argv[1], sys.argv[2]; HEIGHT = 1.8
 b = open(src, 'rb').read(); L = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + L]); B = b[20 + L + 8:]
@@ -156,7 +158,7 @@ for g in ('suit', 'gloves', 'helmet', 'misc', 'visor'):
     m = {'name': g}
     if g in TEX:
         attrs['TEXCOORD_0'] = acc_put(UV, 5126, 'VEC2')
-        bio = io.BytesIO(); light(image(TEX[g])).save(bio, 'JPEG', quality=85); imgs.append({'bufferView': put(bio.getvalue()), 'mimeType': 'image/jpeg', 'name': g})
+        bio = io.BytesIO(); light(glove_tex.clean(image(TEX[g])) if g == 'gloves' else image(TEX[g])).save(bio, 'JPEG', quality=85); imgs.append({'bufferView': put(bio.getvalue()), 'mimeType': 'image/jpeg', 'name': g})
         m['pbrMetallicRoughness'] = {'baseColorTexture': {'index': len(imgs) - 1}}
     if g == 'misc': attrs['COLOR_0'] = acc_put((cat('C') * 255).astype(np.uint8), 5121, 'VEC3', norm=True)
     mats.append(m)
