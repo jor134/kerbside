@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PitSide · Privacy Policy</title>
+<style>
+  :root { --bg: #14181b; --card: #1d2327; --ink: #e9e6df; --mute: #94a1a8; --red: #d2342b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 2rem; margin: 0 0 4px; letter-spacing: .02em; }
+  h1 span { color: var(--red); }
+  .date { color: var(--mute); margin: 0 0 28px; }
+  h2 { font-size: 1.15rem; margin: 32px 0 8px; padding-top: 12px; border-top: 1px solid #2c3439; }
+  p, li { color: var(--ink); }
+  ul { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .note { background: var(--card); border-left: 3px solid var(--red); padding: 12px 16px; border-radius: 6px; }
+  a { color: #7fb7ff; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: .95rem; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid #2c3439; }
+  th { color: var(--mute); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+<h1>Pit<span>Side</span> Privacy Policy</h1>
+<p class="date">Last updated: December 3, 2026</p>
+
+<p>PitSide is a virtual-reality racing hangout for Meta Quest, published by Brecciastudio (Jordan Breccia, Toronto, Ontario, Canada). This policy explains what information PitSide uses, why, who else is involved, and the choices you have.</p>
+
+<div class="note">The short version: PitSide has no accounts, no ads and no analytics. We don't sell or share your information for advertising. Voice chat isn't recorded. What we keep on our server is limited to what makes rooms, poker chips, the Room Screen purchase and optional weather alerts work.</div>
+
+<h2>1. Information PitSide uses</h2>
+
+<table>
+<tr><th>What</th><th>Why</th><th>Where it goes / how long</th></tr>
+<tr><td><b>Your Meta user ID</b> (the app-specific ID Meta provides)</td>
+<td>To check with Meta whether you own the Room Screen add-on, and to give each account one free Room Screen session and a daily limit on the shared browser.</td>
+<td>Sent to our server, which passes it to Meta's ownership check. We store only a one-way hash of it, with the time your free session started and the minutes of shared browser used today. Kept while the app is offered, so the free session stays one per account.</td></tr>
+<tr><td><b>Purchases</b></td>
+<td>Buying the Room Screen add-on.</td>
+<td>Handled entirely by Meta. We never see your payment details; we only learn whether you own the add-on.</td></tr>
+<tr><td><b>Room details</b>: the name you type, your colour, whether you're in a headset or on a screen, whether your microphone is muted, and a random player ID created on your device</td>
+<td>So people in your room can see who's there.</td>
+<td>Shared with the people in your room while you're in it. Rooms are private: you join only with a room code or invite link. Not stored once the room empties.</td></tr>
+<tr><td><b>Poker chips</b>: your random player ID, the name you play under, your chip balance and rebuys</td>
+<td>So your chips carry over between games.</td>
+<td>Stored on our server against the random player ID (not your Meta ID). The name and balance may appear on the chip leaderboard. Kept until you ask us to delete them.</td></tr>
+<tr><td><b>Your voice</b> (microphone)</td>
+<td>Voice chat with the people in your room.</td>
+<td>Sent directly to the other people in your room over an encrypted connection. If a direct connection isn't possible, it's relayed through Cloudflare's relay service, still encrypted. Never recorded or stored. You can mute yourself at any time.</td></tr>
+<tr><td><b>Room Screen</b>: web pages opened in the shared browser, stream links, shared tabs</td>
+<td>Watching together on the room's big screen.</td>
+<td>The shared browser runs on <a href="https://hyperbeam.com/privacy">Hyperbeam</a>'s servers, and everyone in the room can see and use it, so don't sign in to personal accounts in it. It closes when the screen is stopped or the room empties. Stream links are shared with everyone in the room and may be fetched through our server to play. Tabs shared from a computer go directly to the people in the room.</td></tr>
+<tr><td><b>Weather alerts</b> (optional, off unless you turn them on)</td>
+<td>Notifications about rain at the circuit.</td>
+<td>Your device's notification address and alert choices are stored on our server until you turn alerts off.</td></tr>
+<tr><td><b>Circuit outlines</b></td>
+<td>Sharing track shapes so circuits draw for everyone.</td>
+<td>Your device may send a circuit's outline (track coordinates only, nothing about you) to our server.</td></tr>
+<tr><td><b>Settings on your device</b>: name and colour, views, seat position, best lap times, cached circuits</td>
+<td>So the app remembers your choices.</td>
+<td>Stored only on your headset. Removed if you clear the app's data or uninstall it.</td></tr>
+</table>
+
+<h2>2. Server logs</h2>
+<p>PitSide's server runs on Cloudflare. Like any web service, it handles your device's IP address and the requests it makes, and Cloudflare keeps short-lived logs (for example, the time and address of a request) that we use only to fix problems. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</p>
+
+<h2>3. Services your headset contacts</h2>
+<p>To show race data, maps and weather, PitSide loads information from these services. They receive your IP address as part of the normal web request, under their own privacy policies:</p>
+<ul>
+<li>Race timing and circuit data: OpenF1 and live timing (through our server)</li>
+<li>Satellite imagery: Esri (ArcGIS) and MapTiler</li>
+<li>Fonts and app code: Google Fonts and cdnjs (Cloudflare)</li>
+<li>Weather: Open-Meteo (through our server)</li>
+<li>Shared browser: Hyperbeam (only when someone opens it)</li>
+<li>Purchases and ownership checks: Meta</li>
+</ul>
+<p>PitSide is not affiliated with or endorsed by Formula 1, the FIA, any circuit or any team.</p>
+
+<h2>4. What we don't do</h2>
+<ul>
+<li>No advertising, no ad tracking and no analytics.</li>
+<li>No selling or renting of personal information.</li>
+<li>No recording of voice or video.</li>
+<li>No access to your Meta profile, friends list, photos, contacts or location.</li>
+</ul>
+
+<h2>5. Children</h2>
+<p>PitSide is not directed to children under 13. It includes voice chat with other players and simulated gambling (poker and race bets with play chips that have no cash value and can't be bought). If you believe a child under 13 has used PitSide, contact us and we'll delete any related information we hold.</p>
+
+<h2>6. Your choices and rights</h2>
+<ul>
+<li>Mute your microphone or leave a room at any time; don't turn on weather alerts if you don't want them.</li>
+<li>Clear PitSide's data on your headset, or uninstall it, to remove everything stored there.</li>
+<li>Email us to ask what we hold about you, or to delete your chip record, free-session record or alert subscription. Tell us the name you play under and roughly when you played, so we can find your records.</li>
+</ul>
+<p>Depending on where you live (for example under Canada's PIPEDA, the EU/UK GDPR or California law), you may have further rights to access, correct or delete your information, or to complain to a data protection authority.</p>
+
+<h2>7. Security</h2>
+<p>Connections to our server and voice connections are encrypted. Ownership passes are signed so they can't be forged on a device. No system is perfectly secure, but we keep as little as possible so there is little to protect.</p>
+
+<h2>8. Changes</h2>
+<p>If this policy changes, we'll update this page and the date at the top. Significant changes will also be noted in the app's store listing.</p>
+
+<h2>9. Contact</h2>
+<p>Brecciastudio (Jordan Breccia), Toronto, Ontario, Canada<br>
+Email: <a href="mailto:jor134@gmail.com">jor134@gmail.com</a></p>
+</main>
+</body>
+</html>
