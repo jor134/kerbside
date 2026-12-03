@@ -3081,13 +3081,8 @@ document.querySelectorAll('#lookSeg button').forEach(b => b.onclick = () => setL
 $('#ptWinChk').onchange = e => setPtWindow(e.target.checked);
 refreshEnvUI();
 if (App.env === 'garage') loadGarage().catch(() => {});
-<<<<<<< HEAD
 const HANG_VER = '22';
-const POKER_VER = '23';
-=======
-const HANG_VER = '23';
 const POKER_VER = '24';
->>>>>>> 89162c0 (Poker: no name plate over your own seat; card backs no longer drawn as "undefined")
 let pokerLoading = null;
 window.KBLoadPoker = function loadPoker() { // poker and race bets, for people in a hangout
   if (window.KBPoker) return Promise.resolve();
