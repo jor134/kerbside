@@ -69,6 +69,30 @@ async function join(code) {
     if (H.joined) { UI.render('Connection lost. Reconnecting…'); setTimeout(() => { if (H.joined && !H.ws) join(H.code); }, 3000); }
   };
 }
+/* Safety: block (only for you: their voice, avatar, name tag and anything they put on the room screen disappear),
+   report (sent to the studio with who, which room and when), and the host can remove someone from the room.
+   Blocks are kept by their player id, so they stay blocked in later rooms. */
+const blocked = new Set(store.get('hang:blocked', []));
+const keyOf = p => (p && p.pid) || 'id:' + (p && p.id);
+const peerById = id => H.peers.find(p => p.id === id);
+const isBlockedId = id => { const p = peerById(id); return !!p && blocked.has(keyOf(p)); };
+function applyBlocks() {
+  for (const [id, a] of H.audio) a.el.muted = isBlockedId(id);
+  if (window.KBScreen) KBScreen.set(screenForMe(H.screen));
+  UI.render();
+}
+function toggleBlock(p) {
+  const k = keyOf(p);
+  if (blocked.has(k)) { blocked.delete(k); toast(p.name + ' is unblocked.', 3000); }
+  else { blocked.add(k); toast(p.name + ' is blocked: you won’t hear or see them, or anything they put on the room screen. Only you can tell.', 6000); }
+  store.set('hang:blocked', [...blocked].slice(-200)); applyBlocks();
+}
+function report(p, why) {
+  send({ t: 'report', who: p.id, why: String(why || '').slice(0, 300) });
+  toast('Thanks. Your report on ' + p.name + ' was sent to the PitSide team. You can also block them.', 6000);
+}
+function removeFromRoom(p) { if (isHost()) send({ t: 'kick', who: p.id }); }
+const screenForMe = s => (s && isBlockedId(s.by) ? null : s); // a blocked person's screen shows as empty for you
 function leave(quiet) {
   H.joined = false;
   const ws = H.ws; H.ws = null; clearInterval(H.pingT);
@@ -88,13 +112,13 @@ function onMsg(m) {
     if (m.env && !isHost()) KB.setEnv(m.env, { fromHost: true });
     if (m.look && !isHost()) KB.setLook(m.look, { fromHost: true });
     if (window.KBLoadPoker) KBLoadPoker();
-    H.screen = m.screen || null; H.screenLock = m.screenLock || null; if (window.KBScreen) { KBScreen.setLock(H.screenLock); KBScreen.set(H.screen); }
+    H.screen = m.screen || null; H.screenLock = m.screenLock || null; if (window.KBScreen) { KBScreen.setLock(H.screenLock); KBScreen.set(screenForMe(H.screen)); }
     syncPeers(); UI.render();
     if (isHost()) { publishWatch(true); publishEnv(App.env); }
   } else if (m.t === 'roster') {
     const wasHost = isHost();
     H.host = m.host; H.peers = m.peers || [];
-    syncPeers(); UI.render();
+    syncPeers(); applyBlocks();
     if (!wasHost && isHost()) toast('You’re the host now. Friends follow what you watch.', 6000);
     if (isHost()) { publishWatch(true); publishEnv(App.env); } // someone joined or left: make sure everyone has the host's choices
   } else if (m.t === 'left') {
@@ -118,7 +142,7 @@ function onMsg(m) {
   } else if (m.t === 'screen') { // what's on the room screen (screen.js)
     H.screen = m.s || null; if ('lock' in m) { H.screenLock = m.lock || null; if (window.KBScreen) KBScreen.setLock(H.screenLock); }
     if (H.share && !(H.screen && H.screen.mode === 'share' && H.screen.by === H.id)) stopShare(true); // someone else put something on
-    if (window.KBScreen) KBScreen.set(H.screen); UI.render();
+    if (window.KBScreen) KBScreen.set(screenForMe(H.screen)); UI.render();
   } else if (m.t === 'pk') {
     if (window.KBPoker) KBPoker.onMsg(m);
   } else if (m.t === 'bctl') { // someone is using the room browser
@@ -129,6 +153,8 @@ function onMsg(m) {
   } else if (m.t === 'toast') {
     if (m.dev && window.KBLog) KBLog(String(m.dev).slice(0, 300)); // the technical version: shown instead when Debug info is on
     toast(String((KB.App && KB.App.debug && m.dev) || m.msg || '').slice(0, 300), 7000);
+  } else if (m.t === 'kicked') { // the host removed you
+    toast('The host removed you from room ' + H.code + '.', 7000); leave(true);
   } else if (m.t === 'full') {
     toast('That room is full (10 people).', 6000); leave();
   }
@@ -226,6 +252,7 @@ function attachAudio(id, stream) {
     el.style.display = 'none'; document.body.appendChild(el);
     a = { el, level: () => 0 }; H.audio.set(id, a);
   }
+  a.el.muted = isBlockedId(id);
   if (a.el.srcObject !== stream) {
     a.el.srcObject = stream;
     a.level = levelMeter(stream);
@@ -516,7 +543,7 @@ function updateAvatars(dt) {
   const myEyeY = renderer.xr.isPresenting ? KB.xrHead().y : -1e9;
   for (const p of H.peers) {
     if (p.id === H.id) continue;
-    const a = getAvatar(p.id); a.g.visible = !!show;
+    const a = getAvatar(p.id); a.g.visible = !!show && !isBlockedId(p.id); // blocked: gone for you
     if (!show) continue;
     const ps = H.poses.get(p.id), d = ps && ps.p && ps.p.xr ? ps.p : null;
     const seat = seatFor(p.id);
@@ -559,11 +586,14 @@ function drawXrPanel() {
   c.fillText('Room ' + H.code, 24, 52);
   c.font = '500 22px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
   c.fillText(isHost() ? 'You’re the host' : (me.follow ? 'Following the host' : 'Watching on your own'), 220, 48);
+  const sel = H.sel != null && peerById(H.sel) && H.sel !== H.id ? peerById(H.sel) : null; if (!sel) H.sel = null;
   H.peers.slice(0, 6).forEach((p, i) => {
-    const y = 78 + i * 34, mine = p.id === H.id;
+    const y = 78 + i * 34, mine = p.id === H.id, bl = !mine && blocked.has(keyOf(p));
+    if (sel && sel.id === p.id) { KB.rr(c, 18, y, 362, 34, 8); c.fillStyle = '#3A454C'; c.fill(); }
     c.fillStyle = p.color; c.fillRect(24, y + 4, 8, 24);
-    c.fillStyle = '#E9E6DF'; c.font = '600 26px "Barlow Condensed"';
-    c.fillText(p.name + (mine ? ' (you)' : '') + (p.id === H.host ? ' · host' : ''), 42, y + 26);
+    c.fillStyle = bl ? '#6E7A80' : '#E9E6DF'; c.font = '600 26px "Barlow Condensed"';
+    c.fillText(p.name + (mine ? ' (you)' : '') + (p.id === H.host ? ' · host' : '') + (bl ? ' · blocked' : ''), 42, y + 26, 240);
+    if (!mine) hits.push({ x: 18, y, w: 362, h: 34, fn: () => { H.sel = H.sel === p.id ? null : p.id; H.repArm = 0; } }); // pick someone to block, report or remove
     const muted = mine ? (H.muted || !H.mic) : p.muted;
     const lvl = mine ? (H.micLevel && !H.muted ? H.micLevel() : 0) : (H.audio.get(p.id) ? H.audio.get(p.id).level() : 0);
     c.fillStyle = muted ? '#D2342B' : lvl > 0.12 ? '#4F7D45' : '#3A454C';
@@ -576,11 +606,19 @@ function drawXrPanel() {
     c.fillStyle = '#E9E6DF'; c.font = '600 26px "Barlow Condensed"'; c.textAlign = 'center'; c.fillText(label, x + w / 2, y + 37, w - 14); c.textAlign = 'left';
     hits.push({ x, y, w, h: 56, fn });
   };
-  btn(400, 74, 216, H.muted ? 'Unmute' : 'Mute', H.muted, () => setMuted(!H.muted));
-  if (!isHost()) btn(400, 140, 216, me.follow ? 'Following' : 'Follow host', me.follow, () => { me.follow = !me.follow; saveMe(); if (me.follow && H.watch) applyWatch(H.watch); });
-  btn(400, 206, 216, 'Leave room', false, () => leave());
+  if (sel) { // actions for the person you picked
+    const bl = blocked.has(keyOf(sel)), armed = H.repArm && performance.now() - H.repArm < 4000;
+    btn(400, 74, 216, bl ? 'Unblock' : 'Block', bl, () => toggleBlock(sel));
+    btn(400, 140, 216, armed ? 'Tap to confirm' : 'Report', armed, () => { if (armed) { report(sel, 'reported from the headset'); H.repArm = 0; H.sel = null; } else H.repArm = performance.now(); });
+    if (isHost()) btn(400, 206, 216, 'Remove from room', false, () => { removeFromRoom(sel); H.sel = null; });
+    btn(400, isHost() ? 272 : 206, 216, 'Back', false, () => { H.sel = null; });
+  } else {
+    btn(400, 74, 216, H.muted ? 'Unmute' : 'Mute', H.muted, () => setMuted(!H.muted));
+    if (!isHost()) btn(400, 140, 216, me.follow ? 'Following' : 'Follow host', me.follow, () => { me.follow = !me.follow; saveMe(); if (me.follow && H.watch) applyWatch(H.watch); });
+    btn(400, 206, 216, 'Leave room', false, () => leave());
+  }
   c.font = '400 18px Barlow'; c.fillStyle = '#94A1A8';
-  c.fillText('X button: mute or unmute', 24, PH - 18);
+  c.fillText(H.peers.length > 1 ? 'Tap a name to block, report' + (isHost() ? ' or remove them' : ' them') + ' · X: mute' : 'X button: mute or unmute', 24, PH - 18);
   pHits = hits; ptex.needsUpdate = true;
 }
 function placePanel() {
@@ -628,6 +666,7 @@ const UI = {
 #hang li .sw { height: 18px; border-radius: 2px; }
 #hang li .st { font-size: 12px; color: var(--muted); }
 #hang li .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--tarmac-3); margin-left: 6px; vertical-align: middle; }
+#hang li .tools { display: flex; gap: 4px; margin-left: auto; } #hang li .tools button { border: 1px solid var(--tarmac-3); background: none; color: var(--muted); font: 600 12px/1 var(--cond); padding: 4px 6px; border-radius: 6px; cursor: pointer; }
 #hang li .dot.talk { background: #4F7D45; } #hang li .dot.mute { background: var(--kerb); }
 #hang .sw2 { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
 #hang .sw2 button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
@@ -662,7 +701,9 @@ const UI = {
       h += `<ul>${H.peers.map(p => {
         const mine = p.id === H.id, st = mine ? '' : peerState(p.id);
         const muted = mine ? (H.muted || !H.mic) : p.muted;
-        return `<li><span class="sw" style="background:${p.color}"></span><span>${escapeHtml(p.name)}${mine ? ' (you)' : ''}${p.id === H.host ? ' · host' : ''}<span class="dot ${muted ? 'mute' : ''}" data-dot="${p.id}"></span></span><span class="st">${p.device === 'xr' ? 'headset' : 'screen'}${st === 'connecting' ? ' · connecting' : st === 'failed' ? ' · no voice' : ''}</span></li>`;
+        const bl = !mine && blocked.has(keyOf(p));
+        const tools = mine ? '' : `<span class="tools"><button data-act="block" data-p="${p.id}">${bl ? 'Unblock' : 'Block'}</button><button data-act="report" data-p="${p.id}">Report</button>${isHost() ? `<button data-act="kick" data-p="${p.id}">Remove</button>` : ''}</span>`;
+        return `<li><span class="sw" style="background:${p.color}"></span><span>${escapeHtml(p.name)}${mine ? ' (you)' : ''}${p.id === H.host ? ' · host' : ''}${bl ? ' · blocked' : ''}<span class="dot ${muted ? 'mute' : ''}" data-dot="${p.id}"></span></span><span class="st">${p.device === 'xr' ? 'headset' : 'screen'}${st === 'connecting' ? ' · connecting' : st === 'failed' ? ' · no voice' : ''}</span>${tools}</li>`;
       }).join('')}</ul>`;
       h += `<div class="row"><button class="b ${H.muted ? 'on' : ''}" data-act="mute">${H.muted ? 'Unmute' : 'Mute'}</button><button class="b" data-act="invite">Invite</button><button class="b" data-act="leave">Leave</button></div>`;
       h += `<div class="row"><button class="b" data-act="poker">♠ Poker and race bets</button></div>`;
@@ -696,6 +737,12 @@ const UI = {
       const nm = $('#hName'); if (nm) { me.name = nm.value.trim(); saveMe(); }
       await join(($('#hCode') || {}).value);
     } else if (a === 'mute') setMuted(!H.muted);
+    else if (a === 'block' || a === 'report' || a === 'kick') {
+      const p = peerById(+b.dataset.p); if (!p) return;
+      if (a === 'block') toggleBlock(p);
+      else if (a === 'kick') { if (confirm('Remove ' + p.name + ' from the room? They can’t rejoin this room until it empties.')) removeFromRoom(p); }
+      else { const why = prompt('Report ' + p.name + ' to the PitSide team. What happened? (harassment, inappropriate name, pirated stream, something else)', ''); if (why !== null) report(p, why || 'no details'); }
+    }
     else if (a === 'leave') leave();
     else if (a === 'sound') unlockAudio();
     else if (a === 'follow') { me.follow = b.checked; saveMe(); if (me.follow && H.watch) applyWatch(H.watch); this.render(); }

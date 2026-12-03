@@ -42,6 +42,16 @@ async function videoProxy(request, url) {
   return new Response(text, { status: r.status, headers: out });
 }
 
+// The studio's inbox for player reports: /admin/reports?code=CREATOR_CODE
+async function reportsPage(env, url) {
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  if (!env.CREATOR_CODE || url.searchParams.get('code') !== String(env.CREATOR_CODE)) return new Response('Not found', { status: 404 });
+  const r = await env.RELAY.get(env.RELAY.idFromName('live')).fetch('https://relay/reports'), list = await r.json();
+  const rows = list.map(x => `<tr><td>${esc(new Date(x.at).toISOString().replace('T', ' ').slice(0, 16))} UTC</td><td>${esc(x.room)}</td><td><b>${esc(x.reported && x.reported.name)}</b><br><small>${esc(x.reported && x.reported.pid)} · ${esc(x.reported && x.reported.device)}</small></td><td>${esc(x.reporter && x.reporter.name)}<br><small>${esc(x.reporter && x.reporter.pid)}</small></td><td>${esc(x.why)}${x.screen ? `<br><small>Their screen: ${esc(x.screen.mode)} ${esc(x.screen.url)}</small>` : ''}</td></tr>`).join('');
+  const html = `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>PitSide reports</title><style>body{font:15px system-ui;background:#14181b;color:#e9e6df;margin:20px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #2c3439;padding:8px;text-align:left;vertical-align:top}small{color:#94a1a8}</style><h1>PitSide reports (${list.length})</h1><table><tr><th>When</th><th>Room</th><th>Reported</th><th>By</th><th>What happened</th></tr>${rows || '<tr><td colspan=5>No reports.</td></tr>'}</table>`;
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -49,6 +59,7 @@ export default {
     // Digital Asset Links: lets the Quest app (a Trusted Web Activity, com.jordanbreccia.pitside) open this site full screen in the
     // headset. The fingerprint is the public SHA-256 of the app's signing certificate (not a secret).
     if (url.pathname === '/.well-known/assetlinks.json') return new Response(JSON.stringify(ASSET_LINKS), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=300' } });
+    if (url.pathname === '/admin/reports') return reportsPage(env, url); // the studio's report inbox (needs the creator code)
     const keys = String(env.RELAY_KEY || '').split(',').map(k => k.trim()).filter(Boolean);
     // Circuit outlines aren't secret: anyone using the app can read them, so Replay works without a key.
     const open = request.method === 'GET' && ['/track', '/tracks', '/weather', '/push/key'].includes(url.pathname);
@@ -385,6 +396,11 @@ export class F1Relay extends DurableObject {
       try { return Response.json(await this.fillTracks()); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
     if (url.pathname === '/chips' && request.method === 'POST') return this.chipsRequest(request); // poker chips, called by hangout rooms only
+    if (url.pathname === '/reports' && request.method === 'POST') { // user reports from rooms, kept for the studio to review
+      const r = await request.json().catch(() => null); if (!r) return new Response('bad', { status: 400 });
+      await this.ctx.storage.put('report:' + String(Date.now()).padStart(15, '0') + ':' + Math.random().toString(36).slice(2, 6), r); return new Response('ok');
+    }
+    if (url.pathname === '/reports' && request.method === 'GET') return Response.json([...(await this.ctx.storage.list({ prefix: 'report:', reverse: true, limit: 300 })).values()]);
     if (url.pathname === '/ledger' && request.method === 'POST') return ledgerRequest(this.ctx.storage, request); // room screen trials and browser minutes (src/unlock.js)
 
     const pair = new WebSocketPair();
@@ -798,6 +814,7 @@ export class HangRoom extends DurableObject {
     for (const [id, p] of this.peers) if (id !== except) this.send(p.ws, msg);
   }
   async fetch(request) {
+    try { this.code = this.code || String(new URL(request.url).searchParams.get('code') || '').toUpperCase().slice(0, 4); } catch (e) {} // for reports
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     server.accept();
@@ -905,7 +922,7 @@ export class HangRoom extends DurableObject {
     }
     if (this.host === id) this.host = this.peers.size ? this.peers.keys().next().value : null;
     if (this.screen && this.screen.mode === 'share' && this.screen.by === id) { this.screen = null; this.broadcast({ t: 'screen', s: null }); } // their shared tab went with them
-    if (!this.peers.size) { this.watch = null; this.roomEnv = null; this.screen = null; this.screenLock = null; this.endScreenTimer(); this.stopBrowser(); this.flush(); return; }
+    if (!this.peers.size) { this.watch = null; this.roomEnv = null; this.screen = null; this.screenLock = null; this.banned = null; this.endScreenTimer(); this.stopBrowser(); this.flush(); return; }
     this.broadcast({ t: 'left', id });
     this.broadcast(this.roster());
   }
@@ -921,6 +938,7 @@ export class HangRoom extends DurableObject {
         p.muted = !!m.muted;
         if (m.pass && !p.paid) this.paidOf(m.pass).then(a => { if (a) p.paid = a; }); // owns the room screen: their friends can share tabs here too
         if (typeof m.pid === 'string' && /^[\w-]{8,40}$/.test(m.pid) && !p.pid) {
+          if (this.banned && this.banned.has(m.pid)) { this.send(p.ws, { t: 'kicked' }); try { p.ws.close(1008, 'removed'); } catch (e) {} this.leave(id); return; } // removed by the host
           p.pid = m.pid; clearTimeout(this.graceT.get(p.pid)); this.graceT.delete(p.pid);
           this.loadWallet(p.pid, p.name).then(() => { this.sendMe(p.pid); this.pokerState(); });
         } else if (p.pid) { const w = this.wallet.get(p.pid); if (w) w.name = p.name; const i = this.table.seatOf(p.pid); if (i >= 0) this.table.seats[i].name = p.name; }
@@ -964,6 +982,22 @@ export class HangRoom extends DurableObject {
         this.broadcast({ t: 'drive', code: m.code, from: p.name || 'A friend' }, id);
         break;
       case 'pk': this.onPoker(id, p, m); break;
+      case 'kick': { // the host removes someone; they can't come back until the room empties
+        const q = this.peers.get(+m.who); if (id !== this.host || !q || +m.who === id) return;
+        if (!this.banned) this.banned = new Set(); if (q.pid) this.banned.add(q.pid);
+        this.send(q.ws, { t: 'kicked' }); try { q.ws.close(1008, 'removed'); } catch (e) {} this.leave(+m.who);
+        this.send(p.ws, { t: 'toast', msg: q.name + ' was removed from the room.' });
+        break;
+      }
+      case 'report': { // to the studio: who reported whom, in which room, when, and what was on the room screen
+        const q = this.peers.get(+m.who); if (!q || +m.who === id) return;
+        p.reports = (p.reports || 0) + 1; if (p.reports > 10) return;
+        const s = this.screen, rec = { at: Date.now(), room: this.code || '', why: String(m.why || '').slice(0, 300),
+          reporter: { name: p.name, pid: p.pid || '' }, reported: { name: q.name, pid: q.pid || '', device: q.device || '' },
+          screen: s && s.by === +m.who ? { mode: s.mode, url: s.url || '' } : null };
+        this.env.RELAY.get(this.env.RELAY.idFromName('live')).fetch('https://relay/reports', { method: 'POST', body: JSON.stringify(rec) }).catch(() => {});
+        break;
+      }
       case 'bet': this.onBet(id, p, m); break;
       case 'ping':
         this.send(p.ws, { t: 'pong', c: m.c, s: Date.now() });
