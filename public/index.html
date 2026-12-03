@@ -2519,9 +2519,13 @@ const HPAIRS = { hand: [0, 11], Thumb1: [1, 2], Thumb2: [2, 3], Thumb3: [3, 4] }
 ['Index', 'Middle', 'Ring', 'Pinky'].forEach((f, i) => { for (let n = 1; n <= 3; n++) HPAIRS[f + n] = [5 + i * 5 + n, 6 + i * 5 + n]; });
 const HANDS = { ok: false, side: {} };
 const _hd = new THREE.Vector3(), _hs = new THREE.Vector3(), _hx = new THREE.Vector3(), _hz = new THREE.Vector3(), _ha = new THREE.Vector3(), _hc = new THREE.Vector3(), _hn = new THREE.Vector3(), _hm = new THREE.Matrix4(), _hv = new THREE.Vector3();
-function handFrame(P, bn, out) { // a bone's frame: y along the bone, x towards the back of the hand (the thumb: square to the palm)
+/* A bone's frame: y along the bone, x along the axis it bends about. Fingers bend about the line across the
+   knuckles, which stays square to them however far they curl (measuring from the back of the hand instead flips
+   the frame once a fingertip curls past a right angle, and twists the finger). The thumb bends about roughly the
+   palm's normal. */
+function handFrame(P, bn, out) {
   const [a, b] = HPAIRS[bn]; _hd.subVectors(P[b], P[a]).normalize();
-  if (bn.startsWith('Thumb')) _hs.crossVectors(_hd, _hc); else _hs.copy(_hn);
+  if (bn.startsWith('Thumb')) _hs.copy(_hn); else _hs.copy(_hc).normalize();
   _hx.copy(_hs).addScaledVector(_hd, -_hs.dot(_hd)); if (_hx.lengthSq() < 1e-10) _hx.set(1, 0, 0); _hx.normalize(); _hz.crossVectors(_hx, _hd);
   return out.makeBasis(_hx, _hd, _hz);
 }
