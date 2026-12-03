@@ -227,7 +227,8 @@
         await new Promise(r => setTimeout(r, 1500 * attempt));
       }
     }
-    S.note = ''; S.failed = true; S.err = 'Couldn’t connect to the room browser (' + ((last && (last.name || last.message)) || last) + '). Press Stop, then Open browser to start a fresh one. To check the browser itself: Watch with friends, then Test the browser link.'; drawIdle();
+    const why = (last && (last.name || last.message)) || last; if (window.KBLog) KBLog('room browser: ' + why);
+    S.note = ''; S.failed = true; S.err = App.debug ? 'Couldn’t connect to the room browser (' + why + '). Press Stop, then Open browser to start a fresh one. To check the browser itself: Watch with friends, then Test the browser link.' : 'Couldn’t connect to the room browser. Press Stop, then try Browser again.'; drawIdle();
     if (window.KBHang && KBHang.refresh) KBHang.refresh();
   }
   function onFrame(f) {
@@ -250,7 +251,7 @@
     return true;
   }
   function hbInput(ev) { if (!S.hb || S.lock || !claim()) return; try { S.hb.sendEvent(ev); } catch (e) {} }
-  function hbDo(fn) { if (!S.hb || S.lock || !claim()) return; Promise.resolve().then(() => fn(S.hb)).catch(e => toast('Browser: ' + (e.message || e), 4000)); }
+  function hbDo(fn) { if (!S.hb || S.lock || !claim()) return; Promise.resolve().then(() => fn(S.hb)).catch(e => { if (window.KBLog) KBLog('room browser: ' + (e.message || e)); toast(App.debug ? 'Browser: ' + (e.message || e) : 'The room browser didn’t respond. Try again.', 4000); }); }
   function go(text) {
     text = String(text || '').trim(); if (!text) return;
     const url = /^https?:\/\//i.test(text) ? text : /^[^\s]+\.[^\s]{2,}$/.test(text) ? 'https://' + text : 'https://www.google.com/search?q=' + encodeURIComponent(text);

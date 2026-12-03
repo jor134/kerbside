@@ -814,7 +814,7 @@ export class HangRoom extends DurableObject {
   // closes it by itself if nobody is connected for two minutes (in case this room is shut down first).
   async startBrowser(id, p, startUrl) {
     const key = this.env && this.env.HYPERBEAM_KEY;
-    if (!key) { this.send(p.ws, { t: 'toast', msg: 'The room browser isn’t switched on yet: add your Hyperbeam API key as the HYPERBEAM_KEY secret on the Worker.' }); return; }
+    if (!key) { this.send(p.ws, { t: 'toast', msg: 'The room browser isn’t available right now. Try Type a link instead.', dev: 'Room browser: no HYPERBEAM_KEY secret on this Worker. Add it in Cloudflare: Workers, this Worker, Settings, Variables and Secrets.' }); return; }
     if (this.hbStarting) return;
     if (this.hb) { // still alive? (test keys and idle sessions end on Hyperbeam's side)
       try { const g = await fetch('https://engine.hyperbeam.com/v0/vm/' + encodeURIComponent(this.hb.session_id), { headers: { Authorization: 'Bearer ' + key } }); const j = g.ok ? await g.json() : null; if (!j || j.termination_date) this.hb = null; } catch (e) {}
@@ -828,7 +828,7 @@ export class HangRoom extends DurableObject {
         if (r.status === 400) r = await post({ timeout: { offline: 120 } }); // in case an option isn't accepted: the plain version
         if (!r.ok) throw new Error('Hyperbeam said ' + r.status + (r.status === 401 ? ' (check the API key)' : r.status === 402 || r.status === 429 ? ' (out of minutes, or too many browsers open)' : ''));
         this.hb = await r.json();
-      } catch (e) { this.hbStarting = false; this.send(p.ws, { t: 'toast', msg: 'Couldn’t start the room browser: ' + e.message + '.' }); return; }
+      } catch (e) { this.hbStarting = false; this.send(p.ws, { t: 'toast', msg: 'Couldn’t start the room browser. Try again in a minute, or use Type a link.', dev: 'Room browser failed to start: ' + e.message + '.' }); return; }
       this.hbStarting = false;
       if (!this.peers.size) { this.stopBrowser(); return; }
     }

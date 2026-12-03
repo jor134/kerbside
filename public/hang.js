@@ -124,7 +124,8 @@ function onMsg(m) {
   } else if (m.t === 'bctl') { // someone is using the room browser
     if (window.KBScreen) KBScreen.ctl(m);
   } else if (m.t === 'toast') {
-    toast(String(m.msg || '').slice(0, 300), 7000);
+    if (m.dev && window.KBLog) KBLog(String(m.dev).slice(0, 300)); // the technical version: shown instead when Debug info is on
+    toast(String((KB.App && KB.App.debug && m.dev) || m.msg || '').slice(0, 300), 7000);
   } else if (m.t === 'full') {
     toast('That room is full (10 people).', 6000); leave();
   }
