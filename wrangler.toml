@@ -39,3 +39,8 @@ crons = ["*/15 * * * *"]
 
 [observability]
 enabled = true
+
+# Store build: the room screen (cloud browser, stream links, screen sharing) is the paid unlock (src/unlock.js).
+# Also needs the Worker secrets META_APP_SECRET (Meta app secret) and CREATOR_CODE (your test unlock code).
+[vars]
+SCREEN_GATE = "iap"

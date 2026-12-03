@@ -3,6 +3,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { weatherRequest, weatherRun } from './forecast-worker.js';
 import { PokerTable, SideBets, START, BLINDS, BOT_NAMES, isBot, botAction } from './poker.js';
+import { STORE, gated, readTag, ledger, ledgerRequest, passRequest, devUnlock } from './unlock.js';
 
 const RS = '\x1e';
 const F1_BASE = 'https://livetiming.formula1.com/signalrcore';
@@ -60,6 +61,8 @@ export default {
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket upgrade', { status: 426, headers: CORS });
       return env.HANG.get(env.HANG.idFromName('hang:' + code)).fetch(request);
     }
+    if (url.pathname === '/api/screen-pass' && request.method === 'POST') return passRequest(request, env); // the room screen unlock (src/unlock.js)
+    if (url.pathname === '/api/unlock' && request.method === 'POST') return devUnlock(request, env);
     if (url.pathname === '/vproxy') return videoProxy(request, url); // the room screen's stream links, for sites that don't allow other pages to play them
     if (url.pathname === '/ice') {
       return new Response(JSON.stringify(await iceServers(env)), { headers: { ...CORS, 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -382,6 +385,7 @@ export class F1Relay extends DurableObject {
       try { return Response.json(await this.fillTracks()); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 500 }); }
     }
     if (url.pathname === '/chips' && request.method === 'POST') return this.chipsRequest(request); // poker chips, called by hangout rooms only
+    if (url.pathname === '/ledger' && request.method === 'POST') return ledgerRequest(this.ctx.storage, request); // room screen trials and browser minutes (src/unlock.js)
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
@@ -839,7 +843,48 @@ export class HangRoom extends DurableObject {
     this.screen = { mode: 'browser', embed: this.hb.embed_url, admin: this.hb.admin_token, by: id, name: p.name, at: Date.now() };
     this.broadcast({ t: 'screen', s: this.screenState() });
   }
+  /* ---- The paid unlock (src/unlock.js). Whoever puts something on the screen needs the unlock (a signed pass), or is
+     in their one free 15-minute session; a tab can also be shared from a computer in a room where someone owns it.
+     Once it's on, everyone in the room can use it. The cloud browser stops when the starter's 3 hours for the day run out. */
+  async paidOf(t) { if (!this.env || !gated(this.env)) return null; if (await readTag(this.env, 'dev', t) === 'dev') return 'dev'; return readTag(this.env, 'screen', t); }
+  async screenAccess(p, m) {
+    const env = this.env; if (!env || !gated(env)) return { ok: true };
+    const paid = await this.paidOf(m.pass);
+    if (paid) { p.paid = paid; return { ok: true, acct: paid === 'dev' ? null : paid }; }
+    if (m.a === 'share' && [...this.peers.values()].some(q => q.paid)) return { ok: true }; // a friend in this room owns it
+    const acct = await readTag(env, 'id', m.id);
+    if (!acct) return { ok: false, why: 'buy' };
+    const rec = await ledger(env, { op: 'trial', acct }), end = rec.trialAt + STORE.trialMin * 60000;
+    if (Date.now() < end) return { ok: true, trialEnd: end, first: Date.now() - rec.trialAt < 3000 };
+    return { ok: false, why: 'trial-over' };
+  }
+  async screenGo(id, p, m) {
+    const g = await this.screenAccess(p, m);
+    if (!g.ok) { this.send(p.ws, { t: 'unlock', why: g.why }); return; }
+    if (this.screenLock || !this.peers.has(id)) return;
+    let capLeft = 0;
+    if (m.a === 'browser' && g.acct) { // the daily limit on cloud-browser time
+      const rec = await ledger(this.env, { op: 'get', acct: g.acct }); capLeft = STORE.dayCapMin * 60000 - (rec.min || 0) * 60000;
+      if (capLeft <= 0) { this.send(p.ws, { t: 'unlock', why: 'cap' }); return; }
+    }
+    if (m.a === 'browser') { await this.startBrowser(id, p, m.url); if (!this.hb) return; this.hbAcct = g.acct || null; this.hbAt = Date.now(); }
+    else if (m.a === 'link' && typeof m.url === 'string' && /^https?:\/\//i.test(m.url) && m.url.length <= 2000) this.screen = { mode: 'link', url: m.url, by: id, name: p.name, at: Date.now() };
+    else if (m.a === 'share' && typeof m.sid === 'string' && m.sid.length <= 100) this.screen = { mode: 'share', sid: m.sid, by: id, name: p.name, at: Date.now() };
+    else return;
+    if (m.a !== 'browser') this.stopBrowser();
+    this.endScreenTimer();
+    const until = g.trialEnd || (capLeft ? Date.now() + capLeft : 0);
+    if (until) this.screenT = setTimeout(() => { // the free session (or today's browser time) is up
+      this.screen = null; this.stopBrowser(); this.broadcast({ t: 'screen', s: null, lock: this.screenLock || null });
+      const q = this.peers.get(id); if (q) this.send(q.ws, { t: 'unlock', why: g.trialEnd ? 'trial-over' : 'cap' });
+    }, Math.max(1000, until - Date.now()));
+    if (g.first) this.send(p.ws, { t: 'toast', msg: 'Your free ' + STORE.trialMin + '-minute session of the room screen has started.' });
+    if (m.a !== 'browser') this.broadcast({ t: 'screen', s: this.screenState(), lock: this.screenLock || null });
+  }
+  endScreenTimer() { clearTimeout(this.screenT); this.screenT = null; }
   stopBrowser() {
+    if (this.hbAcct && this.hbAt) { const min = (Date.now() - this.hbAt) / 60000; ledger(this.env, { op: 'use', acct: this.hbAcct, min }).catch(() => {}); }
+    this.hbAcct = null; this.hbAt = 0;
     const hb = this.hb; if (!hb) return; this.hb = null;
     const key = this.env && this.env.HYPERBEAM_KEY;
     if (key && hb.session_id) fetch('https://engine.hyperbeam.com/v0/vm/' + encodeURIComponent(hb.session_id), { method: 'DELETE', headers: { Authorization: 'Bearer ' + key } }).catch(() => {});
@@ -860,7 +905,7 @@ export class HangRoom extends DurableObject {
     }
     if (this.host === id) this.host = this.peers.size ? this.peers.keys().next().value : null;
     if (this.screen && this.screen.mode === 'share' && this.screen.by === id) { this.screen = null; this.broadcast({ t: 'screen', s: null }); } // their shared tab went with them
-    if (!this.peers.size) { this.watch = null; this.roomEnv = null; this.screen = null; this.screenLock = null; this.stopBrowser(); this.flush(); return; }
+    if (!this.peers.size) { this.watch = null; this.roomEnv = null; this.screen = null; this.screenLock = null; this.endScreenTimer(); this.stopBrowser(); this.flush(); return; }
     this.broadcast({ t: 'left', id });
     this.broadcast(this.roster());
   }
@@ -874,6 +919,7 @@ export class HangRoom extends DurableObject {
         p.color = /^#[0-9a-f]{6}$/i.test(m.color || '') ? m.color : p.color;
         p.device = m.device === 'xr' ? 'xr' : 'screen';
         p.muted = !!m.muted;
+        if (m.pass && !p.paid) this.paidOf(m.pass).then(a => { if (a) p.paid = a; }); // owns the room screen: their friends can share tabs here too
         if (typeof m.pid === 'string' && /^[\w-]{8,40}$/.test(m.pid) && !p.pid) {
           p.pid = m.pid; clearTimeout(this.graceT.get(p.pid)); this.graceT.delete(p.pid);
           this.loadWallet(p.pid, p.name).then(() => { this.sendMe(p.pid); this.pokerState(); });
@@ -906,10 +952,8 @@ export class HangRoom extends DurableObject {
         }
         if (this.screenLock) { this.send(p.ws, { t: 'toast', msg: `The room screen is locked${this.screenLock.name ? ' (by ' + this.screenLock.name + ')' : ''}. Unlock it under the screen first.` }); return; }
         if (m.a === 'ctl') { this.broadcast({ t: 'bctl', id, name: p.name }, id); return; } // who's using the browser right now
-        if (m.a === 'browser') { this.startBrowser(id, p, m.url); return; }
-        if (m.a === 'stop') this.screen = null;
-        else if (m.a === 'link' && typeof m.url === 'string' && /^https?:\/\//i.test(m.url) && m.url.length <= 2000) this.screen = { mode: 'link', url: m.url, by: id, name: p.name, at: Date.now() };
-        else if (m.a === 'share' && typeof m.sid === 'string' && m.sid.length <= 100) this.screen = { mode: 'share', sid: m.sid, by: id, name: p.name, at: Date.now() };
+        if (m.a === 'browser' || m.a === 'link' || m.a === 'share') { this.screenGo(id, p, m); return; }
+        if (m.a === 'stop') { this.screen = null; this.endScreenTimer(); }
         else return;
         if (!this.screen || this.screen.mode !== 'browser') this.stopBrowser(); // something else went on: close the cloud browser
         this.broadcast({ t: 'screen', s: this.screenState(), lock: this.screenLock || null });

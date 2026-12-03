@@ -6,7 +6,7 @@
 <title>PitSide</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
-<script src="boot.js"></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
+<script src="boot.js"></script><script src="unlock.js?v=1" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -2154,11 +2154,20 @@ function drawXRPanel() {
   btn(762, y6, 110, '⟲ Turn', false, () => turn(-1)); btn(882, y6, 110, 'Turn ⟳', false, () => turn(1));
   // the room screen on the garage wall: a cloud browser, a stream link (typed or pasted), or a shared tab
   const y7 = 1096, sc = window.KBScreen, onNow = sc && sc.state && sc.state(), mode = onNow && onNow.mode;
-  c.font = '600 26px "Barlow Condensed", sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Screen', 32, y7 + 40);
-  btn(120, y7, 210, '🌐 Browser', mode === 'browser', () => screenFromHeadset(k => k.openBrowser()));
-  btn(340, y7, 210, '⌨ Type a link', !!(sc && sc.linkOpen && sc.linkOpen()), () => screenFromHeadset(k => k.typeLink()));
-  btn(560, y7, 210, 'Paste link', mode === 'link', () => screenFromHeadset(k => k.pasteLink()));
-  btn(780, y7, 212, 'Share screen', mode === 'share', () => screenFromHeadset(k => k.share()));
+  const UL = window.KBUnlock, buyLabel = UL && UL.label && UL.label();
+  if (buyLabel) { // not unlocked yet: the unlock (or the free session) comes first on the row
+    btn(32, y7, 236, buyLabel, false, () => { UL.buy().then(() => { App.uiDirty = true; }); });
+    btn(278, y7, 170, '🌐 Browser', mode === 'browser', () => screenFromHeadset(k => k.openBrowser()));
+    btn(458, y7, 180, '⌨ Type a link', !!(sc && sc.linkOpen && sc.linkOpen()), () => screenFromHeadset(k => k.typeLink()));
+    btn(648, y7, 160, 'Paste link', mode === 'link', () => screenFromHeadset(k => k.pasteLink()));
+    btn(818, y7, 174, 'Share screen', mode === 'share', () => screenFromHeadset(k => k.share()));
+  } else {
+    c.font = '600 26px "Barlow Condensed", sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Screen', 32, y7 + 40);
+    btn(120, y7, 210, '🌐 Browser', mode === 'browser', () => screenFromHeadset(k => k.openBrowser()));
+    btn(340, y7, 210, '⌨ Type a link', !!(sc && sc.linkOpen && sc.linkOpen()), () => screenFromHeadset(k => k.typeLink()));
+    btn(560, y7, 210, 'Paste link', mode === 'link', () => screenFromHeadset(k => k.pasteLink()));
+    btn(780, y7, 212, 'Share screen', mode === 'share', () => screenFromHeadset(k => k.share()));
+  }
   const y8 = 1184;
   btn(32, y8, 300, App.xrPage === 'races' ? 'Back to timing' : 'Load a race', App.xrPage === 'races', () => { App.xrPage = App.xrPage === 'races' ? 'main' : 'races'; if (App.xrPage === 'races' && !sessions.length) loadSessionList(App.xrYear || new Date().getFullYear()).then(() => { App.uiDirty = true; }); });
   btn(342, y8, 250, App.source === 'live' ? 'Live: on' : 'Go live', App.source === 'live', () => { App.xrPage = 'main'; showSource('live'); Live.connect(); });
@@ -3043,7 +3052,7 @@ const DRIVER_VER = '6';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '3', SCREEN_VER = '9';
+const TUT_VER = '3', SCREEN_VER = '10';
 (function loadTutorial() { // first-visit intro and the headset tour; the room screen in the garage
   const sc = document.createElement('script'); sc.src = 'tutorial.js?v=' + TUT_VER; sc.async = true; document.head.appendChild(sc);
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);
@@ -3068,7 +3077,7 @@ document.querySelectorAll('#lookSeg button').forEach(b => b.onclick = () => setL
 $('#ptWinChk').onchange = e => setPtWindow(e.target.checked);
 refreshEnvUI();
 if (App.env === 'garage') loadGarage().catch(() => {});
-const HANG_VER = '22';
+const HANG_VER = '23';
 const POKER_VER = '23';
 let pokerLoading = null;
 window.KBLoadPoker = function loadPoker() { // poker and race bets, for people in a hangout

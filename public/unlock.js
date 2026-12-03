@@ -1,0 +1,64 @@
+/* The room screen unlock, on the headset side. In the app installed from the Meta Horizon Store, Meta's Digital Goods service
+   says who this Meta user is and opens Meta's own purchase window; the Worker (src/unlock.js) asks Meta whether the user owns
+   the "room_screen" add-on and hands back a signed pass, which the room checks before anything goes on the screen. On the bare
+   website there is no Digital Goods service: the Worker doesn't gate the screen there (its SCREEN_GATE variable is off), or, if
+   it does, only the free session and friends' unlocks apply. ?dev=CODE (the Worker's CREATOR_CODE) unlocks this headset for
+   testing; ?dev=off undoes it. */
+window.KBUnlock = (() => {
+  const BILLING = 'https://quest.meta.com/billing', SKU = 'room_screen';
+  const get = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+  const skuOf = p => p && (p.itemId || p.sku || p.itemID);
+  const U = { gate: null, owned: false, store: false, svc: null, uid: '', price: '$9.99', pass: get('ps_pass'), id: get('ps_id'), dev: get('ps_dev'), trial: '', trialLeft: 0, check: '', err: '' };
+  const key = () => { const el = document.getElementById('relayKey'); return (el && el.value.trim()) || ''; };
+  const api = (path, body) => fetch(location.origin + path + '?key=' + encodeURIComponent(key()), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.ok ? r.json() : r.json().catch(() => ({})).then(j => { throw new Error(j.error || 'HTTP ' + r.status); }));
+  async function refresh() { // ask the Worker what this player may do with the screen
+    try {
+      const j = await api('/api/screen-pass', { uid: U.uid, dev: U.dev });
+      U.gate = !!j.gate; U.owned = !!j.owned; U.check = j.check || ''; U.trial = j.trial || ''; U.trialLeft = j.trialLeft || 0;
+      if (j.pass) { U.pass = j.pass; put('ps_pass', j.pass); } else if (!j.owned) { U.pass = ''; put('ps_pass', ''); }
+      if (j.id) { U.id = j.id; put('ps_id', j.id); }
+    } catch (e) { U.err = String(e.message || e); }
+    if (window.KB && KB.App) KB.App.uiDirty = true;
+  }
+  U.ready = (async () => {
+    const q = new URLSearchParams(location.search), code = q.get('dev');
+    if (code === 'off') { U.dev = ''; put('ps_dev', ''); }
+    else if (code) { try { const j = await api('/api/unlock', { code }); if (j.dev) { U.dev = j.dev; put('ps_dev', j.dev); } } catch (e) { U.err = 'dev code: ' + e.message; } }
+    if (code) { q.delete('dev'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); } // the code never stays in the address bar
+    if (typeof window.getDigitalGoodsService === 'function') {
+      try {
+        U.svc = await window.getDigitalGoodsService(BILLING); U.store = true;
+        try { if (U.svc.getLoggedInUserId) { const id = String(await U.svc.getLoggedInUserId()); if (id && id !== '0') U.uid = id; } } catch (e) { /* needs the User ID permission in the Data Use Checkup */ }
+        try { const it = (await U.svc.getDetails([SKU])).find(d => skuOf(d) === SKU); if (it && it.price) U.price = new Intl.NumberFormat(undefined, { style: 'currency', currency: it.price.currency }).format(+it.price.value); } catch (e) { /* price stays the default */ }
+      } catch (e) { U.err = String(e && e.message || e); }
+    }
+    await refresh();
+  })();
+  // may this player start the screen? (the room has the final say)
+  U.unlocked = () => U.gate === false || U.owned;
+  U.label = () => U.unlocked() ? '' : U.trial === 'available' ? 'Try free · then ' + U.price : 'Unlock · ' + U.price;
+  // what a room needs to check: the pass (or the dev token) and who you are
+  U.creds = () => ({ pass: U.pass || U.dev || '', id: U.id || '' });
+  // Meta's purchase window. Resolves true once the Worker confirms the purchase.
+  U.buy = async () => {
+    if (!U.svc || typeof PaymentRequest !== 'function') { toastU('Buying the room screen works in the PitSide app from the Meta Horizon Store.'); return false; }
+    try {
+      const req = new PaymentRequest([{ supportedMethods: BILLING, data: { sku: SKU } }], { total: { label: 'Total', amount: { currency: 'USD', value: '0' } } }); // Meta sets the price
+      const res = await req.show(); await res.complete('success');
+    } catch (e) { if (!/abort|cancel/i.test(String(e && (e.name + e.message)))) toastU('The purchase didn’t go through: ' + (e.message || e)); return false; }
+    try { const mine = (await U.svc.listPurchases()).find(p => skuOf(p) === SKU); if (!mine) return false; } catch (e) { /* the Worker checks with Meta anyway */ }
+    await refresh();
+    if (U.owned) { toastU('Room screen unlocked. Thanks!'); return true; }
+    toastU('Meta hasn’t confirmed the purchase yet. Try again in a minute.'); return false;
+  };
+  // the room said no: why, and what to do
+  U.blocked = why => {
+    const msg = why === 'cap' ? 'That’s 3 hours of the room browser today. Links and screen sharing still work; the browser is back tomorrow.'
+      : why === 'trial-over' ? 'Your free session of the room screen is over. Unlock it for ' + U.price + ' from the menu (Unlock on the Screen row).'
+        : 'The room screen is part of the unlock (' + U.price + '): Unlock on the Screen row of the menu.';
+    toastU(msg); refresh();
+  };
+  U.refresh = refresh;
+  function toastU(m) { if (window.KB && KB.toast) KB.toast(m, 8000); else if (window.toast) window.toast(m, 8000); }
+  return U;
+})();

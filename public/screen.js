@@ -340,7 +340,7 @@
   /* ---------------- controls ---------------- */
   function setVol(v) { S.vol = Math.max(0, Math.min(1, Math.round(v * 20) / 20)); S.mute = false; S.needTap = false; saveVol(); applySound(); if (S.video && S.video.paused && S.s && S.s.mode !== 'browser') play(); drawStrip(); }
   function toggleSound() { if (S.needTap) { S.needTap = false; S.mute = false; } else S.mute = !S.mute; saveVol(); applySound(); for (const el of [S.video, S.hbAudio]) if (el && S.s) el.play().catch(() => {}); drawStrip(); }
-  function sendScreen(m) { if (!window.KBHang || !KBHang.active()) { toast('Start or join a room first (Play poker or Watch with friends): the screen is shared with everyone in it.', 5000); return false; } KBHang.send(Object.assign({ t: 'screen' }, m)); return true; }
+  function sendScreen(m) { if (!window.KBHang || !KBHang.active()) { toast('Start or join a room first (Play poker or Watch with friends): the screen is shared with everyone in it.', 5000); return false; } KBHang.send(Object.assign({ t: 'screen' }, /^(browser|link|share)$/.test(m.a) && window.KBUnlock ? KBUnlock.creds() : {}, m)); return true; } // the room checks the unlock (src/unlock.js)
   function playLink(u) {
     u = String(u || '').trim(); if (!u) return;
     if (!/^https?:\/\//i.test(u)) { toast('That doesn’t look like a web address (it should start with https://).', 5000); return; }

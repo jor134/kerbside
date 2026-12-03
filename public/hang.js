@@ -79,7 +79,7 @@ function leave(quiet) {
   if (!quiet) UI.render();
 }
 function send(m) { if (H.ws && H.ws.readyState === 1) H.ws.send(JSON.stringify(m)); }
-function sendHello() { if (window.KBGarage) KBGarage.setTeamColor(me.color); if (window.KBGloveColor) KBGloveColor(me.color); send({ t: 'hello', name: myName(), color: me.color, device: device(), muted: H.muted || !H.mic, pid }); }
+function sendHello() { if (window.KBGarage) KBGarage.setTeamColor(me.color); if (window.KBGloveColor) KBGloveColor(me.color); send({ t: 'hello', name: myName(), color: me.color, device: device(), muted: H.muted || !H.mic, pid, pass: window.KBUnlock ? KBUnlock.creds().pass : '' }); }
 
 function onMsg(m) {
   if (m.t === 'welcome') {
@@ -123,6 +123,9 @@ function onMsg(m) {
     if (window.KBPoker) KBPoker.onMsg(m);
   } else if (m.t === 'bctl') { // someone is using the room browser
     if (window.KBScreen) KBScreen.ctl(m);
+  } else if (m.t === 'unlock') { // the room screen needs the unlock (or the free session is over)
+    if (H.share) stopShare(true); // a shared tab that wasn't allowed stops at once
+    if (window.KBUnlock) KBUnlock.blocked(m.why);
   } else if (m.t === 'toast') {
     if (m.dev && window.KBLog) KBLog(String(m.dev).slice(0, 300)); // the technical version: shown instead when Debug info is on
     toast(String((KB.App && KB.App.debug && m.dev) || m.msg || '').slice(0, 300), 7000);
@@ -247,7 +250,7 @@ async function startShare() {
   H.share = stream;
   for (const st of H.pcs.values()) st.share = stream.getTracks().map(t => st.pc.addTrack(t, stream));
   const v = stream.getVideoTracks()[0]; if (v) { try { v.contentHint = 'motion'; } catch (e) {} v.addEventListener('ended', () => stopShare()); }
-  send({ t: 'screen', a: 'share', sid: stream.id });
+  send(Object.assign({ t: 'screen', a: 'share', sid: stream.id }, window.KBUnlock ? KBUnlock.creds() : {}));
   if (!stream.getAudioTracks().length) toast('Sharing the picture only: to send sound too, share a tab and tick “Share tab audio”.', 7000);
   UI.render();
 }
