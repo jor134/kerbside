@@ -2237,6 +2237,7 @@ const raycaster = new THREE.Raycaster(), tmpM = new THREE.Matrix4();
 function rayFrom(c) { tmpM.identity().extractRotation(c.matrixWorld); raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld); raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tmpM); }
 function onSelect(e) {
   const hand = e && e.target ? KB.controllers.indexOf(e.target) : -1;
+  if (window.KBDrive && KBDrive.active) { KBDrive.onSelect(e); return; } // racing: only the race's own menu takes clicks
   if (window.KBTut && KBTut.onSelect(e)) { KBLog(`click (hand ${hand}): tutorial card`); return; }
   if (window.KBScreen && KBScreen.onSelect(e)) { KBLog(`click (hand ${hand}): room screen controls`); return; }
   // A glowing casino seat that's lit up ("Click to sit") wins over everything: use the seat that's
@@ -2682,7 +2683,7 @@ function xrBodyTick(frame, dt) {
   const session = xr ? renderer.xr.getSession() : null, ref = xr ? renderer.xr.getReferenceSpace() : null;
   if (!session || !ref || !frame) { wristBtn.visible = resetBtn.visible = false; handRigs[0].g.visible = handRigs[1].g.visible = false; return; }
   if (App.menuHidden && uiMesh.visible && !driving) uiMesh.visible = false;
-  const showHands = !driving && App.env === 'garage';
+  const showHands = driving ? !!(KBDrive.handsOn && KBDrive.handsOn()) : App.env === 'garage'; // racing full size: your hands in the car too
   let left = null, poke = null, right = null, pokeL = null, n = 0;
   for (const src of session.inputSources) {
     const side = src.handedness;
@@ -2718,7 +2719,7 @@ function xrBodyTick(frame, dt) {
     else if (dr > 0.07) resetArmed = true;
     const rt = resetTex[dr < 0.06 ? 1 : 0]; if (resetBtn.material.map !== rt) { resetBtn.material.map = rt; resetBtn.material.needsUpdate = true; }
   }
-  wristBtn.visible = !driving;
+  wristBtn.visible = !driving || !!left; // racing: only on your wrist, where you won't hit it by accident
   if (!wristBtn.visible) return;
   if (left) {
     wristBtn.position.copy(left);
@@ -2727,7 +2728,7 @@ function xrBodyTick(frame, dt) {
   wristBtn.lookAt(head);
   // touching it with your right index finger presses it (a controller's worked-out fingertip counts too), or point and click
   const d = poke && left ? Math.hypot(poke.x - wristBtn.position.x, poke.y - wristBtn.position.y, poke.z - wristBtn.position.z) : 9;
-  if (d < 0.03 && wristArmed && now - wristAt > 700) { wristArmed = false; wristAt = now; setMenuHidden(!App.menuHidden); }
+  if (d < 0.03 && wristArmed && now - wristAt > 700) { wristArmed = false; wristAt = now; if (driving) { if (KBDrive.pause) KBDrive.pause(); } else setMenuHidden(!App.menuHidden); }
   else if (d > 0.07) wristArmed = true;
   const tex = wristTex[d < 0.06 ? 1 : 0]; if (wristBtn.material.map !== tex) { wristBtn.material.map = tex; wristBtn.material.needsUpdate = true; }
 }
@@ -3044,7 +3045,7 @@ const TUT_VER = '3', SCREEN_VER = '9';
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
 })();
-const DRIVE_VER = '12'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '13'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
