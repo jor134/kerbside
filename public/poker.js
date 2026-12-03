@@ -404,7 +404,7 @@ function botBodies(s) {
     let B = T3.bots[i];
     if (!bot) { if (B) B.drv.g.visible = false; continue; }
     if (!window.KBDriver || !KBDriver.ready()) { window.KBLoadDriver && KBLoadDriver(); continue; }
-    const colour = BOT_COLOURS[Math.max(0, ['Bot Ava', 'Bot Max', 'Bot Lin', 'Bot Raj', 'Bot Zoe', 'Bot Teo'].indexOf(st.name)) % BOT_COLOURS.length];
+    const colour = BOT_COLOURS[Math.max(0, ['Sena', 'Hunt', 'Lawda', 'Shoemacher', 'Fangio', 'Villanove'].indexOf(st.name)) % BOT_COLOURS.length];
     if (!B) { B = T3.bots[i] = { drv: KBDriver.make(colour), q: new THREE.Quaternion(), colour }; T3.g.add(B.drv.g); }
     if (B.colour !== colour) { B.drv.setColor(colour); B.colour = colour; }
     B.drv.g.visible = true;
