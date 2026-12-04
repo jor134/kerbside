@@ -15,6 +15,8 @@ jobs:
             echo "=== $H /weather"; curl -sS -A "$UA" "https://$H/weather" | head -c 2500; echo
             echo "=== $H /tracks"; curl -sS -A "$UA" "https://$H/tracks" | head -c 1500; echo
           done
+          echo "=== mic.html"; curl -sS -o /dev/null -w "%{http_code} %{content_type}\n" -A "$UA" "https://pitside.jor134.workers.dev/mic.html"; curl -sS -A "$UA" "https://pitside.jor134.workers.dev/hang.js" | grep -c "mic.html"
           echo "=== Jolpica"; curl -sS -A kerbside-relay "https://api.jolpi.ca/ergast/f1/2026/races/?limit=100" | head -c 300; echo
           echo "=== geocode Yas Marina"; curl -sS "https://geocoding-api.open-meteo.com/v1/search?name=Yas%20Marina&count=3" | head -c 400; echo
 # rerun 1796359517
+# rerun2
