@@ -9,7 +9,7 @@
   // PitSide runs on Meta Quest headsets only: anything else gets a page saying so (the Worker refuses its rooms and data too)
   if (!/OculusBrowser|Quest|Oculus|Horizon/i.test(navigator.userAgent)) { location.replace('/quest-only.html'); return; }
   var Q = new URLSearchParams(location.search), store = Q.get('app') === '1';
-  var B = window.__boot = { store: store, session: null, taken: false, failed: '', listeners: [], mode: 'immersive-ar' };
+  var B = window.__boot = { store: store, session: null, taken: false, failed: '', listeners: [], mode: 'immersive-vr' }; // full VR, like You Can't Hide: the Quest can then step out to show its microphone and sharing prompts
   if (store) document.documentElement.classList.add('store');
   if (!store || !navigator.xr) return;
 

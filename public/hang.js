@@ -202,7 +202,7 @@ async function enableMic() {
   // (ending the VR session to make room for the prompt closes the store app, so it doesn't: the Quest shows its own
   // system prompt for the app's first request, as in You Can't Hide)
   try { const st = navigator.permissions && await navigator.permissions.query({ name: 'microphone' }); window.KBLog && KBLog('mic permission: ' + (st ? st.state : '?')); } catch (e) { /* not supported */ }
-  toast('Asking for the microphone: if your Quest shows a prompt, allow it.', 6000);
+  toast('Asking for the microphone: your Quest may step out of VR to ask. Allow it, then press Enter VR to come back.', 8000);
   await startMic();
   window.KBLog && KBLog('mic: ' + (H.mic ? 'on' : 'not available: ' + (H.micErr || '?') + (H.micErrName ? ' (' + H.micErrName + ')' : '')));
   if (!H.mic) toast(H.micErr || 'No microphone.', 8000);

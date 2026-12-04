@@ -377,7 +377,7 @@
     if (window.KBHang && KBHang.sharing && KBHang.sharing()) { KBHang.stopShare(); toast('Stopped sharing your screen.', 3000); return; }
     // (ending the VR session to make room for the prompt closes the store app, so it doesn't)
     const inXR = KB.renderer.xr.isPresenting, asking = KBHang.startShare();
-    toast('Your Quest will ask what to share: choose your whole view to show everyone what you see, including other apps.', 6000);
+    toast('Your Quest may step out of VR to ask what to share (press Enter VR to come back): choose your whole view to show everyone what you see, including other apps.', 6000);
     try { await asking; } catch (e) { if (e && e.name !== 'NotAllowedError') toast('Couldn’t share: ' + (e.message || e), 6000); }
   }
   const canShare = () => !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia); // the Quest's own screen sharing: it asks, then casts your view
