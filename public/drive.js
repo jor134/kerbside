@@ -1008,7 +1008,7 @@ function updateCockpit() {
    until you pull them more than 32 cm away. gripPose gives where to draw a locked hand: a controller-style grip pose
    on the wheel grip, with the forearm running back towards you. */
 const gripLock = { l: false, r: false }, _gq = new THREE.Quaternion(), _gw = new THREE.Vector3(), _gB = new THREE.Matrix4(), _gwq = new THREE.Quaternion();
-_gB.makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0.834, 0.552), new THREE.Vector3(0, 0.552, -0.834)); // knuckles up, pointing ahead along the grip
+_gB.makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0.552, -0.834), new THREE.Vector3(0, -0.834, -0.552)); // turned 90 degrees down from upright: forearm back towards you, fingers round the grip
 const _gBq = new THREE.Quaternion().setFromRotationMatrix(_gB);
 // puts the wheel where your hands are now: hold them as if on the grips and press the button (the menu waits 2 s first)
 // The wheel goes where your hands are: by itself during the start lights (if you hold your hands up like on a wheel),
