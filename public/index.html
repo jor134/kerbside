@@ -568,6 +568,7 @@ const asphaltMat = KBMat({ color: 0x3b4349, side: THREE.DoubleSide, polygonOffse
 const lineMat = KBMat({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, 'plastic');
 const slabMat = KBMat({ color: 0x5b8a4e }, 'matte');
 const slabEdgeMat = KBMat({ color: 0xa8916a, side: THREE.DoubleSide }, 'polished');
+const noTopMat = new THREE.MeshBasicMaterial({ visible: false });
 const darkMat = KBMat({ color: 0x1c1f22, side: THREE.DoubleSide }, 'carbon');
 
 function ribbonGeo(tr, o0, o1, lift, colorAt) {
@@ -1147,6 +1148,7 @@ function clearSatellite() {
   if (SAT.mesh) { modelGroup.remove(SAT.mesh); realWorld.remove(SAT.realMesh); SAT.mesh.geometry.dispose(); SAT.tex.dispose(); SAT.mesh.material.dispose(); }
   if (SAT.skirt) { modelGroup.remove(SAT.skirt); SAT.skirt.geometry.dispose(); SAT.skirt = null; }
   SAT.mesh = SAT.realMesh = SAT.tex = null; SAT.failed = false; applyTrackVis();
+  if (slab) slab.material[2] = slabMat;
   setAttrib('');
 }
 function reloadSatellite() { clearSatellite(); if (App.track) loadSatellite(App.track); }
@@ -1159,6 +1161,7 @@ function placeSat() {
   const off = real ? 0 : -tr.extent * TABLE_GAP.ground; // satellite ground sits just under the drawn track
   SAT.mesh.position.y = off;
   SAT.mesh.visible = !(App.view === 'trackside' && !App.sky);
+  if (slab) slab.material[2] = SAT.mesh.visible ? noTopMat : slabMat; // the map covers the table: no green top under it to flicker through
   if (SAT.skirt) {
     SAT.skirt.visible = !real;
     SAT.skirt.position.y = off;
