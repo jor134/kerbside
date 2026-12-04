@@ -97,7 +97,7 @@
       b(318, 370, 180, 64, 'Paste', pasteField);
       b(506, 370, 150, 64, 'Clear', () => { S.field = ''; drawKb(); });
       b(664, 370, 160, 64, 'Cancel', closeLink);
-      b(834, 370, 178, 64, 'Play', () => { const u = S.field.trim(); if (!u) return; playLink(/^https?:\/\//i.test(u) ? u : 'https://' + u); closeLink(); }, true);
+      b(834, 370, 178, 64, 'Play', () => { const u = S.field.trim(); if (!u) return; if (/^dev:/i.test(u) && window.KBUnlock) { KBUnlock.devCode(u.slice(4).trim()); closeLink(); return; } /* creator code, for testing */ playLink(/^https?:\/\//i.test(u) ? u : 'https://' + u); closeLink(); }, true);
     } else if (S.kbView === 'sites') {
       sites.slice(0, 8).forEach((st, i) => {
         const x = 12 + (i % 4) * 252, y = 78 + Math.floor(i / 4) * 84;
@@ -375,8 +375,12 @@
     if (!window.KBHang || !KBHang.active()) { toast('Start or join a room first (Watch with friends).', 5000); return; }
     if (!canShare()) { toast('Screen sharing isn’t available on this headset’s software. Update the headset, then try again.', 7000); return; }
     if (window.KBHang && KBHang.sharing && KBHang.sharing()) { KBHang.stopShare(); toast('Stopped sharing your screen.', 3000); return; }
-    toast('Your Quest will ask what to share: choose your whole view to show everyone what you see, including other apps.', 6000);
-    try { await KBHang.startShare(); } catch (e) { if (e && e.name !== 'NotAllowedError') toast('Couldn’t share: ' + (e.message || e), 6000); }
+    // The Quest can't show its share prompt over a VR scene: ask first (while this tap still counts), then step out of VR so the
+    // prompt appears. Once sharing has started, Enter VR brings you back with your view still shared.
+    const inXR = KB.renderer.xr.isPresenting, asking = KBHang.startShare();
+    if (inXR) { toast('Leaving VR so your Quest can show its share prompt. Choose your whole view, then tap Enter VR to come back.', 9000); setTimeout(() => { try { const s = KB.renderer.xr.getSession(); if (s) s.end(); } catch (e) { /* already out */ } }, 400); }
+    else toast('Your Quest will ask what to share: choose your whole view to show everyone what you see, including other apps.', 6000);
+    try { await asking; } catch (e) { if (e && e.name !== 'NotAllowedError') toast('Couldn’t share: ' + (e.message || e), 6000); }
   }
   const canShare = () => !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia); // the Quest's own screen sharing: it asks, then casts your view
 

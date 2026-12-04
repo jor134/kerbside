@@ -52,7 +52,7 @@ window.KBEngine = (() => {
   let heardF = -1;
   function listen() {
     if (heardF === F || !ctx) return; heardF = F;
-    const cam = KB.renderer.xr.isPresenting ? KB.renderer.xr.getCamera() : KB.camera;
+    const cam = KB.renderer.xr.isPresenting ? KB.renderer.xr.getCamera(KB.camera) : KB.camera; // three r128 needs the camera passed in
     cam.matrixWorld.decompose(head, hq, fw); fw.set(0, 0, -1).applyQuaternion(hq); up.set(0, 1, 0).applyQuaternion(hq);
     const L = ctx.listener, t = ctx.currentTime;
     if (L.positionX) {

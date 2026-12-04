@@ -80,6 +80,11 @@ window.KBUnlock = (() => {
     toastU(dbg ? msg + '\n[debug] ' + U.status() : msg); refresh();
   };
   U.refresh = refresh;
+  // creator code typed on the room keyboard as dev:CODE (Type a link): unlocks this headset for testing
+  U.devCode = async code => {
+    try { const j = await api('/api/unlock', { code }); if (j.dev) { U.dev = j.dev; put('ps_dev', j.dev); await refresh(); toastU('Creator unlock on for this headset.'); } }
+    catch (e) { toastU('Creator code not accepted (' + e.message + ').'); }
+  };
   function toastU(m) { if (window.KB && KB.toast) KB.toast(m, 8000); else if (window.toast) window.toast(m, 8000); }
   return U;
 })();
