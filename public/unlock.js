@@ -30,8 +30,27 @@ window.KBUnlock = (() => {
       try { list = await U.svc[fn](); U.listInfo = fn + ' gave ' + (Array.isArray(list) ? list.length + ' item(s)' + (list.length ? ': ' + JSON.stringify(list).slice(0, 160) : '') : typeof list + ' ' + String(list).slice(0, 60)); if (Array.isArray(list)) break; }
       catch (e) { U.listInfo = fn + ' failed: ' + (e && (e.name + ' ' + e.message) || e); }
     }
-    window.KBLog && KBLog('purchases: ' + U.listInfo);
+    U.listInfo += ' (try ' + asks + ')'; window.KBLog && KBLog('purchases: ' + U.listInfo);
     if (Array.isArray(list)) { const mine = list.find(p => skuOf(p) === SKU); U.devicePurchase = !!mine; U.token = mine && mine.purchaseToken ? String(mine.purchaseToken) : ''; }
+  }
+  // Ask Meta (through the headset) who this is and what they own. Right after launch the store's billing link can still be
+  // connecting: calls then fail with clientAppUnavailable, and getLoggedInUserId answers 5 (that same error's number) instead
+  // of an id. So: ask again a few times, and again later while it keeps failing.
+  let asks = 0;
+  async function askMeta() {
+    if (asks++) { try { U.svc = await window.getDigitalGoodsService(BILLING); } catch (e) { /* keep the old one */ } } // a fresh link to the store each retry
+        try {
+      if (U.svc.getLoggedInUserId) {
+        const raw = await U.svc.getLoggedInUserId(); U.uidType = typeof raw;
+        try { U.uidRaw = typeof raw === 'object' && raw ? JSON.stringify(raw).slice(0, 120) + ' keys:' + Object.keys(raw).join(',') : String(raw).slice(0, 40); } catch (e) { U.uidRaw = '?'; }
+        window.KBLog && KBLog('Meta getLoggedInUserId returned ' + U.uidType + ': ' + U.uidRaw);
+        if (typeof raw === 'number' && !Number.isSafeInteger(raw)) U.err = 'Meta user id came as a number too big for JavaScript (' + raw + '): it may be off by a few digits';
+        const id = typeof raw === 'bigint' ? raw.toString() : String(raw); U.uid = id && id !== '0' ? id : '';
+      }
+    } catch (e) { U.err = 'user id: ' + (e && e.message || e); }
+    try { const it = (await U.svc.getDetails([SKU])).find(d => skuOf(d) === SKU); if (it && it.price) U.price = new Intl.NumberFormat(undefined, { style: 'currency', currency: it.price.currency }).format(+it.price.value); } catch (e) { /* price stays the default */ }
+    await readPurchase();
+    return /^\d{5,25}$/.test(U.uid) || U.devicePurchase != null;
   }
   U.ready = (async () => {
     const q = new URLSearchParams(location.search), code = q.get('dev');
@@ -41,21 +60,11 @@ window.KBUnlock = (() => {
     if (typeof window.getDigitalGoodsService === 'function') {
       try {
         U.svc = await window.getDigitalGoodsService(BILLING); U.store = true;
-        try {
-          if (U.svc.getLoggedInUserId) {
-            const raw = await U.svc.getLoggedInUserId(); U.uidType = typeof raw;
-            try { U.uidRaw = typeof raw === 'object' && raw ? JSON.stringify(raw).slice(0, 120) + ' keys:' + Object.keys(raw).join(',') : String(raw).slice(0, 40); } catch (e) { U.uidRaw = '?'; }
-            window.KBLog && KBLog('Meta getLoggedInUserId returned ' + U.uidType + ': ' + U.uidRaw);
-            if (typeof raw === 'number' && !Number.isSafeInteger(raw)) U.err = 'Meta user id came as a number too big for JavaScript (' + raw + '): it may be off by a few digits';
-            const id = typeof raw === 'bigint' ? raw.toString() : String(raw); if (id && id !== '0') U.uid = id;
-          }
-        } catch (e) { U.err = 'user id: ' + (e && e.message || e); }
-        try { const it = (await U.svc.getDetails([SKU])).find(d => skuOf(d) === SKU); if (it && it.price) U.price = new Intl.NumberFormat(undefined, { style: 'currency', currency: it.price.currency }).format(+it.price.value); } catch (e) { /* price stays the default */ }
       } catch (e) { U.err = String(e && e.message || e); }
     }
-    if (U.svc) await readPurchase();
+    if (U.svc) for (let k = 0; k < 6; k++) { if (await askMeta()) break; await new Promise(r => setTimeout(r, 2500)); }
     await refresh();
-    setInterval(() => { if (U.store && !U.owned && !document.hidden) refresh(); }, 60000); // a purchase Meta was slow to confirm shows up without a restart
+    setInterval(async () => { if (U.store && !U.owned && !document.hidden) { if (U.svc && !/^\d{5,25}$/.test(U.uid) && U.devicePurchase == null) await askMeta(); refresh(); } }, 30000); // a purchase Meta was slow to confirm shows up without a restart
   })();
   // may this player start the screen? (the room has the final say)
   U.unlocked = () => U.gate === false || U.owned;
