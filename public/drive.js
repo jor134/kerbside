@@ -913,9 +913,9 @@ function updateVignette(dt) {
 /* Measured on the car model (models/f1/car.glb): the cockpit opening runs from 0.33 m behind the middle to 0.2 m ahead,
    the seat back is at the rear, the cockpit sides are at about 0.8 m, the halo bar runs at 0.84-0.88 m and the bodywork in
    front of you tops out at 0.89 m. Your eyes sit low in the cockpit, just under the halo bar (as in a real car); the wheel
-   sits fixed right in front of the cockpit opening, just under its front lip (16 cm below and 27 cm ahead of your eyes), leaning back about 25 degrees like a real
+   sits on the end of the car's own steering column, where it comes out under the front of the cockpit (z 0.33 m, 0.62 m up), leaning back about 25 degrees like a real
    one. The Wheel row of the driving menu moves it, or fits it to wherever your hands are. */
-const EYE = { y: 0.84, z: -0.15 }, WHEEL = { y: 0.68, z: 0.12, tilt: 0.45 };
+const EYE = { y: 0.84, z: -0.15 }, WHEEL = { y: 0.64, z: 0.30, tilt: 0.3 };
 const dash = { cv: document.createElement('canvas') }; dash.cv.width = 256; dash.cv.height = 164; dash.tex = new THREE.CanvasTexture(dash.cv);
 const cockpit = (() => {
   const rig = new THREE.Group(); rig.visible = false;
@@ -1008,13 +1008,13 @@ function updateCockpit() {
    until you pull them more than 32 cm away. gripPose gives where to draw a locked hand: a controller-style grip pose
    on the wheel grip, with the forearm running back towards you. */
 const gripLock = { l: false, r: false }, _gq = new THREE.Quaternion(), _gw = new THREE.Vector3(), _gB = new THREE.Matrix4(), _gwq = new THREE.Quaternion();
-_gB.makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -0.834, -0.552), new THREE.Vector3(0, 0.552, -0.834));
+_gB.makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0.834, 0.552), new THREE.Vector3(0, 0.552, -0.834)); // knuckles up, pointing ahead along the grip
 const _gBq = new THREE.Quaternion().setFromRotationMatrix(_gB);
 // puts the wheel where your hands are now: hold them as if on the grips and press the button (the menu waits 2 s first)
 // The wheel goes where your hands are: by itself during the start lights (if you hold your hands up like on a wheel),
 // or 2 s after you press Fit to my hands. Moving it with the buttons turns the automatic fit off; Reset turns it back on.
 const WR = { dy: [-0.4, 0.4], dz: [-0.3, 0.5] };
-if (cfg.wheelV !== 2) { cfg.wheelV = 2; cfg.wheelDy = 0; cfg.wheelDz = 0; cfg.wheelAuto = false; } // the wheel's home moved: drop old fits
+if (cfg.wheelV !== 3) { cfg.wheelV = 3; cfg.wheelDy = 0; cfg.wheelDz = 0; cfg.wheelAuto = false; } // the wheel's home moved: drop old fits
 function fitNow(quiet) {
   if (!cockpit.rig.parent || !D.bothHands) { if (!quiet) toast('Both hands need to be in view to fit the wheel.'); return false; }
   cockpit.rig.updateWorldMatrix(true, false);
@@ -1031,7 +1031,7 @@ function autoFitWheel() {
   if (D.wheelFitted || cfg.wheelAuto === false || !renderer.xr.isPresenting || D.view !== 'cockpit' || !cockpit.rig.visible) return;
   if (D.state === 'lights' && (D.lightsT || 0) > 0.8 && fitNow(true)) { D.wheelFitted = true; toast('Wheel set to your hands.', 2000); }
 }
-function gripWorld(side, out) { const sx = side === 'l' ? -1 : 1; return out.set(sx * 0.14, 0, -0.03).applyMatrix4(wheel.matrixWorld); }
+function gripWorld(side, out) { const sx = side === 'l' ? 1 : -1; /* facing the nose (+z), your left is +x */ return out.set(sx * 0.14, 0, -0.03).applyMatrix4(wheel.matrixWorld); }
 function updateGripLock() {
   wheel.updateWorldMatrix(true, false);
   const on = cockpit.rig.visible && renderer.xr.isPresenting && D.view === 'cockpit';
