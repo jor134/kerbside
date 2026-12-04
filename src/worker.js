@@ -96,7 +96,7 @@ export default {
   async scheduled(event, env, ctx) {
     const stub = env.RELAY.get(env.RELAY.idFromName('live'));
     ctx.waitUntil(stub.fetch('https://relay/wx/run').then(r => r.text()).catch(() => {}));
-    if (new Date(event.scheduledTime || Date.now()).getUTCMinutes() < 15) ctx.waitUntil(stub.fetch('https://relay/fill').then(r => r.text()).catch(() => {}));
+    ctx.waitUntil(stub.fetch('https://relay/fill').then(r => r.text()).catch(() => {})); // every run (15 min): circuits fill four times as fast
   }
 };
 
@@ -284,6 +284,15 @@ export class F1Relay extends DurableObject {
     }
     const latest = new Map();
     for (const r of races.list) { const p = latest.get(r.ck); if (!p || r.end > p.end) latest.set(r.ck, r); }
+    // the next race weekend's circuit goes first, so it's ready (and up to date) before the weekend starts
+    try {
+      let nx = await st.get('nextck');
+      if (!nx || now - nx.at > 6 * 3600e3) {
+        const ss = await get(`/sessions?year=${year}`), fut = (Array.isArray(ss) ? ss : []).filter(x => isoMs(x.date_end) > now).sort((a, b) => isoMs(a.date_start) - isoMs(b.date_start));
+        nx = { at: now, ck: fut.length ? fut[0].circuit_key : null }; await st.put('nextck', nx);
+      }
+      if (nx.ck != null && latest.has(nx.ck)) { const r = latest.get(nx.ck); latest.delete(nx.ck); const m = new Map([[nx.ck, r]]); for (const [k, v] of latest) m.set(k, v); latest.clear(); for (const [k, v] of m) latest.set(k, v); }
+    } catch (e) { /* OpenF1 busy: the usual order */ }
     const done = [], failed = [];
     for (const [ck, race] of latest) {
       const meta = await st.get('trackmeta:' + ck), have = await st.get('track:' + ck);
