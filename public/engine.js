@@ -1,0 +1,110 @@
+/* Race-car engine sound, shared by every part of PitSide: the recorded F1 loop (sfx/engine_f1.mp3, the same recording as
+   You Can't Hide's Grand Prix map; see sfx/CREDITS.md). Three users:
+   - your own car when you drive (KBEngine.player: in your head, pitch from the revs, louder on the throttle)
+   - the cars around you: bots and friends when you drive, the live field going past the garage on the straight, and the
+     little cars racing on the circuit table (KBEngine.pool: the nearest few each get a voice, placed where the car is,
+     pitched by its speed and the doppler shift as it comes and goes, quieter with distance, muffled through walls)
+   Every distance is measured in the car's own size, so a car on the table 40 cm away sounds like a real car a long way off.
+   Nothing plays until the first tap or click (browsers need one); the recording loads then. */
+window.KBEngine = (() => {
+  const KB = window.KB, THREE = KB.THREE;
+  const LOOP = { pad: 0.25, len: 16, rpm: 10400 }; // the loop's lead-in and length in the file; its pitch is a V6 at about 10,400 rpm
+  let ctx = null, out = null, buf = null, loading = false, F = 0;
+  const pools = [];
+  function ensure() {
+    if (ctx) return ctx;
+    const C = window.AudioContext || window.webkitAudioContext; if (!C) return null;
+    ctx = new C(); out = ctx.createGain(); out.gain.value = 0.9; out.connect(ctx.destination); load(); return ctx;
+  }
+  function load() {
+    if (loading) return; loading = true;
+    fetch('sfx/engine_f1.mp3').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+      .then(a => new Promise((res, rej) => ctx.decodeAudioData(a, res, rej))).then(b => { buf = b; })
+      .catch(e => { loading = false; window.KBLog && KBLog('engine sound: ' + (e && e.message || e)); });
+  }
+  const wake = () => { if (ensure() && ctx.state !== 'running' && ctx.resume) ctx.resume().catch(() => {}); };
+  for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, wake, { passive: true });
+  try { KB.renderer.xr.addEventListener('sessionstart', wake); } catch (e) { /* no headset support */ }
+  document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend && ctx.suspend(); else wake(); });
+
+  function voice(spatial) {
+    if (!ctx || !buf) return null;
+    const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = buf; src.loop = true; src.loopStart = LOOP.pad; src.loopEnd = LOOP.pad + LOOP.len;
+    f.type = 'lowpass'; f.frequency.value = 12000; f.Q.value = 0.7; g.gain.value = 0;
+    src.connect(f); f.connect(g);
+    let p = null;
+    if (spatial) { p = ctx.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'linear'; p.refDistance = 1; p.maxDistance = 1e5; p.rolloffFactor = 0; g.connect(p); p.connect(out); }
+    else g.connect(out);
+    src.start(0, LOOP.pad + Math.random() * LOOP.len); // each voice from its own point, so two cars never sound as one
+    return {
+      set(rate, gain, cut, pos) {
+        const t = ctx.currentTime;
+        src.playbackRate.setTargetAtTime(Math.min(2.4, Math.max(0.35, rate)), t, 0.04);
+        g.gain.setTargetAtTime(Math.max(0, gain), t, 0.05); f.frequency.setTargetAtTime(cut, t, 0.1);
+        if (p && pos) { if (p.positionX) { p.positionX.setTargetAtTime(pos.x, t, 0.02); p.positionY.setTargetAtTime(pos.y, t, 0.02); p.positionZ.setTargetAtTime(pos.z, t, 0.02); } else p.setPosition(pos.x, pos.y, pos.z); }
+      },
+      stop() { try { src.stop(); g.disconnect(); if (p) p.disconnect(); } catch (e) { /* already stopped */ } }
+    };
+  }
+  // where you hear from: your head in the headset, the camera on a screen
+  const head = new THREE.Vector3(), hq = new THREE.Quaternion(), fw = new THREE.Vector3(), up = new THREE.Vector3();
+  let heardF = -1;
+  function listen() {
+    if (heardF === F || !ctx) return; heardF = F;
+    const cam = KB.renderer.xr.isPresenting ? KB.renderer.xr.getCamera() : KB.camera;
+    cam.matrixWorld.decompose(head, hq, fw); fw.set(0, 0, -1).applyQuaternion(hq); up.set(0, 1, 0).applyQuaternion(hq);
+    const L = ctx.listener, t = ctx.currentTime;
+    if (L.positionX) {
+      L.positionX.setTargetAtTime(head.x, t, 0.02); L.positionY.setTargetAtTime(head.y, t, 0.02); L.positionZ.setTargetAtTime(head.z, t, 0.02);
+      L.forwardX.setTargetAtTime(fw.x, t, 0.02); L.forwardY.setTargetAtTime(fw.y, t, 0.02); L.forwardZ.setTargetAtTime(fw.z, t, 0.02);
+      L.upX.setTargetAtTime(up.x, t, 0.02); L.upY.setTargetAtTime(up.y, t, 0.02); L.upZ.setTargetAtTime(up.z, t, 0.02);
+    } else { L.setPosition(head.x, head.y, head.z); L.setOrientation(fw.x, fw.y, fw.z, up.x, up.y, up.z); }
+  }
+
+  // your own car: rpm, throttle 0..1, on
+  let mine = null, mineF = -9;
+  function player(rpm, thr, on) {
+    if (!ctx || !buf) return;
+    if (!mine) mine = voice(false); if (!mine) return; mineF = F;
+    mine.set(rpm / LOOP.rpm, on ? 0.16 + 0.3 * thr : 0, 2500 + 9500 * thr);
+  }
+
+  // the cars around you. sources: [{ key, obj }] (obj: the car's Object3D, measured in the world; its world scale says how
+  // big the car is drawn, 1 = full size) plus opt { n, gain, ref, muffle }
+  const tmp = new THREE.Vector3(), tsc = new THREE.Vector3(), rel = new THREE.Vector3();
+  function pool(n0) {
+    const P = { vs: [], prev: new Map(), last: -9, n: n0 };
+    P.update = (srcs, opt = {}) => {
+      P.last = F; if (!ctx || !buf) return; listen();
+      const dt = Math.max(1 / 120, KB.App.dtLast || 1 / 60), list = [], seen = new Set();
+      for (const s of srcs) {
+        s.obj.getWorldPosition(tmp); s.obj.getWorldScale(tsc); const sc = Math.max(1e-4, tsc.x);
+        const pv = P.prev.get(s.key), pos = tmp.clone(); P.prev.set(s.key, pos); seen.add(s.key);
+        const d = pos.distanceTo(head) / sc;
+        let speed = 0, toward = 0;
+        if (pv) { rel.subVectors(pos, pv).divideScalar(dt * sc); speed = rel.length(); if (speed > 140) speed = 0; else toward = d > 0.1 ? rel.dot(tmp.subVectors(head, pos).normalize()) : 0; }
+        list.push({ pos, d, speed, toward });
+      }
+      for (const k of P.prev.keys()) if (!seen.has(k)) P.prev.delete(k);
+      list.sort((a, b) => a.d - b.d);
+      const n = opt.n || P.n; while (P.vs.length < n) { const v = voice(true); if (!v) break; P.vs.push(v); }
+      P.vs.forEach((v, k) => {
+        const c = list[k]; if (!c || k >= n) return v.set(1, 0, 900, null);
+        const dop = 343 / Math.max(160, 343 - Math.max(-120, Math.min(120, c.toward)));
+        const rate = (0.62 + Math.min(1, c.speed / 85) * 0.5) * dop;
+        const gain = (opt.gain ?? 0.45) * Math.min(1, (opt.ref ?? 10) / Math.max(c.d, 2)) * (c.speed < 1 ? 0.35 : 1);
+        v.set(rate, gain, opt.muffle ? 1100 : 12000, c.pos);
+      });
+    };
+    P.silence = () => P.vs.forEach(v => v.set(1, 0, 900, null));
+    pools.push(P); return P;
+  }
+  // once a frame (from the main loop): anything not updated last frame goes quiet, so leaving a place stops its cars
+  function tick() {
+    F++;
+    for (const P of pools) if (P.last < F - 1) P.silence();
+    if (mine && mineF < F - 1) mine.set(1, 0, 900);
+  }
+  return { player, pool, tick, wake, ready: () => !!buf };
+})();

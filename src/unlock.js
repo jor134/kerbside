@@ -37,9 +37,22 @@ export async function metaOwns(env, uid) {
   try {
     const r = await fetch('https://graph.oculus.com/' + STORE.appId + '/verify_entitlement', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ access_token: 'OC|' + STORE.appId + '|' + env.META_APP_SECRET, user_id: String(uid), sku: STORE.sku }) });
-    const j = await r.json().catch(() => ({})); if (j && j.success === true) return 'yes'; if (j && j.success === false) return 'no';
-    return 'meta error ' + r.status + (j && j.error && j.error.message ? ': ' + String(j.error.message).slice(0, 80) : '');
+    const j = await r.json().catch(() => ({})); if (j && j.success === true) return 'yes';
+    // second opinion: the user's purchase list (verify_entitlement has been seen to answer no for a while after a purchase)
+    const list = await viewerPurchases(env, uid);
+    if (list === 'yes') return 'yes';
+    if (j && j.success === false) return 'no' + (list && list !== 'no' ? ' (' + list + ')' : '');
+    return 'meta error ' + r.status + (j && j.error && j.error.message ? ': ' + String(j.error.message).slice(0, 80) : '') + (list ? ' / list: ' + list : '');
   } catch (e) { return 'meta unreachable'; }
+}
+async function viewerPurchases(env, uid) {
+  try {
+    const q = new URLSearchParams({ access_token: 'OC|' + STORE.appId + '|' + env.META_APP_SECRET, user_id: String(uid), fields: 'id,grant_time,expiration_time,item{sku}' });
+    const r = await fetch('https://graph.oculus.com/' + STORE.appId + '/viewer_purchases?' + q);
+    const j = await r.json().catch(() => ({}));
+    if (Array.isArray(j.data)) return j.data.some(p => p && p.item && p.item.sku === STORE.sku) ? 'yes' : 'no';
+    return 'error ' + r.status + (j.error && j.error.message ? ': ' + String(j.error.message).slice(0, 60) : '');
+  } catch (e) { return 'unreachable'; }
 }
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
 const today = () => new Date().toISOString().slice(0, 10);

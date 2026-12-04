@@ -354,6 +354,7 @@ const Snd = {
   ctx: null,
   start() {
     if (!cfg.sound) return;
+    if (window.KBEngine) KBEngine.wake();
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
     if (!this.ctx) {
       const ctx = this.ctx = new C();
@@ -367,7 +368,9 @@ const Snd = {
     }
     this.ctx.resume && this.ctx.resume();
   },
-  update(rpm, thr, on) {
+  update(rpm, thr, on) { // the recorded engine (engine.js) once it has loaded; this synth only until then
+    const E = window.KBEngine;
+    if (E && E.ready()) { E.player(rpm, thr, on && cfg.sound); if (this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); return; }
     if (!this.ctx) return;
     const t = this.ctx.currentTime, f = rpm / 60 * 3;
     this.o1.frequency.setTargetAtTime(f, t, 0.03); this.o2.frequency.setTargetAtTime(f * 0.5, t, 0.03);
@@ -376,6 +379,7 @@ const Snd = {
   },
   stop() { if (this.ctx) { this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); } }
 };
+let fieldPool = null;
 const GEAR_V = [0, 20, 30, 40, 50, 60, 70, 80, 200];
 /* Manual gears (headset controllers: right grip up, left grip down; keyboard E / Q; game controller bumpers).
    Too high a gear bogs down; at the top of a gear the rev limiter cuts the power. */
@@ -908,9 +912,9 @@ function updateVignette(dt) {
 /* Measured on the car model (models/f1/car.glb): the cockpit opening runs from 0.33 m behind the middle to 0.2 m ahead,
    the seat back is at the rear, the cockpit sides are at about 0.8 m, the halo bar runs at 0.84-0.88 m and the bodywork in
    front of you tops out at 0.89 m. Your eyes sit low in the cockpit, just under the halo bar (as in a real car); the wheel
-   sits low, down at your hands (34 cm below and 21 cm ahead of your eyes), leaning back about 25 degrees like a real
+   sits low, just in front of the seat's front edge (34 cm below and 15 cm ahead of your eyes), leaning back about 25 degrees like a real
    one. The Wheel row of the driving menu moves it, or fits it to wherever your hands are. */
-const EYE = { y: 0.84, z: -0.15 }, WHEEL = { y: 0.50, z: 0.06, tilt: 0.45 };
+const EYE = { y: 0.84, z: -0.15 }, WHEEL = { y: 0.50, z: 0.0, tilt: 0.45 };
 const dash = { cv: document.createElement('canvas') }; dash.cv.width = 256; dash.cv.height = 164; dash.tex = new THREE.CanvasTexture(dash.cv);
 const cockpit = (() => {
   const rig = new THREE.Group(); rig.visible = false;
@@ -1589,6 +1593,14 @@ function frame(dt, xrFrame) {
     for (const r of D.remotes.values()) { r.live = Net.interp(r); placeMesh(r, r.x, r.y, r.z, r.h, r.live); }
     const p = D.player;
     placeMesh(p, p.x, p.y, p.z, p.h, true);
+    // the bots and friends around you, heard where they are
+    if (window.KBEngine && KBEngine.ready() && cfg.sound && running) {
+      if (!fieldPool) fieldPool = KBEngine.pool(4);
+      const big = fullSizeXR(), srcs = [];
+      D.ais.forEach((a, i) => { if (a.model) srcs.push({ key: 'ai' + i, obj: big ? a.real : a.model }); });
+      for (const [id, r] of D.remotes) if (r.model && r.live) srcs.push({ key: 'net' + id, obj: big ? r.real : r.model });
+      fieldPool.update(srcs, { gain: 0.5, ref: 9 });
+    }
   }
   // online: the host's room setup arrives once the socket is open
   if (Net.pendingSetup && Net.ws && Net.ws.readyState === 1 && Net.id != null) { Net.pendingSetup = false; Net.publishSetup(); }

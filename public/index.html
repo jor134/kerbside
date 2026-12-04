@@ -6,7 +6,7 @@
 <title>PitSide</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
-<script src="boot.js"></script><script src="unlock.js?v=2" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
+<script src="boot.js"></script><script src="unlock.js?v=3" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -1015,7 +1015,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; }
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '29';
+const GARAGE_VER = '30';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -1819,6 +1819,15 @@ function updateCars(dt) {
     car.real.position.copy(car.pos); car.real.rotation.y = car.head;
     car.label.position.set(car.mpos.x, car.mpos.y + L * 0.6 + labelLen() * LABEL_SIZE * 0.4, car.mpos.z);
   }
+}
+
+// the little cars on the circuit table: the nearest four are heard, softly, as real cars a long way off
+let tablePool = null;
+function tableSound() {
+  if (!window.KBEngine || !KBEngine.ready() || !modelGroup.visible) return;
+  if (!tablePool) tablePool = KBEngine.pool(4);
+  const srcs = []; for (const car of Cars.values()) if (car.valid && car.model.visible) srcs.push({ key: car.num, obj: car.model });
+  tablePool.update(srcs, { gain: 0.3, ref: 60 });
 }
 
 /* ================= Chase camera ================= */
@@ -2891,7 +2900,7 @@ function safeTick(name, fn) {
 }
 function frameBody(time, frame) {
   setDepthRange();
-  const now = performance.now(), dt = Math.min(0.1, App.lastT ? (now - App.lastT) / 1000 : 0.016); App.lastT = now; frameNo++;
+  const now = performance.now(), dt = Math.min(0.1, App.lastT ? (now - App.lastT) / 1000 : 0.016); App.lastT = now; App.dtLast = dt; frameNo++;
   // Each add-on runs on its own: an error in one (say the garage) must not stop the others (say poker)
   // from drawing, which is what it used to do, every frame, without anything showing on screen.
   safeTick('hangout', () => window.KBHang && KBHang.frame(dt, frame)); // voice and avatars keep running in every mode
@@ -2903,6 +2912,7 @@ function frameBody(time, frame) {
   safeTick('tutorial', () => window.KBTut && KBTut.frame(dt));
   safeTick('screen', () => window.KBScreen && KBScreen.frame(dt));
   safeTick('debug', () => debugTick(dt));
+  safeTick('engines', () => window.KBEngine && KBEngine.tick());
   if (window.KBDrive && KBDrive.active) { KBDrive.frame(dt, frame); return; }
   if (App.source === 'replay') Replay.tick(dt);
   if (App.source === 'live') Live.tick();
@@ -2913,6 +2923,7 @@ function frameBody(time, frame) {
     if (renderer.xr.isPresenting) { drawXRPanel(); if (panelView()) drawChaseLabel(); }
   }
   updateCars(dt);
+  safeTick('table sound', tableSound);
   updateChaseCam(dt);
   updateTopCam(dt);
   updateCockpitCam();
@@ -3057,10 +3068,13 @@ const TUT_VER = '3', SCREEN_VER = '11';
   const sc = document.createElement('script'); sc.src = 'tutorial.js?v=' + TUT_VER; sc.async = true; document.head.appendChild(sc);
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);
 })();
+(function loadEngine() { // race-car engine sound for your car, the cars around you, the garage straight and the table
+  const sc = document.createElement('script'); sc.src = 'engine.js?v=1'; document.head.appendChild(sc);
+})();
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
 })();
-const DRIVE_VER = '17'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '18'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

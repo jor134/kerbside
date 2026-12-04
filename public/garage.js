@@ -611,7 +611,14 @@ function updateTraffic(dt) {
     if (t) { t.g.visible = show; if (!show) t.on = false; }
   }
   for (const [num, t] of TR) if (!KB.Cars.has(num)) { group.remove(t.g); TR.delete(num); }
+  // their engines: you hear the field go by, muffled while you're inside the garage, full on at the pit wall
+  if (window.KBEngine && KBEngine.ready()) {
+    if (!trafficPool) trafficPool = KBEngine.pool(5);
+    const srcs = []; for (const [num, t] of TR) if (t.g.visible) srcs.push({ key: num, obj: t.g });
+    trafficPool.update(srcs, { gain: 0.55, ref: 14, muffle: !atPitwall() });
+  }
 }
+let trafficPool = null;
 
 /* ---------------- Going to the pitwall ---------------- */
 // In the headset you jump across the pit lane by shifting where the room's floor is in the scene: every

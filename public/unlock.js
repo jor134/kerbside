@@ -22,8 +22,8 @@ window.KBUnlock = (() => {
     window.KBLog && KBLog('unlock: ' + U.status());
   }
   // one line for Debug info: what the unlock can see (shown in the log, never to players)
-  U.status = () => 'store ' + (U.store ? 'yes' : 'no') + ' · Meta user id ' + (U.uid ? 'yes' : 'NO (Data Use Checkup: User ID not approved yet?)') + ' · gate ' + U.gate
-    + ' · owned ' + U.owned + (U.check ? ' · Meta check: ' + U.check : '') + (U.trial ? ' · free session ' + U.trial : '') + (U.dev ? ' · dev unlock on' : '') + (U.err ? ' · error: ' + U.err : '');
+  U.status = () => 'store ' + (U.store ? 'yes' : 'no') + ' · Meta user id ' + (U.uid ? 'yes (' + U.uid.length + ' digits, ' + (U.uidType || '?') + ')' : 'NO (Data Use Checkup: User ID not approved yet?)') + ' · gate ' + U.gate
+    + ' · owned ' + U.owned + (U.check ? ' · Meta check: ' + U.check : '') + (U.trial ? ' · free session ' + U.trial : '') + (U.devicePurchase != null ? ' · headset sees purchase ' + U.devicePurchase : '') + (U.dev ? ' · dev unlock on' : '') + (U.err ? ' · error: ' + U.err : '');
   U.ready = (async () => {
     const q = new URLSearchParams(location.search), code = q.get('dev');
     if (code === 'off') { U.dev = ''; put('ps_dev', ''); }
@@ -32,11 +32,19 @@ window.KBUnlock = (() => {
     if (typeof window.getDigitalGoodsService === 'function') {
       try {
         U.svc = await window.getDigitalGoodsService(BILLING); U.store = true;
-        try { if (U.svc.getLoggedInUserId) { const id = String(await U.svc.getLoggedInUserId()); if (id && id !== '0') U.uid = id; } } catch (e) { /* needs the User ID permission in the Data Use Checkup */ }
+        try {
+          if (U.svc.getLoggedInUserId) {
+            const raw = await U.svc.getLoggedInUserId(); U.uidType = typeof raw;
+            if (typeof raw === 'number' && !Number.isSafeInteger(raw)) U.err = 'Meta user id came as a number too big for JavaScript (' + raw + '): it may be off by a few digits';
+            const id = typeof raw === 'bigint' ? raw.toString() : String(raw); if (id && id !== '0') U.uid = id;
+          }
+        } catch (e) { U.err = 'user id: ' + (e && e.message || e); }
         try { const it = (await U.svc.getDetails([SKU])).find(d => skuOf(d) === SKU); if (it && it.price) U.price = new Intl.NumberFormat(undefined, { style: 'currency', currency: it.price.currency }).format(+it.price.value); } catch (e) { /* price stays the default */ }
       } catch (e) { U.err = String(e && e.message || e); }
     }
+    if (U.svc) { try { U.devicePurchase = !!(await U.svc.listPurchases()).find(p => skuOf(p) === SKU); } catch (e) { /* not available */ } }
     await refresh();
+    setInterval(() => { if (U.store && !U.owned && !document.hidden) refresh(); }, 60000); // a purchase Meta was slow to confirm shows up without a restart
   })();
   // may this player start the screen? (the room has the final say)
   U.unlocked = () => U.gate === false || U.owned;
@@ -50,8 +58,8 @@ window.KBUnlock = (() => {
       const req = new PaymentRequest([{ supportedMethods: BILLING, data: { sku: SKU } }], { total: { label: 'Total', amount: { currency: 'USD', value: '0' } } }); // Meta sets the price
       const res = await req.show(); await res.complete('success');
     } catch (e) { if (!/abort|cancel/i.test(String(e && (e.name + e.message)))) toastU('The purchase didn’t go through: ' + (e.message || e)); return false; }
-    try { const mine = (await U.svc.listPurchases()).find(p => skuOf(p) === SKU); if (!mine) return false; } catch (e) { /* the Worker checks with Meta anyway */ }
-    await refresh();
+    try { U.devicePurchase = !!(await U.svc.listPurchases()).find(p => skuOf(p) === SKU); } catch (e) { /* the Worker checks with Meta anyway */ }
+    for (let i = 0; i < 6 && !U.owned; i++) { await refresh(); if (!U.owned) await new Promise(r => setTimeout(r, 2500)); } // Meta can take a few seconds to record it
     if (U.owned) { toastU('Room screen unlocked. Thanks!'); return true; }
     toastU(U.uid ? 'Meta hasn’t confirmed the purchase yet. Try again in a minute.' : 'Purchase made, but the app can’t see your Meta account yet, so it can’t confirm it. It will unlock once that’s sorted; you won’t be charged twice.'); return false;
   };
