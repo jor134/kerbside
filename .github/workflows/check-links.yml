@@ -1,7 +1,11 @@
 # Diagnostic: is the Quest app verified for the site? (Digital Goods only works in a verified app.) Compares the signing key's
 # fingerprint with the site's /.well-known/assetlinks.json and asks Google's Digital Asset Links checker.
 name: Check app links
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [quest-store]
+    paths: ['.github/workflows/check-links.yml']
 jobs:
   check:
     runs-on: ubuntu-latest
