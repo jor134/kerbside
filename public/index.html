@@ -1072,7 +1072,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; }
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '40';
+const GARAGE_VER = '41';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -2235,7 +2235,7 @@ function drawXRPanel() {
   if (App.env !== 'garage') btn(32, y6, 250, window.KBHang && KBHang.active() && KBHang.others && KBHang.others() > 0 ? 'Race friends here' : 'Drive this circuit', false, driveFromHeadset); // in the garage you get in the car instead
   else { c.font = '500 19px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Race: get in the car', 36, y6 + 30); c.fillText('in your garage', 36, y6 + 52); }
   { const SO = window.KBHang && KBHang.social ? KBHang.social.state : null, badge = SO ? SO.requests.length + SO.invites.length : 0;
-    btn(292, y6, 250, (App.xrPage === 'rooms' ? '‹ Back' : room ? 'Room ' + room : 'Rooms & friends') + (badge && App.xrPage !== 'rooms' ? ` (${badge})` : ''), App.xrPage === 'rooms' || !!room, () => { App.xrPage = App.xrPage === 'rooms' ? 'main' : 'rooms'; App.roomsKb = null; if (window.KBHang && KBHang.social) KBHang.social.hello(); }); }
+    btn(292, y6, 250, (App.xrPage === 'rooms' ? '‹ Back' : room ? 'Room ' + room : 'Rooms & friends') + (badge && App.xrPage !== 'rooms' ? ` (${badge})` : ''), App.xrPage === 'rooms' || !!room, () => { App.xrPage = App.xrPage === 'rooms' ? 'main' : 'rooms'; App.roomsKb = null; loadHang().then(() => { KBHang.social.hello(); App.uiDirty = true; drawXRPanel(); }).catch(e => toast('Rooms: ' + e.message + '.', 6000)); }); }
   btn(552, y6, 200, '♠ Poker', false, pokerFromHeadset);
   const turn = d => { if (!(window.KBGarage && KBGarage.snapTurn && KBGarage.snapTurn(d))) toast('Turning works in the pit garage.', 3000); };
   btn(762, y6, 110, '⟲ Turn', false, () => turn(-1)); btn(882, y6, 110, 'Turn ⟳', false, () => turn(1));
@@ -2693,6 +2693,7 @@ function resetView() {
   window.KBTutEv && KBTutEv('reset');
   if (window.KBDrive && KBDrive.active) { if (KBDrive.recenter) KBDrive.recenter(); toast('View recentred.', 2500); return; }
   if (window.KBPoker && KBPoker.seat && KBPoker.seat() >= 0 && window.KBGarage && KBGarage.seated() >= 0) { KBPoker.placeHere(); return; } // at the poker table: your seat is where you are
+  if (window.KBGarage && KBGarage.inCar && KBGarage.inCar()) { KBGarage.recenterCar(); toast('Back in the cockpit.', 2500); return; } // in the garage car: re-seat you, don't leave it
   if (window.KBGarage && KBGarage.atPitwall && KBGarage.atPitwall()) { KBGarage.setAway(false); setTimeout(() => KBGarage.setAway(true), 120); toast('View reset.', 2500); return; } // step back onto the same spot
   if (window.KBGarage && KBGarage.roaming && KBGarage.roaming()) { KBGarage.setAway(false); toast('Back at the table.', 2500); return; } // walked off: go back to the circuit table
   if (App.view !== 'trackside') { // the table (and the garage around it) moves in front of you, at the height it was
@@ -2971,6 +2972,7 @@ async function enterXR() {
     App.placed = false; App.placing = false;
     App.menuHidden = true; uiMesh.visible = false; // starts hidden every time
     setTimeout(() => { if (renderer.xr.isPresenting && App.menuHidden) toast('The menu is on your left wrist: point at MENU and click.', 6000); }, 4000);
+    setTimeout(() => { if (renderer.xr.isPresenting) loadHang().catch(() => {}); }, 6000); // friends and invites work without joining a room first
     $('#xrBtn').textContent = 'Exit headset view';
     const settle = tries => { // the circuit table goes straight in front of you once the headset knows where you are
       if (!renderer.xr.isPresenting) return;
