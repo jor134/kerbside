@@ -458,27 +458,28 @@ function buildCarUI() {
 }
 const car = { list: [], i: 0, bots: true, hover: null, tab: 'race' };
 /* Race buttons under the garage's front screens: go live, or pick a past session and play it back, without the menu. */
-const RBW = 1600, RBH = 112;
+const RBW = 1600, RBH = 224;
 function buildRaceBar() {
   const cv = document.createElement('canvas'); cv.width = RBW; cv.height = RBH; const tex = new THREE.CanvasTexture(cv);
   const w = 3.9, mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * RBH / RBW), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
-  mesh.position.set(-2.0, 2.27, -3.1); mesh.rotation.x = 0.12; // under the timing and track screens, tipped towards you
+  mesh.position.set(-2.0, 2.13, -3.1); mesh.rotation.x = 0.12; // under the timing and track screens, tipped towards you
   return { mesh, cv, tex, hits: [], sig: '' };
 }
 const rb = { i: -1, hover: null, loading: false };
 function rbSessions() { return ((KB.getSessions && KB.getSessions()) || []).filter(x => !x.date_end || new Date(x.date_end) < new Date()); }
 function drawRaceBar(force) {
   const B = built.raceBar, list = rbSessions(), live = App.source === 'live';
-  if (rb.i < 0 || rb.i >= list.length) rb.i = Math.max(0, list.length - 1); // newest first time round
+  if (rb.i < 0 || rb.i >= list.length) rb.i = 0; // the list is newest first
   const cur = list[rb.i];
-  const sig = [live, rb.i, list.length, rb.hover && Math.round(rb.hover.x / 20), rb.loading, App.modeLabel].join('|'); if (!force && sig === B.sig) return; B.sig = sig;
+  const R = KB.Replay, rp = App.source === 'replay' && R;
+  const sig = [live, rb.i, list.length, rb.hover && Math.round(rb.hover.x / 20), rb.hover && Math.round(rb.hover.y / 40), rb.loading, App.modeLabel, rp && R.playing, rp && R.speed, rp && Math.floor((R.t - R.start) / 1000), live && KB.Live && KB.Live.delay].join('|'); if (!force && sig === B.sig) return; B.sig = sig;
   const c = B.cv.getContext('2d'), hits = B.hits = [];
   c.clearRect(0, 0, RBW, RBH); KB.rr(c, 0, 0, RBW, RBH, 20); c.fillStyle = 'rgba(14,18,21,.92)'; c.fill();
-  const btn = (x, w, label, hot, fn) => {
-    const hv = rb.hover && rb.hover.x >= x && rb.hover.x <= x + w;
-    KB.rr(c, x, 14, w, 84, 14); c.fillStyle = hot ? '#D2342B' : hv ? '#46525A' : '#2F383E'; c.fill(); if (hv) { c.strokeStyle = '#E9E6DF'; c.lineWidth = 4; c.stroke(); }
-    c.fillStyle = '#E9E6DF'; c.font = '700 44px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, x + w / 2, 58, w - 16);
-    hits.push({ x, w, fn });
+  const btn = (x, w, label, hot, fn, y = 14) => {
+    const hv = rb.hover && rb.hover.x >= x && rb.hover.x <= x + w && rb.hover.y >= y && rb.hover.y <= y + 84;
+    KB.rr(c, x, y, w, 84, 14); c.fillStyle = hot ? '#D2342B' : hv ? '#46525A' : '#2F383E'; c.fill(); if (hv) { c.strokeStyle = '#E9E6DF'; c.lineWidth = 4; c.stroke(); }
+    c.fillStyle = '#E9E6DF'; c.font = '700 44px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, x + w / 2, y + 44, w - 16);
+    hits.push({ x, y, w, h: 84, fn });
   };
   btn(14, 300, live ? '● Live: on' : '● Go live', live, () => { if (KB.showSource) KB.showSource('live'); if (KB.Live && KB.Live.connect) KB.Live.connect(); });
   btn(332, 110, '◀', false, () => { if (list.length) rb.i = (rb.i - 1 + list.length) % list.length; });
@@ -486,6 +487,22 @@ function drawRaceBar(force) {
   c.fillStyle = '#E9E6DF'; c.font = '600 40px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(name, 905, 58, 660);
   btn(1250, 110, '▶', false, () => { if (list.length) rb.i = (rb.i + 1) % list.length; });
   btn(1372, 214, 'Watch replay', false, () => { if (!cur || !KB.Replay) return; KB.Replay.load(cur); KB.toast('Loading ' + (cur.circuit_short_name || cur.location) + ' · ' + cur.session_name + '…', 4000); });
+  // second row: playback for a replay, the delay for live timing
+  const y2 = 122; c.textAlign = 'center'; c.textBaseline = 'middle';
+  if (rp) {
+    btn(14, 200, '−30 s', false, () => R.seek(R.t - 30000), y2);
+    btn(226, 230, R.playing ? 'Pause' : 'Play', R.playing, () => KB.togglePlay && KB.togglePlay(), y2);
+    btn(468, 200, '+30 s', false, () => R.seek(R.t + 30000), y2);
+    btn(680, 260, 'Speed ' + R.speed + '×', false, () => KB.cycleSpeed && KB.cycleSpeed(), y2);
+    c.fillStyle = '#94A1A8'; c.font = '600 44px "Barlow Condensed"'; c.fillText(KB.fmtClock ? KB.fmtClock(R.t - R.start) : '', 1060, y2 + 44);
+    btn(1180, 200, '−5 min', false, () => R.seek(R.t - 300000), y2); btn(1392, 194, '+5 min', false, () => R.seek(R.t + 300000), y2);
+  } else if (live && KB.Live) {
+    const L = KB.Live, d = n => () => KB.setDelay && KB.setDelay(L.delay + n);
+    btn(14, 150, '−5 s', false, d(-5), y2); btn(176, 150, '−1 s', false, d(-1), y2);
+    c.fillStyle = '#E9E6DF'; c.font = '700 44px "Barlow Condensed"'; c.fillText('Delay ' + L.delay + ' s', 470, y2 + 44);
+    btn(620, 150, '+1 s', false, d(1), y2); btn(782, 150, '+5 s', false, d(5), y2);
+    c.fillStyle = '#94A1A8'; c.font = '500 30px Barlow'; c.fillText('Match the delay to your stream', 1250, y2 + 44);
+  } else { c.fillStyle = '#94A1A8'; c.font = '500 34px Barlow'; c.fillText('Go live, or pick a session and press Watch replay', RBW / 2, y2 + 44); }
   c.textAlign = 'left'; c.textBaseline = 'alphabetic'; B.tex.needsUpdate = true;
 }
 function raceBarHit(c) { const B = built.raceBar; if (!B.mesh.visible) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(B.mesh, false)[0]; return h && h.uv ? { x: h.uv.x * RBW, y: (1 - h.uv.y) * RBH } : null; }
@@ -587,7 +604,7 @@ function drawCarPanel() {
 }
 function carPanelHit(c) { const U = built.carUI; if (!U.panel.visible) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(U.panel, false)[0]; return h && h.uv ? { x: h.uv.x * CPW, y: (1 - h.uv.y) * CPH } : null; }
 function uiSelect(c) { // clicks on the garage's own controls: the race buttons, the car's panel, the car
-  if (built && built.raceBar.mesh.visible) { const p = raceBarHit(c); if (p) { const b = built.raceBar.hits.find(b => p.x >= b.x && p.x <= b.x + b.w); if (b) { b.fn(); drawRaceBar(true); } return true; } }
+  if (built && built.raceBar.mesh.visible) { const p = raceBarHit(c); if (p) { const b = built.raceBar.hits.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h); if (b) { b.fn(); drawRaceBar(true); } return true; } }
   return carSelect(c);
 }
 function carSelect(c) { // clicks: the panel while you're in the car, or the car itself to get in
