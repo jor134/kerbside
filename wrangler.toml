@@ -32,7 +32,7 @@ new_sqlite_classes = ["RaceRoom"]
 tag = "v3"
 new_sqlite_classes = ["HangRoom"]
 
-# Every 15 minutes: circuit weather and alerts. Once an hour (first run each hour): save circuit outlines
+# Every 15 minutes: circuit weather and alerts, and save circuit outlines
 # from OpenF1 ahead of time, so tracks load even when OpenF1 is locked.
 [triggers]
 crons = ["*/15 * * * *"]

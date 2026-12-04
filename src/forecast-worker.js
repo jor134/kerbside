@@ -151,6 +151,17 @@ async function nextMeeting(storage, now) {
   const f = sessions[0];
   return { mk, location: f.location, country: f.country, circuit: f.circuit, ck: f.ck, lat: f.lat, lon: f.lon, sessions };
 }
+// Where each circuit on the calendar is (latitude, longitude), matched on the location, circuit or country names any
+// schedule source uses. Saves a map search, and covers names the search doesn't know.
+const CIRCUITS = [
+  [/yas|abu dhabi/i, 24.4672, 54.6031], [/lusail|qatar/i, 25.49, 51.4542], [/las vegas/i, 36.1147, -115.1728], [/interlagos|s[aã]o paulo|brazil/i, -23.7036, -46.6997],
+  [/mexico|hermanos/i, 19.4042, -99.0907], [/austin|americas|cota/i, 30.1328, -97.6411], [/marina bay|singapore/i, 1.2914, 103.864], [/baku|azerbaijan/i, 40.3725, 49.8533],
+  [/monza|italy/i, 45.6156, 9.2811], [/madrid|madring/i, 40.4658, -3.6158], [/zandvoort|netherlands/i, 52.3888, 4.5409], [/spa|francorchamps|belgium/i, 50.4372, 5.9714],
+  [/hungaroring|budapest|hungary/i, 47.5789, 19.2486], [/silverstone|britain|united kingdom|uk\b/i, 52.0786, -1.0169], [/spielberg|red bull ring|austria/i, 47.2197, 14.7647],
+  [/barcelona|catalunya|spain/i, 41.57, 2.2611], [/monaco|monte carlo/i, 43.7347, 7.4206], [/montr[eé]al|villeneuve|canada/i, 45.5, -73.5228], [/miami/i, 25.9581, -80.2389],
+  [/imola|emilia/i, 44.3439, 11.7167], [/jeddah|saudi/i, 21.6319, 39.1044], [/sakhir|bahrain/i, 26.0325, 50.5106], [/suzuka|japan/i, 34.8431, 136.5407],
+  [/shanghai|china/i, 31.3389, 121.2197], [/melbourne|albert park|australia/i, -37.8497, 144.968]];
+function circuitAt(m) { const t = [m.location, m.circuit, m.country].filter(Boolean).join(' '); for (const [re, la, lo] of CIRCUITS) if (re.test(t)) return [la, lo]; return null; }
 async function locate(storage, m) {
   const key = 'wx:loc:' + m.mk, saved = await storage.get(key);
   if (saved) return saved;
@@ -158,10 +169,18 @@ async function locate(storage, m) {
     const loc = { lat: m.lat, lon: m.lon, place: [m.location, m.country].filter(Boolean).join(', ') };
     await storage.put(key, loc); return loc;
   }
-  const r = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(m.location)}&count=10&language=en&format=json`);
-  const res = (r && r.results) || [];
+  // The schedule source on hand had no coordinates: the circuit table first, then the place names, one after another
+  // (the map search knows towns, not circuits: 'Yas Marina' finds nothing, 'Abu Dhabi' does).
+  const known = circuitAt(m);
+  if (known) { const loc = { lat: known[0], lon: known[1], place: [m.location, m.country].filter(Boolean).join(', ') }; await storage.put(key, loc); return loc; }
   const country = String(m.country || '').toLowerCase();
-  const pick = res.find(x => String(x.country || '').toLowerCase() === country) || res.find(x => country.includes(String(x.country || '~').toLowerCase())) || res[0];
+  let pick = null;
+  for (const q of [m.location, m.circuit, m.country].filter(Boolean)) {
+    const r = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=10&language=en&format=json`).catch(() => null);
+    const res = (r && r.results) || [];
+    pick = res.find(x => String(x.country || '').toLowerCase() === country) || res.find(x => country.includes(String(x.country || '~').toLowerCase())) || res[0];
+    if (pick) break;
+  }
   if (!pick) throw new Error('Could not find ' + m.location + ' on the map');
   const loc = { lat: pick.latitude, lon: pick.longitude, place: [pick.name, pick.country].filter(Boolean).join(', '), tz: pick.timezone };
   await storage.put(key, loc);
