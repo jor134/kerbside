@@ -12,5 +12,5 @@ team's colour and the rest is drawn dark.
 
 ## Steering wheel (wheel.glb)
 "Race Steering wheel - Lamborghini Essenza SCV12" by SDC PERFORMANCE (https://sketchfab.com/3Duae), licensed CC BY 4.0
-(https://creativecommons.org/licenses/by/4.0/). Changes: simplified from 328,000 to about 40,000 triangles, scaled and
+(https://creativecommons.org/licenses/by/4.0/). Changes: simplified from 328,000 to about 60,000 triangles, scaled and
 re-centred, the maker's badge painted out, the original screen replaced by the app's live display (tools/wheel_model.py).

@@ -58,10 +58,31 @@ def dir_app(N): return np.c_[-N[:, 0], N[:, 1], -N[:, 2]]
 def qem(V, T, target):
     d = tempfile.mkdtemp(); a, bb = os.path.join(d, 'in.bin'), os.path.join(d, 'out.bin')
     with open(a, 'wb') as f: f.write(struct.pack('<ii', len(V), len(T))); f.write(V.astype(np.float64).tobytes()); f.write(T.astype(np.int32).tobytes())
-    subprocess.run([QEM, a, bb, str(target), 'keep'], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([QEM, a, bb, str(target), 'keep'], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     r = open(bb, 'rb').read(); nv, nt = struct.unpack('<ii', r[:8]); o = 8 + nv * 24
     T2 = np.frombuffer(r, np.int32, nt * 3, o).reshape(nt, 3); org = np.frombuffer(r, np.int32, nv, o + nt * 12)
     return T2, org
+def simplify(p, target):
+    # The source splits its vertices wherever texture coordinates or normals change, so on its own each of those seams
+    # is an open edge that the two sides would simplify separately, leaving cracks. Weld by position first, simplify
+    # the closed surface, then give each corner of each new triangle the original vertex (normal and texture
+    # coordinates) at that spot whose normal best matches the triangle, so hard edges and seams stay crisp.
+    P, N, I = p['P'], p['N'], p['I']
+    key = np.round(P / 1e-6).astype(np.int64); _, first, grp = np.unique(key, axis=0, return_index=True, return_inverse=True); grp = grp.reshape(-1)
+    W = P[first]; TW = grp[I]; TW = TW[(TW[:, 0] != TW[:, 1]) & (TW[:, 1] != TW[:, 2]) & (TW[:, 0] != TW[:, 2])]
+    T2, org = qem(W, TW, target); T2 = T2.astype(np.int64); g = org[T2]           # welded ids, per corner
+    order = np.argsort(grp, kind='stable'); start = np.searchsorted(grp[order], np.arange(len(W))); cnt = np.bincount(grp, minlength=len(W))
+    mc = cnt.max(); cand = np.full((len(W), mc), -1, np.int64)
+    for k in range(mc):
+        ok = cnt > k; cand[ok, k] = order[start[ok] + k]
+    A = W[g[:, 0]]; fn = np.cross(W[g[:, 1]] - A, W[g[:, 2]] - A); fn /= np.linalg.norm(fn, axis=1, keepdims=True) + 1e-20
+    pick = np.empty_like(g)
+    for c in range(3):
+        cs = cand[g[:, c]]; nn = N[np.maximum(cs, 0)]; d = np.einsum('tkj,tj->tk', nn, fn); d[cs < 0] = -9
+        pick[:, c] = cs[np.arange(len(cs)), d.argmax(1)]
+    used, inv = np.unique(pick.reshape(-1), return_inverse=True)
+    p['P'], p['N'], p['UV'], p['I'] = P[used], N[used], p['UV'][used], inv.reshape(-1, 3)
+    print('  %d -> %d triangles' % (len(I), len(p['I'])))
 big = sum(len(p['I']) for p in parts if len(p['I']) > 3000); small = sum(len(p['I']) for p in parts if len(p['I']) <= 3000)
 ratio = max(0.05, min(1.0, (TARGET - small) / big))
 screen = None
@@ -69,9 +90,7 @@ for p in parts:
     nm = p['mat']['name']
     if nm == SCREEN: screen = to_app(p['P']); p['drop'] = True; continue
     p['P'] = to_app(p['P']); p['N'] = dir_app(p['N'])
-    if len(p['I']) > 3000:
-        T2, org = qem(p['P'], p['I'], int(len(p['I']) * ratio))
-        p['P'], p['N'], p['UV'], p['I'] = p['P'][org], p['N'][org], p['UV'][org], T2.astype(np.int64)
+    if len(p['I']) > 3000: simplify(p, int(len(p['I']) * ratio))
 parts = [p for p in parts if not p.get('drop')]
 # (a half turn about y is a proper rotation, so the original winding stands)
 lo, hi = screen.min(0), screen.max(0)

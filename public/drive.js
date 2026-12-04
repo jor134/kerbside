@@ -239,7 +239,7 @@ const AI_COLORS = ['#2E6FD9', '#F28A1E', '#2BB5A0', '#C9CED3', '#2F8F4E', '#E66B
 const cfg = Object.assign({
   type: 'tt', laps: 3, pace: 85, rivals: 9, skill: 88, gridPos: 'back', view: 'chase',
   touch: 'tilt', tiltInv: false, quest: 'wheel', autoThrottle: false, brakeAssist: false, steerAssist: false,
-  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, gears: 'auto'
+  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'auto'
 }, store.get('drive:cfg', {}));
 const SEAT0 = { y: 0, z: 0 }; // your seat adjustment, from the car's own driver position
 const saveCfg = () => store.set('drive:cfg', cfg);
@@ -908,8 +908,9 @@ function updateVignette(dt) {
 /* Measured on the car model (models/f1/car.glb): the cockpit opening runs from 0.33 m behind the middle to 0.2 m ahead,
    the seat back is at the rear, the cockpit sides are at about 0.8 m, the halo bar runs at 0.84-0.88 m and the bodywork in
    front of you tops out at 0.89 m. Your eyes sit low in the cockpit, just under the halo bar (as in a real car); the wheel
-   sits tucked under the front lip of the cockpit, 20 cm below and 29 cm ahead of your eyes, facing you. */
-const EYE = { y: 0.84, z: -0.15 }, WHEEL = { y: 0.64, z: 0.14 }; WHEEL.tilt = Math.atan2(EYE.y - WHEEL.y, WHEEL.z - EYE.z);
+   sits low, down at your hands (34 cm below and 21 cm ahead of your eyes), leaning back about 25 degrees like a real
+   one. The Wheel row of the driving menu moves it, or fits it to wherever your hands are. */
+const EYE = { y: 0.84, z: -0.15 }, WHEEL = { y: 0.50, z: 0.06, tilt: 0.45 };
 const dash = { cv: document.createElement('canvas') }; dash.cv.width = 256; dash.cv.height = 164; dash.tex = new THREE.CanvasTexture(dash.cv);
 const cockpit = (() => {
   const rig = new THREE.Group(); rig.visible = false;
@@ -918,7 +919,6 @@ const cockpit = (() => {
   const box = (p, w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); p.add(o); return o; };
   const cyl = (p, r, h, x, y, z, m, seg = 12) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), m); o.position.set(x, y, z); p.add(o); return o; };
   // the car model has its own cockpit, seat and halo: this adds only the wheel on its column (and, on a screen, arms)
-  const col = cyl(rig, 0.022, 0.2, 0, WHEEL.y - 0.07 * Math.cos(WHEEL.tilt), WHEEL.z + 0.07 * Math.sin(WHEEL.tilt) + 0.06, metal); col.rotation.x = WHEEL.tilt + Math.PI / 2;
   const arms = [-1, 1].map(() => { const a = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.036, 1, 10), suit); rig.add(a); return a; });
   // the steering wheel: carbon plate, hand grips, screen, shift lights, buttons, dials and paddles.
   // Built to be looked at from its -z side, which is the side that faces you.
@@ -946,7 +946,7 @@ const cockpit = (() => {
 // and the shift-light strip glows with the revs.
 const shiftMat = { m: null };
 function loadWheel(wheel, proc) {
-  fetch('models/f1/wheel.glb?v=1').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(async buf => {
+  fetch('models/f1/wheel.glb?v=2').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(async buf => {
     const dv = new DataView(buf), jl = dv.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl))), bin = 20 + jl + 8;
     const view = i => { const v = j.bufferViews[i]; return buf.slice(bin + (v.byteOffset || 0), bin + (v.byteOffset || 0) + v.byteLength); };
     const read = i => { const a = j.accessors[i], n = a.count * { SCALAR: 1, VEC2: 2, VEC3: 3 }[a.type];
@@ -964,7 +964,10 @@ function loadWheel(wheel, proc) {
       if (pbr.baseColorTexture) prm.map = texs[j.textures[pbr.baseColorTexture.index].source];
       let mat;
       if (mesh.name === 'shift') { mat = new THREE.MeshBasicMaterial({ color: 0x1b2228 }); shiftMat.m = mat; }
-      else mat = KBMat(prm, (pbr.metallicFactor || 0) > 0.5 ? 'metal' : (pbr.roughnessFactor || 0.5) < 0.35 ? 'carbon' : 'matte');
+      else { // the source marks its carbon as metal, which turned it white under the sky's reflection: only the bare-metal knobs shine
+        const knob = !pbr.baseColorTexture && (pbr.metallicFactor || 0) > 0.6 && (pbr.roughnessFactor || 0.5) < 0.3;
+        mat = KBMat(prm, knob ? 'metal' : mt.name === 'carbon' ? 'carbon' : 'satin');
+      }
       mat.side = THREE.DoubleSide; g.add(new THREE.Mesh(geo, mat));
     }
     const sc = j.asset.extras.screen, screen = new THREE.Mesh(new THREE.PlaneGeometry(sc.size[0], sc.size[1]), new THREE.MeshBasicMaterial({ map: dash.tex }));
@@ -985,7 +988,7 @@ function updateCockpit() {
   cockpit.rig.visible = on; if (!on) return;
   if (!cockpit.body) { cockpit.body = host.children[0]; cockpit.body.geometry = KB.CarGeo.bodyOpen; }
   const a = D.wheelAngle != null ? D.wheelAngle : -p.steer * 1.15; // as seen by you: positive is anticlockwise
-  wheel.rotation.set(WHEEL.tilt, 0, -a, 'XYZ');
+  wheel.position.set(0, WHEEL.y + cfg.wheelDy, WHEEL.z + cfg.wheelDz); wheel.rotation.set(WHEEL.tilt, 0, -a, 'XYZ');
   const own = renderer.xr.isPresenting; // in the headset your own hands (the driver's gloves) show instead of the stand-ins
   for (const g of cockpit.gloves) g.visible = !own; for (const a2 of cockpit.arms) a2.visible = !own;
   const ct = Math.cos(WHEEL.tilt), st = Math.sin(WHEEL.tilt);
@@ -1002,6 +1005,17 @@ function updateCockpit() {
 const gripLock = { l: false, r: false }, _gq = new THREE.Quaternion(), _gw = new THREE.Vector3(), _gB = new THREE.Matrix4(), _gwq = new THREE.Quaternion();
 _gB.makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -0.834, -0.552), new THREE.Vector3(0, 0.552, -0.834));
 const _gBq = new THREE.Quaternion().setFromRotationMatrix(_gB);
+// puts the wheel where your hands are now: hold them as if on the grips and press the button (the menu waits 2 s first)
+function fitWheel() {
+  toast('Hold your hands where the wheel should be…');
+  setTimeout(() => {
+    if (!cockpit.rig.parent) return;
+    cockpit.rig.updateWorldMatrix(true, false);
+    const m = xrPos.l.clone().add(xrPos.r).multiplyScalar(0.5); cockpit.rig.worldToLocal(m);
+    cfg.wheelDy = clamp(m.y - WHEEL.y, -0.3, 0.3); cfg.wheelDz = clamp(m.z - WHEEL.z, -0.25, 0.25); saveCfg();
+    toast('Wheel moved to your hands.');
+  }, 2000);
+}
 function gripWorld(side, out) { const sx = side === 'l' ? -1 : 1; return out.set(sx * 0.14, 0, -0.03).applyMatrix4(wheel.matrixWorld); }
 function updateGripLock() {
   wheel.updateWorldMatrix(true, false);
@@ -1034,7 +1048,7 @@ function drawDash() { // the screen on the wheel: shift lights, gear, speed
 }
 
 /* ---------------- Headset panels (menu and HUD) ---------------- */
-const XW = 1024, XH = 1100, hudW = 768, hudH = 224;
+const XW = 1024, XH = 1210, hudW = 768, hudH = 224;
 const xmCanvas = document.createElement('canvas'); xmCanvas.width = XW; xmCanvas.height = XH;
 const xmTex = new THREE.CanvasTexture(xmCanvas);
 const xrMenuMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62 * XH / XW), new THREE.MeshBasicMaterial({ map: xmTex, transparent: true, depthTest: false }));
@@ -1148,6 +1162,12 @@ function drawXrMenu() {
       btn(32, y, 180, '▼ Lower', false, () => seat(-0.03, 0)); btn(226, y, 180, '▲ Higher', false, () => seat(0.03, 0));
       btn(420, y, 180, '◀ Back', false, () => seat(0, -0.03)); btn(614, y, 180, 'Forward ▶', false, () => seat(0, 0.03));
       btn(808, y, 184, 'Reset seat', false, () => { cfg.seatDy = SEAT0.y; cfg.seatDz = SEAT0.z; saveCfg(); });
+      y += 108; c.fillStyle = '#94A1A8'; c.font = '600 26px "Barlow Condensed"'; c.fillText('Wheel', 32, y - 8);
+      const wh = (dy, dz) => { cfg.wheelDy = clamp(cfg.wheelDy + dy, -0.3, 0.3); cfg.wheelDz = clamp(cfg.wheelDz + dz, -0.25, 0.25); saveCfg(); };
+      btn(32, y, 130, '▼ Down', false, () => wh(-0.03, 0)); btn(172, y, 130, '▲ Up', false, () => wh(0.03, 0));
+      btn(312, y, 150, '◀ Closer', false, () => wh(0, -0.03)); btn(472, y, 150, 'Further ▶', false, () => wh(0, 0.03));
+      if (renderer.xr.isPresenting) btn(632, y, 220, 'Fit to my hands', false, fitWheel);
+      btn(862, y, 130, 'Reset', false, () => { cfg.wheelDy = 0; cfg.wheelDz = 0; saveCfg(); });
     }
   }
   c.font = '400 20px Barlow'; c.fillStyle = '#94A1A8';
