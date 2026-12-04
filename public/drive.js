@@ -28,7 +28,11 @@ function makeSim(THREE) {
   }
   function poseAt(tr, s, lat, out) { // world position on the track at distance s, lat metres to the left
     const i = tr.at(s / tr.length, out, tan);
-    out.x += tr.nrm[i].x * lat; out.z += tr.nrm[i].z * lat;
+    // sideways along the smooth direction here, not the outline point's own (that one jumps at each point, so a car off the
+    // centre line used to hop sideways a little every few metres)
+    let nx = tan.z, nz = -tan.x; const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+    if (nx * tr.nrm[i].x + nz * tr.nrm[i].z < 0) { nx = -nx; nz = -nz; }
+    out.x += nx * lat; out.z += nz * lat;
     return { i, yaw: Math.atan2(tan.x, tan.z) };
   }
 
@@ -131,18 +135,25 @@ function makeSim(THREE) {
     }
     if (ai.v < vt) ai.v = Math.min(vt, ai.v + Math.max(0.3, PH.eng(ai.v) - PH.drag(ai.v)) * ai.skill * dt);
     else ai.v = Math.max(vt, ai.v - PH.brk(ai.v) * dt);
+    // Sideways like a real car: it eases into a lane change and out of it (a sideways speed that builds up and settles,
+    // slower at low speed), instead of sliding at a fixed rate and stopping dead.
     const target = ai.laneT ? ai.laneTarget : P.line[i];
-    let dl = clamp(target - ai.lat, -3 * dt, 3 * dt);
+    let want = clamp((target - ai.lat) * 1.2, -1, 1) * Math.min(2.6, 0.6 + ai.v * 0.03);
     for (const o of others) { // keep a car's width apart when side by side
       if (o === ai || !o.kinematic) continue;
       const d = wrapD(o.dist - ai.dist, L), dlat = ai.lat - o.lat;
-      if (Math.abs(d) < 6 && Math.abs(dlat) < 2.3) dl += (dlat >= 0 ? 1 : -1) * (2.3 - Math.abs(dlat)) * 2.5 * dt;
+      if (Math.abs(d) < 6 && Math.abs(dlat) < 2.3) want += (dlat >= 0 ? 1 : -1) * (2.3 - Math.abs(dlat)) * 1.5;
     }
-    ai.lat = clamp(ai.lat + dl, -6.5, 6.5);
+    ai.latV = (ai.latV || 0) + clamp(want - (ai.latV || 0), -4 * dt, 4 * dt);
+    ai.lat = clamp(ai.lat + ai.latV * dt, -6.5, 6.5); if (Math.abs(ai.lat) >= 6.5) ai.latV = 0;
     ai.dist += ai.v * dt;
     const p = tmp2, pose = poseAt(tr, ai.dist, ai.lat, p);
-    ai.x = p.x; ai.z = p.z; ai.y = p.y;
-    ai.h = wrapA(pose.yaw - Math.atan2(dl / Math.max(dt, 1e-4), Math.max(ai.v, 3)));
+    // Heading: the track's direction at this point jumps at each corner of its outline, so steer the nose towards the
+    // direction the car is really travelling and turn it at a car's natural rate, never snap.
+    const mx = p.x - (ai.x ?? p.x), mz = p.z - (ai.z ?? p.z), moved = Math.hypot(mx, mz);
+    const goal = moved > 0.02 ? Math.atan2(mx, mz) : wrapA(pose.yaw - Math.atan2(ai.latV, Math.max(ai.v, 3)));
+    ai.x = p.x; ai.z = p.z; ai.y = (ai.y == null ? p.y : ai.y + (p.y - ai.y) * Math.min(1, dt * 12));
+    ai.h = ai.h == null ? goal : wrapA(ai.h + wrapA(goal - ai.h) * Math.min(1, dt * 9));
   }
 
   // Two circles per car (front and rear). Pushes cars apart and trades speed.
