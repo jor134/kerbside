@@ -192,9 +192,10 @@ function build() {
   bake(G, keep);
   const casino = buildCasino(); G.add(casino.group); // added after baking: it's switched on and off
   const carUI = buildCarUI(); G.add(carUI.group);
+  const raceBar = buildRaceBar(); G.add(raceBar.mesh);
   G.traverse(o => { if (o.material) [].concat(o.material).forEach(outsideWindow); });
   loadSpa(G, plain);
-  return { G, plinth, top, edge, traffic, casino, carUI };
+  return { G, plinth, top, edge, traffic, casino, carUI, raceBar };
 }
 
 // Merge the garage's ~130 fixed pieces into one mesh per material: a handful of draw calls per eye
@@ -456,6 +457,45 @@ function buildCarUI() {
   return { group, hit, label, lcv, ltex, lsig: '', panel, pcv, ptex, hits: [] };
 }
 const car = { list: [], i: 0, bots: true, hover: null };
+/* Race buttons under the garage's front screens: go live, or pick a past session and play it back, without the menu. */
+const RBW = 1600, RBH = 112;
+function buildRaceBar() {
+  const cv = document.createElement('canvas'); cv.width = RBW; cv.height = RBH; const tex = new THREE.CanvasTexture(cv);
+  const w = 3.9, mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * RBH / RBW), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+  mesh.position.set(-2.0, 2.27, -3.1); mesh.rotation.x = 0.12; // under the timing and track screens, tipped towards you
+  return { mesh, cv, tex, hits: [], sig: '' };
+}
+const rb = { i: -1, hover: null, loading: false };
+function rbSessions() { return ((KB.getSessions && KB.getSessions()) || []).filter(x => !x.date_end || new Date(x.date_end) < new Date()); }
+function drawRaceBar(force) {
+  const B = built.raceBar, list = rbSessions(), live = App.source === 'live';
+  if (rb.i < 0 || rb.i >= list.length) rb.i = Math.max(0, list.length - 1); // newest first time round
+  const cur = list[rb.i];
+  const sig = [live, rb.i, list.length, rb.hover && Math.round(rb.hover.x / 20), rb.loading, App.modeLabel].join('|'); if (!force && sig === B.sig) return; B.sig = sig;
+  const c = B.cv.getContext('2d'), hits = B.hits = [];
+  c.clearRect(0, 0, RBW, RBH); KB.rr(c, 0, 0, RBW, RBH, 20); c.fillStyle = 'rgba(14,18,21,.92)'; c.fill();
+  const btn = (x, w, label, hot, fn) => {
+    const hv = rb.hover && rb.hover.x >= x && rb.hover.x <= x + w;
+    KB.rr(c, x, 14, w, 84, 14); c.fillStyle = hot ? '#D2342B' : hv ? '#46525A' : '#2F383E'; c.fill(); if (hv) { c.strokeStyle = '#E9E6DF'; c.lineWidth = 4; c.stroke(); }
+    c.fillStyle = '#E9E6DF'; c.font = '700 44px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, x + w / 2, 58, w - 16);
+    hits.push({ x, w, fn });
+  };
+  btn(14, 300, live ? '● Live: on' : '● Go live', live, () => { if (KB.showSource) KB.showSource('live'); if (KB.Live && KB.Live.connect) KB.Live.connect(); });
+  btn(332, 110, '◀', false, () => { if (list.length) rb.i = (rb.i - 1 + list.length) % list.length; });
+  const name = cur ? `${cur.circuit_short_name || cur.location} · ${cur.session_name} · ${new Date(cur.date_start).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : (rb.loading ? 'Loading races…' : 'No past sessions yet');
+  c.fillStyle = '#E9E6DF'; c.font = '600 40px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(name, 905, 58, 660);
+  btn(1250, 110, '▶', false, () => { if (list.length) rb.i = (rb.i + 1) % list.length; });
+  btn(1372, 214, 'Watch replay', false, () => { if (!cur || !KB.Replay) return; KB.Replay.load(cur); KB.toast('Loading ' + (cur.circuit_short_name || cur.location) + ' · ' + cur.session_name + '…', 4000); });
+  c.textAlign = 'left'; c.textBaseline = 'alphabetic'; B.tex.needsUpdate = true;
+}
+function raceBarHit(c) { const B = built.raceBar; if (!B.mesh.visible) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(B.mesh, false)[0]; return h && h.uv ? { x: h.uv.x * RBW, y: (1 - h.uv.y) * RBH } : null; }
+function updateRaceBar() {
+  const B = built.raceBar; B.mesh.visible = App.env === 'garage' && renderer.xr.isPresenting && !(window.KBDrive && KBDrive.active);
+  if (!B.mesh.visible) return;
+  if (!rbSessions().length && !rb.loading && KB.loadSessionList) { rb.loading = true; KB.loadSessionList(new Date().getFullYear()).catch(() => {}).then(() => { rb.loading = false; rb.i = -1; }); }
+  let hv = null; for (const c of KB.controllers) { const p = raceBarHit(c); if (p) { hv = p; break; } } rb.hover = hv;
+  drawRaceBar();
+}
 const inCar = () => !!(spot && spot.car);
 const isGuest = () => { const H = window.KBHang; return !!(H && H.active && H.active() && H.isHost && !H.isHost()); };
 function carShown() { return !!built && App.env === 'garage' && renderer.xr.isPresenting && !(window.KBDrive && KBDrive.active) && !(spot && spot.seat != null) && !App.placing; }
@@ -506,6 +546,10 @@ function drawCarPanel() {
   U.ptex.needsUpdate = true;
 }
 function carPanelHit(c) { const U = built.carUI; if (!U.panel.visible) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(U.panel, false)[0]; return h && h.uv ? { x: h.uv.x * CPW, y: (1 - h.uv.y) * CPH } : null; }
+function uiSelect(c) { // clicks on the garage's own controls: the race buttons, the car's panel, the car
+  if (built && built.raceBar.mesh.visible) { const p = raceBarHit(c); if (p) { const b = built.raceBar.hits.find(b => p.x >= b.x && p.x <= b.x + b.w); if (b) { b.fn(); drawRaceBar(true); } return true; } }
+  return carSelect(c);
+}
 function carSelect(c) { // clicks: the panel while you're in the car, or the car itself to get in
   if (!carShown()) return false;
   const p = carPanelHit(c);
@@ -952,6 +996,7 @@ function frame(dt) {
     teleportAim();
     updateSeats(dt);
     updateCar(dt);
+    updateRaceBar();
     syncTeleport(show);
   }
   // passthrough window
@@ -971,7 +1016,7 @@ function frame(dt) {
 function sessionEnded() { TURN = null; win.placed = false; frozenYaw = null; lastAnchor.set(1e9, 0, 0); App.placingWindow = false; OFF = null; BASE = null; offFor = null; settle = 0; }
 
 window.KBGarage = { frame, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
-  setLook, look: () => look_, seatAt, carSelect, inCar, getOutOfCar, seated: () => spot && spot.seat != null ? spot.seat : -1,
+  setLook, look: () => look_, seatAt, carSelect, uiSelect, inCar, getOutOfCar, seated: () => spot && spot.seat != null ? spot.seat : -1,
   pokerAnchor: () => built && built.casino.anchor, pokerGeo: POKER, chairR: CHAIR_R, seatSpot, stencil: outsideWindow,
   snapTurn, roaming: () => !!(spot && spot.free && App.env === 'garage'), pickSeat, group: () => built && built.G, setLift, lift: () => lift, fitHeight, hoverSeat: () => (seatsShown() ? hoverSeat : -1),
   _dbg: () => ({ TR, built, SCR, OFF, look, spot, tp, tpMark }) };

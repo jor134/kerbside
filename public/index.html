@@ -1072,7 +1072,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; }
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '33';
+const GARAGE_VER = '34';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -2225,7 +2225,8 @@ function drawXRPanel() {
     c.fillText('move it to the left window slot, then minimize PitSide.', 240, y5 + 50);
   }
   const y6 = 1012, room = window.KBHang && KBHang.active() && KBHang.code ? KBHang.code() : '';
-  btn(32, y6, 250, window.KBHang && KBHang.active() && KBHang.others && KBHang.others() > 0 ? 'Race friends here' : 'Drive this circuit', false, driveFromHeadset);
+  if (App.env !== 'garage') btn(32, y6, 250, window.KBHang && KBHang.active() && KBHang.others && KBHang.others() > 0 ? 'Race friends here' : 'Drive this circuit', false, driveFromHeadset); // in the garage you get in the car instead
+  else { c.font = '500 19px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Race: get in the car', 36, y6 + 30); c.fillText('in your garage', 36, y6 + 52); }
   btn(292, y6, 250, room ? 'Invite · room ' + room : 'Invite friends', !!room, inviteFromHeadset);
   btn(552, y6, 200, '♠ Poker', false, pokerFromHeadset);
   const turn = d => { if (!(window.KBGarage && KBGarage.snapTurn && KBGarage.snapTurn(d))) toast('Turning works in the pit garage.', 3000); };
@@ -2305,6 +2306,7 @@ function dragStart(e) {
 }
 function dragEnd(e) {
   if (!drag || e.target !== drag.c) return;
+  if (drag.t.mesh === uiMesh) menuRelFromNow();
   drag = null; KBLog('drag: done'); window.KBTutEv && KBTutEv('drag');
   setTimeout(() => { App.dragging = false; }, 60); /* the click that follows a drag mustn't teleport you */
 }
@@ -2332,7 +2334,7 @@ function onSelect(e) {
   const hv = window.KBGarage && KBGarage.hoverSeat ? KBGarage.hoverSeat() : -1;
   if (hv >= 0) { KBLog(`click (hand ${hand}): seat ${hv}`); pokerSeatFromHeadset(hv); return; }
   if (wristClick(e)) { KBLog(`click (hand ${hand}): wrist button`); return; }
-  if (window.KBGarage && KBGarage.carSelect && KBGarage.carSelect(e.target)) { KBLog(`click (hand ${hand}): garage car`); return; }
+  if (window.KBGarage && KBGarage.uiSelect && KBGarage.uiSelect(e.target)) { KBLog(`click (hand ${hand}): garage car or race buttons`); return; }
   if (!(window.KBPoker && KBPoker.ready && KBPoker._T && KBPoker._T() && KBPoker._T().bar.mesh.visible) && window.KBGarage && KBGarage.pickSeat) { // a glowing seat in the casino
     const i = KBGarage.pickSeat(e.target); if (i >= 0) { KBLog(`click (hand ${hand}): seat ${i} (aimed)`); pokerSeatFromHeadset(i); return; } if (i === -2) { KBLog('click: seat taken'); return; }
   }
@@ -2392,6 +2394,24 @@ function positionPanels() {
     chaseMesh.position.copy(head).addScaledVector(turn(f, -0.6), 0.95); chaseMesh.position.y = head.y - 0.32;
   }
   uiMesh.lookAt(head); chaseMesh.lookAt(head);
+}
+/* The menu follows you: once you've walked off (teleported) or turned well away from it for a moment, it glides back to
+   the same place relative to you, like the poker panel. Drag it by its top strip to choose that place. */
+const menuRel = { dist: 0.85, yaw: 0.6, dy: -0.38 }; let menuAway = 0, menuGlide = null;
+const _mf = new THREE.Vector3(), _mt = new THREE.Vector3();
+function menuRelFromNow() {
+  const head = xrHead(), f = xrForward(); _mt.copy(uiMesh.position).sub(head);
+  const d = Math.hypot(_mt.x, _mt.z); if (d < 0.2) return;
+  menuRel.dist = Math.min(1.6, d); menuRel.dy = _mt.y; menuRel.yaw = Math.atan2(_mt.x, _mt.z) - Math.atan2(f.x, f.z);
+}
+function menuFollow(dt) {
+  if (!renderer.xr.isPresenting || !uiMesh.visible || drag || (window.KBDrive && KBDrive.active) || (App.view !== 'trackside' && App.placed && !(window.KBGarage && KBGarage.away()) && App.env !== 'garage')) { menuAway = 0; menuGlide = null; return; }
+  const head = xrHead(), f = xrForward(); _mt.copy(uiMesh.position).sub(head);
+  const d = Math.hypot(_mt.x, _mt.z), off = Math.abs(Math.atan2(Math.sin(Math.atan2(_mt.x, _mt.z) - Math.atan2(f.x, f.z) - menuRel.yaw), Math.cos(Math.atan2(_mt.x, _mt.z) - Math.atan2(f.x, f.z) - menuRel.yaw)));
+  if (!menuGlide) { menuAway = d > menuRel.dist + 0.9 || off > 1.3 ? menuAway + dt : 0; if (menuAway > 0.8) { menuGlide = 0; menuAway = 0; } return; }
+  const a = Math.atan2(f.x, f.z) + menuRel.yaw; _mf.set(head.x + Math.sin(a) * menuRel.dist, head.y + menuRel.dy, head.z + Math.cos(a) * menuRel.dist);
+  uiMesh.position.lerp(_mf, Math.min(1, dt * 6)); uiMesh.lookAt(head);
+  if (uiMesh.position.distanceTo(_mf) < 0.01 || (menuGlide += dt) > 1.5) menuGlide = null;
 }
 /* ================= Headset: messages, wrist menu button, your own hands ================= */
 // Messages: shown on a small card that floats in front of you for a few seconds.
@@ -2823,7 +2843,7 @@ function xrBodyTick(frame, dt) {
   wristBtn.lookAt(head);
   // touching it with your right index finger presses it (a controller's worked-out fingertip counts too), or point and click
   const d = poke && left ? Math.hypot(poke.x - wristBtn.position.x, poke.y - wristBtn.position.y, poke.z - wristBtn.position.z) : 9;
-  if (d < 0.03 && wristArmed && now - wristAt > 700) { wristArmed = false; wristAt = now; if (driving) { if (KBDrive.pause) KBDrive.pause(); } else setMenuHidden(!App.menuHidden); }
+  if (d < 0.03 && wristArmed && now - wristAt > 700 && driving) { wristArmed = false; wristAt = now; if (KBDrive.pause) KBDrive.pause(); } // racing: touch it to pause. Otherwise it's point and click only (wristClick): brushing past it hid the menu by accident
   else if (d > 0.07) wristArmed = true;
   const tex = wristTex[d < 0.06 ? 1 : 0]; if (wristBtn.material.map !== tex) { wristBtn.material.map = tex; wristBtn.material.needsUpdate = true; }
 }
@@ -2980,6 +3000,7 @@ function frameBody(time, frame) {
   safeTick('weather', () => window.KBWeather && KBWeather.frame(dt));
   safeTick('headset', () => xrBodyTick(frame, dt));
   safeTick('drag', dragTick);
+  safeTick('menu', () => menuFollow(dt));
   safeTick('tutorial', () => window.KBTut && KBTut.frame(dt));
   safeTick('screen', () => window.KBScreen && KBScreen.frame(dt));
   safeTick('debug', () => debugTick(dt));
@@ -3128,13 +3149,13 @@ window.KB = {
   CarGeo, darkMat, CAR_LEN, labelSprite, modelCarLen, Cars, Replay, Live, orbit, flatCamTick,
   Track, setTrack, cacheTrack, cachedTrack, sharedTrack, packTrack, outlineFromSession, relayInfo,
   layoutModel, rebuildModelTrack, positionPanels, xrHead, xrForward, enterXR, placementTick, placeAtReticle,
-  pokerFromHeadset, inviteFromHeadset, padJoints, uiMesh, chaseMesh, controllers, applyTrackVis, showSource, setEnv, setLook, setGhostPost, rayFrom, raycaster, drawXRPanel, getSessions: () => sessions
+  pokerFromHeadset, inviteFromHeadset, padJoints, uiMesh, chaseMesh, controllers, applyTrackVis, showSource, setEnv, setLook, setGhostPost, rayFrom, raycaster, drawXRPanel, getSessions: () => sessions, loadSessionList
 };
 const DRIVER_VER = '6';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '3', SCREEN_VER = '16';
+const TUT_VER = '3', SCREEN_VER = '17';
 (function loadTutorial() { // first-visit intro and the headset tour; the room screen in the garage
   const sc = document.createElement('script'); sc.src = 'tutorial.js?v=' + TUT_VER; sc.async = true; document.head.appendChild(sc);
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);

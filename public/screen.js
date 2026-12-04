@@ -63,9 +63,10 @@
       b(624, 10, 140, '▼ Scroll', () => hbInput({ type: 'wheel', deltaY: 400 }));
       b(772, 10, 240, S.kbOpen ? 'Hide keyboard' : '⌨ Keyboard / sites', () => { S.kbOpen = !S.kbOpen; drawStrip(); drawKb(); }, S.kbOpen);
     } else {
-      b(12, 10, 300, '🌐 Open browser', openBrowser, true);
-      b(324, 10, 300, 'Play copied link', playCopied);
-      c.fillStyle = '#94A1A8'; c.font = '500 24px Barlow, sans-serif'; c.fillText('Or play a link, or share your', 640, 40); c.fillText('screen from the menu', 640, 70);
+      b(12, 10, 244, '🌐 Open browser', openBrowser, true); // everything for the screen is here now (it's on the menu too)
+      b(264, 10, 244, 'Paste link', pasteLink);
+      b(516, 10, 244, '⌨ Type a link', typeLink);
+      b(768, 10, 244, 'Share screen', share);
     }
     b(12, 100, 110, 'Vol −', () => setVol(S.vol - 0.15)); S.hits[S.hits.length - 1].guestOK = true;
     c.fillStyle = '#94A1A8'; c.font = '600 26px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.fillText(Math.round(S.vol * 100) + '%', 146, 146, 44); c.textAlign = 'left';
