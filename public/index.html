@@ -759,12 +759,12 @@ async function readCarModel(url) {
 (async function loadCarModel() {
   const swap = (geo, list) => { const m = mergeGeos(list); geo.dispose(); geo.setAttribute('position', m.attributes.position); geo.setAttribute('normal', m.attributes.normal); geo.computeBoundingSphere(); geo.computeBoundingBox(); };
   try {
-    const full = await readCarModel('models/f1/car.glb');
+    const full = await readCarModel('models/f1/car.glb?v=2');
     swap(CarGeo.body, full.paint); swap(CarGeo.bodyOpen, full.paint); swap(CarGeo.dark, full.dark);
     const none = new THREE.BufferGeometry(); none.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); none.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
     swap(CarGeo.post, [none]);   // the model has its own halo; the separate centre post is no longer needed
     CarGeo.model = true;
-    const mini = await readCarModel('models/f1/car_mini.glb').catch(() => full);
+    const mini = await readCarModel('models/f1/car_mini.glb?v=2').catch(() => full);
     swap(CarGeo.miniBody, mini.paint); swap(CarGeo.miniDark, mini.dark);
   } catch (e) { console.warn('car model not loaded, keeping the built-in car', e); }
 })();
