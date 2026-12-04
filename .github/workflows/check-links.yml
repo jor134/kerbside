@@ -1,0 +1,22 @@
+# Diagnostic: is the Quest app verified for the site? (Digital Goods only works in a verified app.) Compares the signing key's
+# fingerprint with the site's /.well-known/assetlinks.json and asks Google's Digital Asset Links checker.
+name: Check app links
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Fingerprints and asset links
+        run: |
+          HOST=$(node -p "require('./android/twa-manifest.json').host"); PKG=$(node -p "require('./android/twa-manifest.json').packageId"); ALIAS=$(node -p "require('./android/twa-manifest.json').signingKey.alias")
+          printf '%s' "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | tr -d '[:space:]' | base64 -d > k.jks
+          PW="$(printf '%s' "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" | tr -d '[:space:]')"
+          echo "== keystore fingerprint (alias $ALIAS)"; keytool -list -v -keystore k.jks -storepass "$PW" -alias "$ALIAS" | grep -E "SHA256|Alias"; rm -f k.jks
+          echo "== manifest fingerprint"; node -p "require('./android/twa-manifest.json').fingerprints.map(f=>f.value).join(' ')"
+          echo "== https://$HOST/.well-known/assetlinks.json"; curl -sS -D - "https://$HOST/.well-known/assetlinks.json"; echo
+          echo "== same, with a Quest browser user agent"; curl -sS -A "Mozilla/5.0 (X11; Linux x86_64; Quest 3) OculusBrowser/38.0" "https://$HOST/.well-known/assetlinks.json"; echo
+          FP=$(node -p "require('./android/twa-manifest.json').fingerprints[0].value")
+          echo "== Google Digital Asset Links check"; curl -sS "https://digitalassetlinks.googleapis.com/v1/assetlinks:check?source.web.site=https://$HOST&relation=delegate_permission/common.handle_all_urls&target.android_app.package_name=$PKG&target.android_app.certificate.sha256_fingerprint=$FP"; echo
