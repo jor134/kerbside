@@ -103,7 +103,7 @@ function leave(quiet) {
   if (!quiet) UI.render();
 }
 function send(m) { if (H.ws && H.ws.readyState === 1) H.ws.send(JSON.stringify(m)); }
-function sendHello() { if (window.KBGarage) KBGarage.setTeamColor(me.color); if (window.KBGloveColor) KBGloveColor(me.color); send({ t: 'hello', name: myName(), color: me.color, device: device(), muted: H.muted || !H.mic, pid, pass: window.KBUnlock ? KBUnlock.creds().pass : '' }); }
+function sendHello() { if (window.KBGarage) KBGarage.setTeamColor(me.color); if (window.KBGloveColor) KBGloveColor(me.color); send({ t: 'hello', name: myName(), color: me.color, device: device(), muted: H.muted || !H.mic, pid, acct: SO.me, pass: window.KBUnlock ? KBUnlock.creds().pass : '' }); }
 
 function onMsg(m) {
   if (m.t === 'welcome') {
@@ -652,7 +652,9 @@ function drawXrPanel() {
     btn(400, 74, 216, bl ? 'Unblock' : 'Block', bl, () => toggleBlock(sel));
     btn(400, 140, 216, armed ? 'Tap to confirm' : 'Report', armed, () => { if (armed) { report(sel, 'reported from the headset'); H.repArm = 0; H.sel = null; } else H.repArm = performance.now(); });
     if (isHost()) btn(400, 206, 216, 'Remove from room', false, () => { removeFromRoom(sel); H.sel = null; });
-    btn(400, isHost() ? 272 : 206, 216, 'Back', false, () => { H.sel = null; });
+    const fr = sel.acct && SO.friends.some(f => f.id === sel.acct), asked = sel.acct && SO.asked.has(sel.acct);
+    if (sel.acct && sel.acct !== SO.me) btn(400, isHost() ? 272 : 206, 216, fr ? 'Friends ✓' : asked ? 'Request sent' : 'Add friend', fr, () => { if (!fr && !asked) social.request(sel.acct); });
+    else btn(400, isHost() ? 272 : 206, 216, 'Back', false, () => { H.sel = null; });
   } else {
     btn(400, 74, 216, !H.mic ? 'Turn on mic' : H.muted ? 'Unmute' : 'Mute', H.muted || !H.mic, () => !H.mic ? enableMic() : setMuted(!H.muted));
     if (!isHost()) btn(400, 140, 216, me.follow ? 'Following' : 'Follow host', me.follow, () => { me.follow = !me.follow; saveMe(); if (me.follow && H.watch) applyWatch(H.watch); });
@@ -698,6 +700,7 @@ function pointerHit(ctl) {
   return hit && hit.uv ? { x: hit.uv.x * PW, y: (1 - hit.uv.y) * PH, d: hit.distance } : null;
 }
 function onSelect(e) {
+  if (inviteSelect(e.target)) return true;
   if (!panel.visible) return false;
   const h = pointerHit(e.target); if (!h) return false;
   const b = pHits.find(b => h.x >= b.x && h.x <= b.x + b.w && h.y >= b.y && h.y <= b.y + b.h);
@@ -831,6 +834,7 @@ const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': 
 /* ---------------- Per-frame ---------------- */
 let wasXR = false, uiT = 0, xBtn = false;
 function frame(dt, xrFrame) {
+  socialTick(); if (icMesh.visible && performance.now() > icUntil) hideInvite();
   if (!H.joined) { panel.visible = false; for (const a of H.avatars.values()) a.g.visible = false; return; }
   const xr = renderer.xr.isPresenting;
   if (xr !== wasXR) { wasXR = xr; sendHello(); }
@@ -857,6 +861,69 @@ function frame(dt, xrFrame) {
   if (now - uiT > 200) { uiT = now; UI.dots(); if (panel.visible) drawXrPanel(); }
 }
 
+/* ---------------- Friends and rooms (src/social.js) ----------------
+   Your account is a secret kept on this headset. Every 20 s (more often while the Rooms page is open) the app tells the
+   server your name and room, and gets back your friends, friend requests, invites and the open rooms. */
+const SO = { key: '', me: '', friends: [], requests: [], invites: [], rooms: [], found: null, sent: new Set(), asked: new Set(), err: '', last: 0, busy: false, seenInv: new Set() };
+SO.key = (() => { let k = store.get('kb:skey', ''); if (!/^[0-9a-f]{32}$/.test(k)) { k = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); store.set('kb:skey', k); } return k; })();
+async function api(op, body) {
+  const r = KB.relayInfo(); if (!r) return { error: 'Offline' };
+  try { const res = await fetch(`${r.base}/api/social/${op}?key=${encodeURIComponent(r.key)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ k: SO.key }, body || {})) }); return await res.json(); }
+  catch (e) { return { error: 'Offline' }; }
+}
+H.roomOpen = false;
+async function socialHello() {
+  if (SO.busy) return; SO.busy = true; SO.last = performance.now();
+  const nm = myName() === 'Friend' ? '' : myName();
+  const j = await api('hello', { name: nm, room: H.joined && H.code ? H.code : '', open: H.joined && H.roomOpen, host: H.joined && isHost(), n: H.peers.length, what: (App.modeLabel || '').slice(0, 60) });
+  SO.busy = false;
+  if (j.error) { SO.err = j.error; return; }
+  const newMe = j.me !== SO.me; SO.me = j.me; SO.err = ''; SO.friends = j.friends || []; SO.requests = j.requests || []; SO.rooms = j.rooms || [];
+  SO.invites = (j.invites || []).filter(i => !(H.joined && H.code === i.room));
+  if (newMe && H.joined) sendHello(); // the room now knows your account (for Add friend)
+  const fresh = SO.invites.find(i => !SO.seenInv.has(i.id + i.room)); if (fresh) { SO.seenInv.add(fresh.id + fresh.room); showInvite(fresh); }
+  App.uiDirty = true;
+}
+function socialTick() { const open = App.xrPage === 'rooms' && !App.menuHidden; if (performance.now() - SO.last > (open ? 6000 : 20000)) socialHello(); }
+function randomCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; let c = ''; for (let i = 0; i < 4; i++) c += A[Math.floor(Math.random() * A.length)]; return c; }
+async function createRoom(open) { UI.build(); H.roomOpen = !!open; await join(randomCode()); if (H.joined) { toast(open ? 'Your room is open: anyone can find it under Open rooms. Invite friends from the Rooms page.' : 'Your room is friends only. Invite friends from the Rooms page.', 7000); setTimeout(socialHello, 1500); } }
+async function joinRoom(code) { UI.build(); H.roomOpen = false; await join(code); setTimeout(socialHello, 1500); }
+function setRoomOpen(open) { H.roomOpen = !!open; socialHello(); }
+const social = {
+  state: SO, hello: socialHello, createRoom, joinRoom, setRoomOpen, isOpen: () => H.roomOpen,
+  async search(name) { SO.found = null; const j = await api('search', { name }); SO.found = j.found || []; if (j.error) SO.err = j.error; App.uiDirty = true; },
+  async request(id) { SO.asked.add(id); const j = await api('request', { id }); toast(j.error || (j.friends ? 'You’re friends now.' : 'Friend request sent.'), 4000); socialHello(); },
+  async accept(id) { await api('accept', { id }); socialHello(); },
+  async decline(id) { await api('decline', { id }); socialHello(); },
+  async remove(id) { await api('remove', { id }); socialHello(); },
+  async invite(id) { SO.sent.add(id); const j = await api('invite', { id }); toast(j.error || 'Invite sent.', 3500); App.uiDirty = true; },
+  async block(id) { await api('block', { id }); socialHello(); }
+};
+// Someone invited you: a card in front of you, Join or Not now
+const ICW = 640, ICH = 200, icCv = document.createElement('canvas'); icCv.width = ICW; icCv.height = ICH;
+const icTex = new THREE.CanvasTexture(icCv);
+const icMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5 * ICH / ICW), new THREE.MeshBasicMaterial({ map: icTex, transparent: true, depthTest: false }));
+icMesh.visible = false; icMesh.renderOrder = 32; KB.scene.add(icMesh);
+let icInv = null, icHits = [], icUntil = 0;
+function showInvite(inv) {
+  icInv = inv; icUntil = performance.now() + 60000;
+  const c = icCv.getContext('2d'); icHits = [];
+  c.clearRect(0, 0, ICW, ICH); KB.rr(c, 0, 0, ICW, ICH, 22); c.fillStyle = 'rgba(24,28,32,.96)'; c.fill(); c.strokeStyle = '#D2342B'; c.lineWidth = 4; c.stroke();
+  c.fillStyle = '#E9E6DF'; c.font = '700 34px "Barlow Condensed"'; c.fillText(`${inv.name} invited you to their room`, 24, 56, ICW - 48);
+  const b = (x, w, label, hot, fn) => { KB.rr(c, x, 100, w, 72, 14); c.fillStyle = hot ? '#D2342B' : '#2F383E'; c.fill(); c.fillStyle = '#E9E6DF'; c.font = '600 32px "Barlow Condensed"'; c.textAlign = 'center'; c.fillText(label, x + w / 2, 147); c.textAlign = 'left'; icHits.push({ x, y: 100, w, h: 72, fn }); };
+  b(24, 290, 'Join', true, () => { const r = icInv.room; hideInvite(); joinRoom(r); });
+  b(326, 290, 'Not now', false, () => { api('dismiss', { id: icInv.id }); hideInvite(); });
+  icTex.needsUpdate = true;
+  if (renderer.xr.isPresenting) { const head = KB.xrHead(), f = KB.xrForward(); icMesh.position.copy(head).addScaledVector(f, 0.7); icMesh.position.y = head.y - 0.1; icMesh.lookAt(head); icMesh.visible = true; }
+  toast(`${inv.name} invited you to their room.`, 6000);
+}
+function hideInvite() { icMesh.visible = false; icInv = null; }
+function inviteSelect(c) {
+  if (!icMesh.visible) return false;
+  KB.rayFrom(c); const h = KB.raycaster.intersectObject(icMesh, false)[0]; if (!h || !h.uv) return false;
+  const x = h.uv.x * ICW, y = (1 - h.uv.y) * ICH, b = icHits.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h); if (b) b.fn(); return true;
+}
+
 /* ---------------- Public ---------------- */
 function inviteLink() {
   const r = KB.relayInfo(); if (!r || !H.code) return null;
@@ -879,7 +946,7 @@ const Hang = {
   open(prefill) { UI.build(); if (prefill) H.pending = String(prefill).toUpperCase(); UI.show(true); },
   hangBuild: HANG_BUILD, join, leave, frame, onSelect, publishEnv, send, pid: () => pid, myId: () => H.id, invite: inviteFromHeadset, code: () => (H.joined ? H.code : ''), others: () => H.peers.filter(p => p.id !== H.id).length, name: () => myName(),
   active() { return H.joined; }, refresh: () => UI.render(), startShare, stopShare: () => stopShare(), sharing: () => !!H.share, shareStream: () => H.share, screen: () => H.screen,
-  isHost,
+  isHost, social,
   _H: H
 };
 window.KBHang = Hang;

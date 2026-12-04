@@ -20,6 +20,10 @@ class_name = "RaceRoom"
 name = "HANG"
 class_name = "HangRoom"
 
+[[durable_objects.bindings]]
+name = "SOCIAL"
+class_name = "Social"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["F1Relay"]
@@ -31,6 +35,10 @@ new_sqlite_classes = ["RaceRoom"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["HangRoom"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["Social"]
 
 # Every 15 minutes: circuit weather and alerts, and save circuit outlines
 # from OpenF1 ahead of time, so tracks load even when OpenF1 is locked.

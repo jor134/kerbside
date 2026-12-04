@@ -4,6 +4,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { weatherRequest, weatherRun } from './forecast-worker.js';
 import { PokerTable, SideBets, START, BLINDS, BOT_NAMES, isBot, botAction } from './poker.js';
 import { STORE, gated, readTag, ledger, ledgerRequest, passRequest, devUnlock } from './unlock.js';
+import { Social } from './social.js';
+export { Social };
 
 const RS = '\x1e';
 const F1_BASE = 'https://livetiming.formula1.com/signalrcore';
@@ -74,6 +76,10 @@ export default {
       if (!/^[A-Z]{4}$/.test(code)) return new Response('Room codes are 4 letters', { status: 400, headers: CORS });
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket upgrade', { status: 426, headers: CORS });
       return env.HANG.get(env.HANG.idFromName('hang:' + code)).fetch(request);
+    }
+    if (url.pathname.startsWith('/api/social/') && request.method === 'POST') { // friends, invites and open rooms (src/social.js)
+      const r = await env.SOCIAL.get(env.SOCIAL.idFromName('social')).fetch(request);
+      return new Response(r.body, { status: r.status, headers: { ...CORS, 'content-type': 'application/json' } });
     }
     if (url.pathname === '/api/screen-pass' && request.method === 'POST') return passRequest(request, env); // the room screen unlock (src/unlock.js)
     if (url.pathname === '/api/unlock' && request.method === 'POST') return devUnlock(request, env);
@@ -825,7 +831,7 @@ export class HangRoom extends DurableObject {
     }
   }
   roster() {
-    return { t: 'roster', host: this.host, peers: [...this.peers.entries()].map(([id, p]) => ({ id, name: p.name, color: p.color, device: p.device, muted: p.muted, pid: p.pid })) };
+    return { t: 'roster', host: this.host, peers: [...this.peers.entries()].map(([id, p]) => ({ id, name: p.name, color: p.color, device: p.device, muted: p.muted, pid: p.pid, acct: p.acct || '' })) };
   }
   send(ws, m) { try { ws.send(typeof m === 'string' ? m : JSON.stringify(m)); } catch (e) {} }
   broadcast(m, except) {
@@ -960,6 +966,7 @@ export class HangRoom extends DurableObject {
         p.name = String(m.name || p.name).slice(0, 16);
         p.color = /^#[0-9a-f]{6}$/i.test(m.color || '') ? m.color : p.color;
         p.device = m.device === 'xr' ? 'xr' : 'screen';
+        if (typeof m.acct === 'string' && /^[0-9a-f]{24}$/.test(m.acct)) p.acct = m.acct; // their friends account (src/social.js), for Add friend
         p.muted = !!m.muted;
         if (m.pass && !p.paid) this.paidOf(m.pass).then(a => { if (a) p.paid = a; }); // owns the room screen: their friends can share tabs here too
         if (typeof m.pid === 'string' && /^[\w-]{8,40}$/.test(m.pid) && !p.pid) {

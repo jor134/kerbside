@@ -2150,7 +2150,7 @@ function drawXRPanel() {
     c.fillStyle = App.flag.color === '#E9E6DF' || App.flag.color === '#F2B233' ? '#20262B' : '#E9E6DF'; c.fillText(App.flag.text, UIW - 18 - w, 63);
     if (App.lapText) { c.fillStyle = '#E9E6DF'; c.textAlign = 'right'; c.fillText(App.lapText, UIW - 44 - w, 63); c.textAlign = 'left'; }
   }
-  if (App.xrPage !== 'races') App.board.slice(0, 22).forEach((r, i) => {
+  if (!['races', 'rooms'].includes(App.xrPage)) App.board.slice(0, 22).forEach((r, i) => {
     const col = i < 11 ? 0 : 1, x = 32 + col * 490, y = 92 + (i % 11) * 38;
     const hovered = App.hoverPx && App.hoverPx.x >= x - 6 && App.hoverPx.x <= x + 470 && App.hoverPx.y >= y && App.hoverPx.y <= y + 36;
     if (r.num === App.chaseNum || hovered) { rr(c, x - 6, y, 476, 36, 6); c.fillStyle = r.num === App.chaseNum ? '#3A454C' : '#2C353B'; c.fill(); }
@@ -2165,7 +2165,7 @@ function drawXRPanel() {
     c.globalAlpha = 1;
     hits.push({ x: x - 6, y, w: 476, h: 36, fn: () => setChase(r.num) });
   });
-  if (!App.board.length && App.xrPage !== 'races') { c.font = '500 26px Barlow'; c.fillStyle = '#94A1A8'; c.fillText(App.track ? 'Waiting for timing data…' : 'Choose Load a race at the bottom to pick a session.', 32, 140); }
+  if (!App.board.length && !['races', 'rooms'].includes(App.xrPage)) { c.font = '500 26px Barlow'; c.fillStyle = '#94A1A8'; c.fillText(App.track ? 'Waiting for timing data…' : 'Choose Load a race at the bottom to pick a session.', 32, 140); }
   const btn = (x, y, w, label, on, fn) => {
     const hv = App.hoverPx && App.hoverPx.x >= x && App.hoverPx.x <= x + w && App.hoverPx.y >= y && App.hoverPx.y <= y + 62;
     rr(c, x, y, w, 62, 12); c.fillStyle = on ? '#D2342B' : (hv ? '#46525A' : '#2F383E'); c.fill();
@@ -2234,7 +2234,8 @@ function drawXRPanel() {
   const y6 = 1012, room = window.KBHang && KBHang.active() && KBHang.code ? KBHang.code() : '';
   if (App.env !== 'garage') btn(32, y6, 250, window.KBHang && KBHang.active() && KBHang.others && KBHang.others() > 0 ? 'Race friends here' : 'Drive this circuit', false, driveFromHeadset); // in the garage you get in the car instead
   else { c.font = '500 19px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Race: get in the car', 36, y6 + 30); c.fillText('in your garage', 36, y6 + 52); }
-  btn(292, y6, 250, room ? 'Invite · room ' + room : 'Invite friends', !!room, inviteFromHeadset);
+  { const SO = window.KBHang && KBHang.social ? KBHang.social.state : null, badge = SO ? SO.requests.length + SO.invites.length : 0;
+    btn(292, y6, 250, (App.xrPage === 'rooms' ? '‹ Back' : room ? 'Room ' + room : 'Rooms & friends') + (badge && App.xrPage !== 'rooms' ? ` (${badge})` : ''), App.xrPage === 'rooms' || !!room, () => { App.xrPage = App.xrPage === 'rooms' ? 'main' : 'rooms'; App.roomsKb = null; if (window.KBHang && KBHang.social) KBHang.social.hello(); }); }
   btn(552, y6, 200, '♠ Poker', false, pokerFromHeadset);
   const turn = d => { if (!(window.KBGarage && KBGarage.snapTurn && KBGarage.snapTurn(d))) toast('Turning works in the pit garage.', 3000); };
   btn(762, y6, 110, '⟲ Turn', false, () => turn(-1)); btn(882, y6, 110, 'Turn ⟳', false, () => turn(1));
@@ -2259,6 +2260,7 @@ function drawXRPanel() {
   btn(342, y8, 250, App.source === 'live' ? 'Live: on' : 'Go live', App.source === 'live', () => { App.xrPage = 'main'; showSource('live'); Live.connect(); });
   btn(602, y8, 180, window.KBTut && KBTut.active() ? 'Tutorial: on' : 'Tutorial', !!(window.KBTut && KBTut.active()), () => { if (!window.KBTut) return; if (KBTut.active()) KBTut.finish(false); else KBTut.start(); });
   btn(792, y8, 200, App.debug ? 'Debug: on' : 'Debug info', !!App.debug, () => { App.debug = !App.debug; App.debugDirty = true; });
+  if (App.xrPage === 'rooms') drawRoomsPage(c, hits);
   if (App.xrPage === 'races') { // the session picker, in place of the timing board
     App.xrYear = App.xrYear || new Date().getFullYear();
     let yx = 32; for (let yr = new Date().getFullYear(); yr >= 2023; yr--) { const v = yr; btn(yx, 84, 120, String(yr), App.xrYear === yr, () => { App.xrYear = v; App.xrPageN = 0; sessions = []; $('#year').value = v; loadSessionList(v).then(() => { App.uiDirty = true; }); }); yx += 130; }
@@ -2280,6 +2282,74 @@ function drawXRPanel() {
   }
   if (SAT.attrib) { c.font = '400 18px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText(SAT.attrib, 32, UIH - 12); }
   App.uiHits = hits; uiTex.needsUpdate = true;
+}
+
+/* The Rooms page (in place of the timing board): create a room (open, or friends only), browse open rooms, your friends
+   (join them, invite them, requests), add a friend by name, or join with a code. hang.js does the work. */
+const RK_KEYS = ['QWERTYUIOP', 'ASDFGHJKL⌫', 'ZXCVBNM-. '];
+function drawRoomsPage(c, hits) {
+  const Hg = window.KBHang; if (!Hg || !Hg.social) { c.fillStyle = '#94A1A8'; c.font = '500 26px Barlow'; c.fillText('Loading…', 32, 140); return; }
+  const So = Hg.social, S = So.state, inRoom = Hg.active(), host = inRoom && Hg.isHost();
+  const sb = (x, y, w, label, on, fn, h = 44) => {
+    const hv = App.hoverPx && App.hoverPx.x >= x && App.hoverPx.x <= x + w && App.hoverPx.y >= y && App.hoverPx.y <= y + h;
+    rr(c, x, y, w, h, 10); c.fillStyle = on ? '#D2342B' : (hv ? '#46525A' : '#2F383E'); c.fill();
+    c.fillStyle = '#E9E6DF'; c.font = '600 24px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.fillText(label, x + w / 2, y + h / 2 + 8, w - 12); c.textAlign = 'left';
+    hits.push({ x, y, w, h, fn });
+  };
+  const head = (t, x, y) => { c.fillStyle = '#94A1A8'; c.font = '600 22px "Barlow Condensed"'; c.fillText(t, x, y); };
+  const K = App.roomsKb;
+  if (K) { // typing a name to find, or a room code
+    rr(c, 32, 88, 700, 50, 10); c.fillStyle = '#0d1114'; c.fill();
+    c.font = '600 30px "Barlow Condensed"'; c.fillStyle = K.text ? '#E9E6DF' : '#6E7A80';
+    c.fillText(K.text ? K.text + '▏' : (K.mode === 'code' ? 'Room code (4 letters)' : 'Their name, as shown in rooms'), 46, 122, 680);
+    sb(744, 88, 130, K.mode === 'code' ? 'Join' : 'Search', true, () => { const t = K.text.trim(); if (K.mode === 'code') { if (t.replace(/[^A-Z]/gi, '').length === 4) { App.roomsKb = null; So.joinRoom(t.toUpperCase()); } } else if (t.length >= 2) So.search(t); }, 50);
+    sb(884, 88, 108, 'Cancel', false, () => { App.roomsKb = null; S.found = null; }, 50);
+    RK_KEYS.forEach((row, r) => [...row].forEach((ch, i) => sb(32 + i * 96, 150 + r * 52, 90, ch === ' ' ? 'space' : ch, false, () => {
+      if (ch === '⌫') K.text = K.text.slice(0, -1); else if (K.text.length < (K.mode === 'code' ? 4 : 16)) { const cap = !K.text || / $/.test(K.text); K.text += K.mode === 'code' ? ch.toUpperCase() : (/[A-Z]/.test(ch) && !cap ? ch.toLowerCase() : ch); }
+    }, 46)));
+    if (K.mode === 'name' && S.found) {
+      if (!S.found.length) { c.fillStyle = '#94A1A8'; c.font = '500 22px Barlow'; c.fillText('Nobody by that name yet. Names must match exactly (capitals don’t matter).', 32, 330); }
+      S.found.slice(0, 4).forEach((f, i) => { const y = 312 + i * 50; c.fillStyle = '#E9E6DF'; c.font = '600 26px "Barlow Condensed"'; c.fillText(`${f.online ? '● ' : '○ '}${f.name}`, 32, y + 30); sb(700, y, 292, f.friend ? 'Friends ✓' : S.asked.has(f.id) ? 'Request sent' : 'Add friend', f.friend, () => { if (!f.friend && !S.asked.has(f.id)) So.request(f.id); }); });
+    }
+    return;
+  }
+  // top row: your room
+  if (!inRoom) {
+    sb(32, 86, 300, '+ Open room', true, () => So.createRoom(true), 50); sb(344, 86, 300, '+ Friends-only room', false, () => So.createRoom(false), 50);
+    sb(656, 86, 160, 'Join with code', false, () => { App.roomsKb = { mode: 'code', text: '' }; }, 50);
+  } else {
+    c.fillStyle = '#E9E6DF'; c.font = '700 30px "Barlow Condensed"'; c.fillText(`Room ${Hg.code()} · ${Hg.others() + 1} here`, 32, 122);
+    if (host) sb(330, 86, 260, So.isOpen() ? 'Open to anyone' : 'Friends only', So.isOpen(), () => So.setRoomOpen(!So.isOpen()), 50);
+    else { c.fillStyle = '#94A1A8'; c.font = '500 22px Barlow'; c.fillText(So.isOpen() ? 'Open room' : 'Friends-only room', 330, 120); }
+    sb(602, 86, 214, 'Leave room', false, () => { Hg.leave(); setTimeout(So.hello, 500); }, 50);
+  }
+  sb(828, 86, 164, '+ Add friend', false, () => { App.roomsKb = { mode: 'name', text: '' }; S.found = null; }, 50);
+  if (S.err) { c.fillStyle = '#F2B233'; c.font = '500 20px Barlow'; c.fillText(S.err === 'Offline' ? 'Can’t reach the rooms server right now.' : S.err, 32, 160); }
+  // left: open rooms (or, in a room, friends to invite)
+  const L = 32, R = 524, top = 176;
+  if (!inRoom) {
+    head('OPEN ROOMS', L, top);
+    if (!S.rooms.length) { c.fillStyle = '#6E7A80'; c.font = '500 22px Barlow'; c.fillText('No open rooms right now. Make one!', L, top + 34); }
+    S.rooms.slice(0, 7).forEach((r, i) => sb(L, top + 12 + i * 48, 470, `${r.name} · ${r.n} here${r.what ? ' · ' + r.what : ''}`, false, () => So.joinRoom(r.room)));
+  } else {
+    head('INVITE FRIENDS (online)', L, top);
+    const on = S.friends.filter(f => f.online && f.room !== Hg.code());
+    if (!on.length) { c.fillStyle = '#6E7A80'; c.font = '500 22px Barlow'; c.fillText(S.friends.length ? 'None of your friends are online.' : 'Add friends with + Add friend.', L, top + 34); }
+    on.slice(0, 7).forEach((f, i) => { const y = top + 12 + i * 48; c.fillStyle = '#E9E6DF'; c.font = '600 26px "Barlow Condensed"'; c.fillText(f.name, L, y + 30, 270); sb(L + 290, y, 180, S.sent.has(f.id) ? 'Invited ✓' : 'Invite', false, () => So.invite(f.id)); });
+  }
+  // right: requests, then friends
+  let y = top; head('FRIENDS', R, y); y += 12;
+  for (const q of S.requests.slice(0, 3)) {
+    c.fillStyle = '#F2B233'; c.font = '600 24px "Barlow Condensed"'; c.fillText(`${q.name} wants to be friends`, R, y + 28, 230);
+    sb(R + 238, y, 110, 'Accept', true, () => So.accept(q.id)); sb(R + 356, y, 112, 'Decline', false, () => So.decline(q.id)); y += 48;
+  }
+  const fl = S.friends.slice().sort((a, b) => b.online - a.online);
+  if (!fl.length && !S.requests.length) { c.fillStyle = '#6E7A80'; c.font = '500 22px Barlow'; c.fillText('No friends yet.', R, y + 26); }
+  for (const f of fl.slice(0, Math.max(0, 7 - Math.min(3, S.requests.length)))) {
+    c.fillStyle = f.online ? '#E9E6DF' : '#6E7A80'; c.font = '600 26px "Barlow Condensed"'; c.fillText(`${f.online ? '● ' : '○ '}${f.name}`, R, y + 30, 300);
+    if (f.room && f.room !== Hg.code()) sb(R + 330, y, 138, 'Join', true, () => So.joinRoom(f.room));
+    y += 48;
+  }
 }
 
 /* ================= XR session ================= */
@@ -3217,7 +3287,7 @@ document.querySelectorAll('#lookSeg button').forEach(b => b.onclick = () => setL
 $('#ptWinChk').onchange = e => setPtWindow(e.target.checked);
 refreshEnvUI();
 if (App.env === 'garage') loadGarage().catch(() => {});
-const HANG_VER = '31';
+const HANG_VER = '32';
 const POKER_VER = '24';
 let pokerLoading = null;
 window.KBLoadPoker = function loadPoker() { // poker and race bets, for people in a hangout
