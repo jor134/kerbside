@@ -988,7 +988,7 @@ const cockpit = (() => {
     gloves.push(box(proc, 0.05, 0.085, 0.07, sx * 0.14, 0, -0.012, glove)); // your gloves on the grips (on a screen: in the headset you see your own hands)
     const th = box(proc, 0.022, 0.022, 0.06, sx * 0.11, 0.035, -0.03, glove); th.rotation.y = sx * 0.5; gloves.push(th);
   }
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.105, 0.059), new THREE.MeshBasicMaterial({ map: dash.tex })); screen.rotation.y = Math.PI; screen.position.set(0, 0.022, -0.0095); proc.add(screen);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.105, 0.059), opaqueOut(new THREE.MeshBasicMaterial({ map: dash.tex }))); screen.rotation.y = Math.PI; screen.position.set(0, 0.022, -0.0095); proc.add(screen);
   const colours = [0xd2342b, 0x2f8f4e, 0xe8c33a, 0x2f6fd0, 0xf28a1e, 0xe9e6df, 0x8e5bd6, 0x2f8f4e];
   colours.forEach((cl, i) => { const sx = i < 4 ? -1 : 1, k = i % 4; const b = cyl(proc, 0.008, 0.008, sx * (0.075 + (k % 2) * 0.026), 0.045 - Math.floor(k / 2) * 0.03, -0.012, KBMat({ color: cl }, 'plastic'), 10); b.rotation.x = Math.PI / 2; });
   for (const x of [-0.045, 0, 0.045]) { const d = cyl(proc, 0.013, 0.012, x, -0.045, -0.014, metal, 12); d.rotation.x = Math.PI / 2; box(proc, 0.004, 0.012, 0.004, x, -0.038, -0.021, KBMat({ color: 0xd2342b }, 'plastic')); }
@@ -1000,6 +1000,12 @@ const cockpit = (() => {
 // CC BY 4.0): read here with no loader. Its screen was taken out; the app's own live screen (drawDash) goes in its place,
 // and the shift-light strip glows with the revs.
 const shiftMat = { m: null };
+// The wheel's textures carry an alpha channel; in mixed reality any alpha under 1 shows your room through (it did).
+function opaqueOut(mat) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); sh.fragmentShader = sh.fragmentShader.replace(/}\s*$/, '  gl_FragColor.a = 1.0;\n}'); };
+  mat.needsUpdate = true; return mat;
+}
 function loadWheel(wheel, proc) {
   fetch('models/f1/wheel.glb?v=2').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(async buf => {
     const dv = new DataView(buf), jl = dv.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl))), bin = 20 + jl + 8;
@@ -1023,9 +1029,9 @@ function loadWheel(wheel, proc) {
         const knob = !pbr.baseColorTexture && (pbr.metallicFactor || 0) > 0.6 && (pbr.roughnessFactor || 0.5) < 0.3;
         mat = KBMat(prm, knob ? 'metal' : mt.name === 'carbon' ? 'carbon' : 'satin');
       }
-      mat.side = THREE.DoubleSide; g.add(new THREE.Mesh(geo, mat));
+      mat.side = THREE.DoubleSide; opaqueOut(mat); g.add(new THREE.Mesh(geo, mat));
     }
-    const sc = j.asset.extras.screen, screen = new THREE.Mesh(new THREE.PlaneGeometry(sc.size[0], sc.size[1]), new THREE.MeshBasicMaterial({ map: dash.tex }));
+    const sc = j.asset.extras.screen, screen = new THREE.Mesh(new THREE.PlaneGeometry(sc.size[0], sc.size[1]), opaqueOut(new THREE.MeshBasicMaterial({ map: dash.tex })));
     screen.rotation.y = Math.PI; screen.position.set(sc.centre[0], sc.centre[1], sc.centre[2] - 0.0008); g.add(screen);
     g.traverse(o => { o.layers.enable(0); o.layers.enable(KB.REAL); });
     wheel.remove(proc); wheel.add(g);
@@ -1760,6 +1766,7 @@ function garageRig(host) {
     return;
   }
   host.userData.garageCar = true;
+  if (!garageBody) drawDash(); // a blank screen, not an empty (see-through) one
   if (cockpit.rig.parent !== host) { if (cockpit.rig.parent) cockpit.rig.parent.remove(cockpit.rig); host.add(cockpit.rig); }
   if (!garageBody) { garageBody = host.children[0]; garageBody.geometry = KB.CarGeo.bodyOpen; }
   cockpit.rig.visible = true;

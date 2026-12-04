@@ -533,6 +533,7 @@ function getInCar() {
   if (window.KBCarPrep) KBCarPrep(); // load the drive code now, for the setup page and a quick start
   const H = window.KBHang; if (!isGuest() && H && H.active && H.active() && H.send) H.send({ t: 'carseat' }); // tell the room a race is coming
   window.KBLog && KBLog('got in the garage car');
+  if (built) { built.carUI.panel.visible = true; try { drawCarPanel(); } catch (e) { window.KBLog && KBLog('car panel: ' + e.message); } }
 }
 function getOutOfCar() { if (window.KBDrive && KBDrive.setup) KBDrive.setup.garageRig(null); setSpot({ pos: new THREE.Vector3(CAR_SEAT.x - 1.4, 0, CAR_SEAT.z + 0.6), yaw: null, eye: 1.62, pitch: -0.14, free: true }); }
 function startCarRace() {
@@ -622,12 +623,12 @@ function updateCar(dt) {
   U.panel.visible = on && inCar(); U.label.visible = on && !inCar();
   const S = window.KBDrive && KBDrive.setup;
   if (S) S.garageRig(on && inCar() ? built.car : null); // your wheel in the show car while you sit in it
-  if (U.panel.visible && S) { const f = S.cfg; U.panel.position.set(CAR_SEAT.x, CAR_SEAT.y + 0.44 + f.seatDy, CAR_SEAT.z - 1.0 - f.seatDz); }
+  if (U.panel.visible) { const f = S ? S.cfg : { seatDy: 0, seatDz: 0 }; U.panel.position.set(CAR_SEAT.x, CAR_SEAT.y + 0.44 + f.seatDy, CAR_SEAT.z - 1.0 - f.seatDz); U.panel.lookAt(KB.xrHead()); } // always turned to you
   if (!on) return;
   if (U.panel.visible) {
     let hv = null; for (const c of KB.controllers) { const p = carPanelHit(c); if (p) { hv = p; break; } }
     const was = car.hover; car.hover = hv;
-    if ((carT += dt) > 0.25 || !!was !== !!hv || (hv && was && Math.abs(hv.x - was.x) + Math.abs(hv.y - was.y) > 6)) { carT = 0; drawCarPanel(); }
+    if ((carT += dt) > 0.25 || !!was !== !!hv || (hv && was && Math.abs(hv.x - was.x) + Math.abs(hv.y - was.y) > 6)) { carT = 0; try { drawCarPanel(); } catch (e) { window.KBLog && KBLog('car panel: ' + e.message); } }
     return;
   }
   let hot = false; for (const c of KB.controllers) { KB.rayFrom(c); if (KB.raycaster.intersectObject(U.hit, false).length) hot = true; }

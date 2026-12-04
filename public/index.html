@@ -1072,7 +1072,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; }
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '37';
+const GARAGE_VER = '38';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -2516,7 +2516,7 @@ function xrToast(msg, ms) {
   xtUntil = performance.now() + Math.max(2500, Math.min(ms || 4500, 10000)); xtMesh.visible = true; xtFresh = true;
 }
 // The menu can be hidden; a small button on your left wrist brings it back in front of you.
-App.sticks = false; App.menuHidden = false; /* no thumbstick turning (it makes people queasy); the wrist button hides and shows the menu */
+App.sticks = false; App.menuHidden = true; /* the menu starts hidden: most things are done in the garage itself now (MENU on your left wrist shows it) */ /* no thumbstick turning (it makes people queasy); the wrist button hides and shows the menu */
 function setSticks(on) { App.sticks = !!on; store.set('sticks', App.sticks); toast(App.sticks ? 'Thumbsticks on: right stick turns and resizes the table, left stick switches cars.' : 'Thumbsticks off.', 5000); }
 /* The menu on your wrist: shown, it rides just above your left wrist, at about half size, turned to face you, like a
    watch. Drag it by its banner to leave it floating where you put it; hiding and showing it again (the MENU button) puts it
@@ -2526,7 +2526,11 @@ const _wm = new THREE.Vector3(), WRIST_SCALE = 0.55;
 function wristMenu(left, head) {
   const on = App.menuWrist && uiMesh.visible && !App.menuHidden && !drag;
   const sc = App.menuWrist ? WRIST_SCALE : 1; if (uiMesh.scale.x !== sc) uiMesh.scale.setScalar(sc);
-  if (!on || !left) return;
+  if (!on) return;
+  if (!left) { // left hand out of view: if the menu got left behind (you sat in the car, teleported), put it in front of you
+    if (uiMesh.position.distanceTo(head) > 1.2) { const f = xrForward(); uiMesh.position.copy(head).addScaledVector(f, 0.55); uiMesh.position.y = head.y - 0.2; uiMesh.lookAt(head); }
+    return;
+  }
   const h = 0.6 * UIH / UIW * WRIST_SCALE; // the menu's height at wrist size
   _wm.copy(head).sub(left); _wm.y = 0; const toYou = _wm.lengthSq() > 1e-4 ? _wm.normalize() : _wm.set(0, 0, 1);
   const tx = left.x + toYou.x * 0.03, ty = left.y + h / 2 + 0.07, tz = left.z + toYou.z * 0.03;
@@ -2894,7 +2898,8 @@ async function enterXR() {
       layoutModel(); resize(); $('#xrBtn').textContent = App.arOK ? 'Enter mixed reality' : 'Enter VR';
     });
     App.placed = false; App.placing = false;
-    uiMesh.visible = !App.menuHidden;
+    App.menuHidden = true; uiMesh.visible = false; // starts hidden every time
+    setTimeout(() => { if (renderer.xr.isPresenting && App.menuHidden) toast('The menu is on your left wrist: point at MENU and click.', 6000); }, 4000);
     $('#xrBtn').textContent = 'Exit headset view';
     const settle = tries => { // the circuit table goes straight in front of you once the headset knows where you are
       if (!renderer.xr.isPresenting) return;
@@ -3195,7 +3200,7 @@ const TUT_VER = '3', SCREEN_VER = '17';
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
 })();
-const DRIVE_VER = '27'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '28'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
