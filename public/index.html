@@ -1072,7 +1072,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; }
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '39';
+const GARAGE_VER = '40';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -2525,6 +2525,7 @@ function debugLines() {
     L.push(`Table centre ${v3s(w)} · you are ${eye.distanceTo(w).toFixed(2)} m from it (chair is ~1.2 m)`);
     L.push(`Cards shown ${T.seats.reduce((a, x) => a + x.cards.filter(c => c.visible).length, 0)} · stacks ${T.seats.map(x => x.stack.children.length).join(',')} · my card ${mineS ? v3s(cw) + ' (' + eye.distanceTo(cw).toFixed(2) + ' m)' : '-'} · my chips ${mineS ? v3s(sw) : '-'} · bar ${T.bar.mesh.visible}`);
   } else L.push('TABLE: not built');
+  if (G && G.carDbg) L.push('Car panel: ' + G.carDbg());
   L.push(`Eyes ${v3s(eye)} · menu ${uiMesh.visible ? 'shown' : 'hidden'} · place ${App.env}${App.env === 'garage' ? '/' + App.garageLook : ''} · seat spot ${G && G.seated ? G.seated() : '-'}`);
   if (P) {
     const s = P.state, me = s && P.mySeat >= 0 ? s.seats[P.mySeat] : null;

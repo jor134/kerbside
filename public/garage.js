@@ -453,7 +453,7 @@ function buildCarUI() {
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: ltex, transparent: true, depthWrite: false })); label.scale.set(0.66, 0.15, 1); label.position.set(2.6, 1.75, -1.6); group.add(label);
   const pcv = document.createElement('canvas'); pcv.width = CPW; pcv.height = CPH; const ptex = new THREE.CanvasTexture(pcv);
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.86 * CPH / CPW), new THREE.MeshBasicMaterial({ map: ptex, transparent: true, depthTest: false }));
-  panel.position.set(CAR_SEAT.x, CAR_SEAT.y + 0.44, CAR_SEAT.z - 1.0); panel.rotation.x = 0.38; // above the halo, tipped down to you: the wheel stays in view while you fit it panel.renderOrder = 30; panel.visible = false; group.add(panel);
+  panel.renderOrder = 30; panel.visible = false; scene.add(panel); // placed in front of you each frame (updateCar): just above the halo, so the wheel stays in view
   return { group, hit, label, lcv, ltex, lsig: '', panel, pcv, ptex, hits: [] };
 }
 const car = { list: [], i: 0, bots: true, hover: null, tab: 'race' };
@@ -623,10 +623,13 @@ function updateCar(dt) {
   U.panel.visible = on && inCar(); U.label.visible = on && !inCar();
   const S = window.KBDrive && KBDrive.setup;
   if (S) S.garageRig(on && inCar() ? built.car : null); // your wheel in the show car while you sit in it
-  if (U.panel.visible) { // placed from where your head really is: just above the halo, straight ahead (the car faces -z), turned to you
-    const hl = built.G.worldToLocal(KB.xrHead().clone());
-    if (!U.anchor || U.anchor.distanceTo(hl) > 0.35) { U.anchor = hl; U.panel.position.set(hl.x, hl.y + 0.24, hl.z - 0.95); }
-    U.panel.lookAt(KB.xrHead());
+  if (U.panel.visible) { // from where your head really is: just above the halo, straight ahead along the car (it faces the garage's -z), turned to you
+    const head = KB.xrHead();
+    if (!U.anchor || U.anchor.distanceTo(head) > 0.35) {
+      U.anchor = head.clone(); const fwd = new THREE.Vector3(0, 0, -1).transformDirection(built.G.matrixWorld); fwd.y = 0; fwd.normalize();
+      U.panel.position.copy(head).addScaledVector(fwd, 0.95); U.panel.position.y = head.y + 0.24;
+    }
+    U.panel.lookAt(head);
   } else U.anchor = null;
   if (!on) return;
   if (U.panel.visible) {
@@ -1081,6 +1084,7 @@ function frame(dt) {
 function sessionEnded() { TURN = null; win.placed = false; frozenYaw = null; lastAnchor.set(1e9, 0, 0); App.placingWindow = false; OFF = null; BASE = null; offFor = null; settle = 0; }
 
 window.KBGarage = { frame, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
+  carDbg: () => { if (!built) return 'not built'; const P = built.carUI.panel, h = KB.xrHead(); return `in car ${inCar()} · shown ${carShown()} · panel ${P.visible ? 'on' : 'off'} in scene ${!!P.parent} · ${P.position.distanceTo(h).toFixed(2)} m from you`; },
   setLook, look: () => look_, seatAt, carSelect, uiSelect, inCar, getOutOfCar, seated: () => spot && spot.seat != null ? spot.seat : -1,
   pokerAnchor: () => built && built.casino.anchor, pokerGeo: POKER, chairR: CHAIR_R, seatSpot, stencil: outsideWindow,
   snapTurn, roaming: () => !!(spot && spot.free && App.env === 'garage'), pickSeat, group: () => built && built.G, setLift, lift: () => lift, fitHeight, hoverSeat: () => (seatsShown() ? hoverSeat : -1),
