@@ -1,4 +1,4 @@
-# Diagnostic: what the live Workers report for circuit weather and saved circuit outlines (pitside vs the old kerbside).
+# Diagnostic: the live friends and rooms service (src/social.js) answers from a headset.
 name: Check data
 on:
   workflow_dispatch:
@@ -10,13 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          UA="Mozilla/5.0 (X11; Linux x86_64; Quest 3) OculusBrowser/38.0"
-          for H in pitside.jor134.workers.dev kerbside.jor134.workers.dev; do
-            echo "=== $H /weather"; curl -sS -A "$UA" "https://$H/weather" | head -c 2500; echo
-            echo "=== $H /tracks"; curl -sS -A "$UA" "https://$H/tracks" | head -c 1500; echo
-          done
-          echo "=== mic.html"; curl -sS -o /dev/null -w "%{http_code} %{content_type}\n" -A "$UA" "https://pitside.jor134.workers.dev/mic.html"; curl -sS -A "$UA" "https://pitside.jor134.workers.dev/hang.js" | grep -c "mic.html"
-          echo "=== Jolpica"; curl -sS -A kerbside-relay "https://api.jolpi.ca/ergast/f1/2026/races/?limit=100" | head -c 300; echo
-          echo "=== geocode Yas Marina"; curl -sS "https://geocoding-api.open-meteo.com/v1/search?name=Yas%20Marina&count=3" | head -c 400; echo
-# rerun 1796359517
-# rerun2
+          UA="Mozilla/5.0 (X11; Linux x86_64; Quest 3) OculusBrowser/38.0"; U="https://pitside.jor134.workers.dev/api/social"; K="key=ps-RW74y85U91u8"
+          A='{"k":"00000000000000000000000000000001","name":"CheckA","room":"QQQQ","open":1,"host":1,"n":1,"what":"test"}'
+          echo "=== hello A"; curl -sS -A "$UA" -X POST "$U/hello?$K" -H 'content-type: application/json' -d "$A"; echo
+          echo "=== hello B"; curl -sS -A "$UA" -X POST "$U/hello?$K" -H 'content-type: application/json' -d '{"k":"00000000000000000000000000000002","name":"CheckB"}'; echo
+          echo "=== search"; curl -sS -A "$UA" -X POST "$U/search?$K" -H 'content-type: application/json' -d '{"k":"00000000000000000000000000000002","name":"checka"}'; echo
+          echo "=== forget"; for n in 1 2; do curl -sS -A "$UA" -X POST "$U/forget?$K" -H 'content-type: application/json' -d "{\"k\":\"0000000000000000000000000000000$n\"}"; done; echo
