@@ -161,8 +161,20 @@ function onMsg(m) {
 }
 
 /* ---------------- Voice ---------------- */
-async function startMic() {
-  if (H.mic) return;
+// One request at a time: a second tap while the first is still waiting reuses it (two waiting requests used to pile up).
+let micAsk = null;
+function startMic() {
+  if (H.mic) return Promise.resolve();
+  if (micAsk) return micAsk;
+  const t0 = performance.now();
+  micAsk = startMicOnce().finally(() => {
+    micAsk = null;
+    window.KBLog && KBLog('mic request finished after ' + Math.round(performance.now() - t0) + ' ms: ' + (H.mic ? 'on' : (H.micErrName || H.micErr || 'no mic')));
+    if (H.mic) { UI.render(); drawXrPanel(); }
+  });
+  return micAsk;
+}
+async function startMicOnce() {
   H.micErr = '';
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { H.micErr = 'This browser can’t use a microphone here.'; return; }
   try {
@@ -201,9 +213,14 @@ async function enableMic() {
   if (H.mic) return true;
   // (ending the VR session to make room for the prompt closes the store app, so it doesn't: the Quest shows its own
   // system prompt for the app's first request, as in You Can't Hide)
-  try { const st = navigator.permissions && await navigator.permissions.query({ name: 'microphone' }); window.KBLog && KBLog('mic permission: ' + (st ? st.state : '?')); } catch (e) { /* not supported */ }
-  toast('Asking for the microphone…', 4000);
-  const slow = setTimeout(() => { if (!H.mic) toast('The Quest can’t show the microphone prompt inside the app. Open pitside.jor134.workers.dev/mic.html in the Quest browser once and allow it there; voice then works here.', 15000); }, 4000);
+  let perm = '?';
+  try { const st = navigator.permissions && await navigator.permissions.query({ name: 'microphone' }); perm = st ? st.state : '?'; window.KBLog && KBLog('mic permission: ' + perm + (micAsk ? ' (a request is already waiting)' : '')); } catch (e) { /* not supported */ }
+  toast('Asking for the microphone…', 6000);
+  // "granted" here is the website's permission. If the request still hangs, it's the app's own Android permission that's
+  // missing, and the Quest won't show that prompt inside VR: it's switched on in the Quest's settings instead.
+  const slow = setTimeout(() => { if (!H.mic) toast(perm === 'granted'
+    ? 'The microphone is still blocked for the PitSide app. In the Quest’s Settings, open Privacy & safety > App permissions > Microphone, switch PitSide on, then reopen PitSide.'
+    : 'The Quest can’t show the microphone prompt inside the app. Open pitside.jor134.workers.dev/mic.html in the Quest browser once and allow it there; voice then works here.', 20000); }, 7000);
   await startMic(); clearTimeout(slow);
   window.KBLog && KBLog('mic: ' + (H.mic ? 'on' : 'not available: ' + (H.micErr || '?') + (H.micErrName ? ' (' + H.micErrName + ')' : '')));
   if (!H.mic) toast(H.micErr || 'No microphone.', 8000);
