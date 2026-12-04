@@ -22,7 +22,7 @@ window.KBUnlock = (() => {
     window.KBLog && KBLog('unlock: ' + U.status());
   }
   // one line for Debug info: what the unlock can see (shown in the log, never to players)
-  U.status = () => 'store ' + (U.store ? 'yes' : 'no') + ' · Meta user id ' + (U.uid ? 'yes (' + U.uid.length + ' digits, ' + (U.uidType || '?') + ')' : 'NO (Data Use Checkup: User ID not approved yet?)') + ' · gate ' + U.gate
+  U.status = () => 'store ' + (U.store ? 'yes' : 'no') + ' · Meta user id ' + (U.uid ? (/^\d{5,25}$/.test(U.uid) ? 'yes' : 'INVALID') + ' (' + U.uid.length + ' chars, ' + (U.uidType || '?') + ', raw ' + (U.uidRaw || '?') + ')' : 'NO (Data Use Checkup: User ID not approved yet?)') + ' · gate ' + U.gate
     + ' · owned ' + U.owned + (U.check ? ' · Meta check: ' + U.check + (U.check === 'not set up' ? ' (META_APP_SECRET missing on the Worker)' : '') : '') + (U.store && !U.id ? ' · NO id tag (Worker secrets missing, or no user id)' : '') + (U.trial ? ' · free session ' + U.trial : '') + (U.devicePurchase != null ? ' · headset sees purchase ' + U.devicePurchase : '') + (U.dev ? ' · dev unlock on' : '') + (U.err ? ' · error: ' + U.err : '');
   U.ready = (async () => {
     const q = new URLSearchParams(location.search), code = q.get('dev');
@@ -35,6 +35,8 @@ window.KBUnlock = (() => {
         try {
           if (U.svc.getLoggedInUserId) {
             const raw = await U.svc.getLoggedInUserId(); U.uidType = typeof raw;
+            try { U.uidRaw = typeof raw === 'object' && raw ? JSON.stringify(raw).slice(0, 120) + ' keys:' + Object.keys(raw).join(',') : String(raw).slice(0, 40); } catch (e) { U.uidRaw = '?'; }
+            window.KBLog && KBLog('Meta getLoggedInUserId returned ' + U.uidType + ': ' + U.uidRaw);
             if (typeof raw === 'number' && !Number.isSafeInteger(raw)) U.err = 'Meta user id came as a number too big for JavaScript (' + raw + '): it may be off by a few digits';
             const id = typeof raw === 'bigint' ? raw.toString() : String(raw); if (id && id !== '0') U.uid = id;
           }
