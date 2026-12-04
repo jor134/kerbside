@@ -249,8 +249,11 @@ async function loadSpa(G, plain) {
       g.setIndex(new THREE.BufferAttribute(read(p.indices), 1));
       const ti = md.pbrMetallicRoughness.baseColorTexture, draw = (md.extras || {}).draw;
       const mat = KBMat({ map: ti ? tex[ti.index] : null, color: 0xffffff, side: THREE.DoubleSide }, 'matte');
-      if (draw === 'cutout') mat.alphaTest = 0.5; // trees, fences, frames
-      if (draw === 'overlay') { mat.transparent = true; mat.depthWrite = false; mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2; } // kerbs and markings painted over the ground
+      // In the headset the scene is drawn over passthrough, and any pixel left with alpha under 1 lets your real room show
+      // through. Cut-out trees kept their texture's partial alpha (and the sky behind them is drawn later, so never fills
+      // it in): your room showed through the leaves. They now write full alpha, and the painted-over kerbs leave it alone.
+      if (draw === 'cutout') { mat.alphaTest = 0.5; mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n\tdiffuseColor.a = 1.0;'); }; mat.customProgramCacheKey = () => 'cutout-opaque'; } // trees, fences, frames
+      if (draw === 'overlay') { mat.transparent = true; mat.depthWrite = false; mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.SrcAlphaFactor; mat.blendDst = THREE.OneMinusSrcAlphaFactor; mat.blendSrcAlpha = THREE.ZeroFactor; mat.blendDstAlpha = THREE.OneFactor; mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2; } // kerbs and markings painted over the ground
       outsideWindow(mat);
       spa.add(new THREE.Mesh(g, mat));
     }
