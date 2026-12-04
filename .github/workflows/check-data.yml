@@ -1,0 +1,19 @@
+# Diagnostic: what the live Workers report for circuit weather and saved circuit outlines (pitside vs the old kerbside).
+name: Check data
+on:
+  workflow_dispatch:
+  push:
+    branches: [quest-store]
+    paths: ['.github/workflows/check-data.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          UA="Mozilla/5.0 (X11; Linux x86_64; Quest 3) OculusBrowser/38.0"
+          for H in pitside.jor134.workers.dev kerbside.jor134.workers.dev; do
+            echo "=== $H /weather"; curl -sS -A "$UA" "https://$H/weather" | head -c 2500; echo
+            echo "=== $H /tracks"; curl -sS -A "$UA" "https://$H/tracks" | head -c 1500; echo
+          done
+          echo "=== Jolpica"; curl -sS -A kerbside-relay "https://api.jolpi.ca/ergast/f1/2026/races/?limit=100" | head -c 300; echo
+          echo "=== geocode Yas Marina"; curl -sS "https://geocoding-api.open-meteo.com/v1/search?name=Yas%20Marina&count=3" | head -c 400; echo
