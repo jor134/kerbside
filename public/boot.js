@@ -83,18 +83,5 @@
   // index.html (enterXR): stop drawing the card and hand the session over to three.js
   B.take = function () { B.taken = true; return B.session; };
   // the packaged app counts the icon tap as the user's action, so this succeeds there; a browser tab refuses it
-  // The Quest can't show the microphone prompt once the app is inside VR (the request just waits). So, until it has been
-  // answered once, ask before going in: the prompt shows first, then the session starts. Bounded, so a prompt that
-  // can't appear never holds up the start for long; once allowed (or refused) it's never asked here again.
-  function micFirst() {
-    var asked = false; try { asked = localStorage.getItem('ps_micAsked') === '1'; } catch (e) { }
-    if (asked || !navigator.permissions || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.resolve();
-    return navigator.permissions.query({ name: 'microphone' }).then(function (st) {
-      if (st.state !== 'prompt') return;
-      try { localStorage.setItem('ps_micAsked', '1'); } catch (e) { }
-      var ask = navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(function (m) { m.getTracks().forEach(function (t) { t.stop(); }); }, function () { });
-      return Promise.race([ask, new Promise(function (r) { setTimeout(r, 12000); })]);
-    }).catch(function () { });
-  }
-  B.auto = micFirst().then(function () { return B.start(); }).catch(function () { });
+  B.auto = B.start().catch(function () { });
 })();
