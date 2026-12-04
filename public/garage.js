@@ -132,6 +132,15 @@ function build() {
       box(G, 0.45, Ht, 0.45, x + sx * 4.5, Ht / 2, Dfront, M.wall);
     }
   }
+  // the pit building's face, dressed like Spa's: red-framed glazed floor above the garages (also above yours), a light
+  // cladding parapet on the roof edge (textures: models/track/kit, from the Spa model; KBKit in index.html)
+  if (window.KBKit) {
+    const K = KBKit.panels(), I = new THREE.Matrix4(), zf = Dfront - 0.03;
+    box(G, W, 2.2, 12.6, 0, Ht + 1.1, Dfront + 6.3, M.dark); box(G, W, 0.25, 13, 0, Ht + 2.3, Dfront + 6.5, M.roof);
+    K.wall('pitupper', I, -L / 2, zf, L / 2, zf, Ht, Ht + 2.2, 9 * 16 / 10, 2.2);
+    K.wall('cladding', I, -L / 2, zf - 0.02, L / 2, zf - 0.02, Ht + 2.2, Ht + 2.75, 2.5, 0.55);
+    const face = K.meshes(); face.traverse(o => { if (o.material) outsideWindow(o.material); }); G.add(face);
+  }
   // your team's pitwall stand on the wall: platform, roof and a row of screens
   const S = STAND;
   box(G, 7.4, 0.2, 1.9, 0, S.floor - 0.1, Z.wall + 0.55, M.steel);

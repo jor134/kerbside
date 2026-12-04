@@ -917,20 +917,41 @@ function computeViewpoints(tr) {
 
 /* ---- Grandstands, pit building and surrounding buildings (procedural) ---- */
 let scenery = null;
-const standMat = KBMat({ color: 0x7d8c99 }, 'satin');
-const roofMat = KBMat({ color: 0xeef0f1 }, 'metal');
-const bldgMat = KBMat({ color: 0xe4e6e7 }, 'satin');
-const glassMat = KBMat({ color: 0x4a5a66 }, 'glass');
+// Built from flat panels textured with the Spa model's own building textures (models/track/kit, from tools/kit_textures.py),
+// so grandstands, the pit building and the town look like the Spa scenery around the garage. KBKit is shared with garage.js.
+window.KBKit = (() => {
+  const loader = new THREE.TextureLoader(), tex = {}, mats = {};
+  const t = n => tex[n] || (tex[n] = (() => { const x = loader.load('models/track/kit/' + n + '.jpg'); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 4; return x; })());
+  const mat = n => mats[n] || (mats[n] = KBMat({ map: t(n), color: 0xffffff, side: THREE.DoubleSide }, n === 'pitupper' || n === 'wintall' ? 'satin' : 'matte'));
+  // collects textured quads per texture; m places them; u/v are texture repeats across the panel
+  function panels() {
+    const L = {}, v = new THREE.Vector3();
+    const quad = (key, m, a, b, c, d, ur, vr) => {
+      const e = L[key] || (L[key] = { p: [], uv: [] });
+      for (const [q, u, w] of [[a, 0, 0], [b, ur, 0], [c, ur, vr], [a, 0, 0], [c, ur, vr], [d, 0, vr]]) { v.set(q[0], q[1], q[2]).applyMatrix4(m); e.p.push(v.x, v.y, v.z); e.uv.push(u, w); }
+    };
+    // an upright wall from (x0,z0) to (x1,z1), y0..y1, the texture repeating every tu metres across and tv up
+    const wall = (key, m, x0, z0, x1, z1, y0, y1, tu, tv) => quad(key, m, [x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], Math.hypot(x1 - x0, z1 - z0) / tu, (y1 - y0) / tv);
+    const flat = (key, m, x0, x1, z0, z1, y, tu, tv) => quad(key, m, [x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], (x1 - x0) / tu, (z1 - z0) / (tv || tu));
+    const block = (side, top, m, x0, x1, z0, z1, y0, y1, tu, tv, tt) => {
+      wall(side, m, x0, z0, x1, z0, y0, y1, tu, tv); wall(side, m, x1, z1, x0, z1, y0, y1, tu, tv);
+      wall(side, m, x1, z0, x1, z1, y0, y1, tu, tv); wall(side, m, x0, z1, x0, z0, y0, y1, tu, tv);
+      if (top) flat(top, m, x0, x1, z0, z1, y1, tt || 4);
+    };
+    const meshes = () => { const g = new THREE.Group(); for (const key of Object.keys(L)) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(L[key].p, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(L[key].uv, 2)); geo.computeVertexNormals(); g.add(new THREE.Mesh(geo, mat(key))); } return g; };
+    return { quad, wall, flat, block, meshes };
+  }
+  return { tex: t, mat, panels };
+})();
 function seeded(seed) {
   let a = (seed >>> 0) || 1;
   return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 function buildScenery(tr) {
   const hw = Math.max(7, tr.extent * 0.0034), clear = hw + 10;
-  const lists = { stand: [], roof: [], bldg: [], glass: [] }, taken = [], v = new THREE.Vector3();
+  const K = KBKit.panels(), taken = [], v = new THREE.Vector3();
   const free = (x, z, r) => taken.every(t => Math.hypot(t.x - x, t.z - z) > t.r + r);
   const trackDist = (x, z) => { v.set(x, 0, z); return tr.nearest(v, -1)[1]; };
-  const box = (list, w, h, d, x, y, z, m) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); g.applyMatrix4(m); list.push(g); };
   const frameAt = (i, side, dist) => {
     const out = tr.nrm[i].clone().multiplyScalar(side), xa = new THREE.Vector3(out.z, 0, -out.x);
     const o = tr.pts[i].clone().addScaledVector(out, dist);
@@ -945,24 +966,37 @@ function buildScenery(tr) {
     return free(o.x + out.x * depth / 2, o.z + out.z * depth / 2, Math.max(len, depth) / 2);
   };
   const reserve = (o, out, depth, len) => taken.push({ x: o.x + out.x * depth / 2, z: o.z + out.z * depth / 2, r: Math.max(len, depth) / 2 + 6 });
+  // Spa-style covered grandstand: seated tiers, steel-truss ends and back, a corrugated roof on columns
   const grandstand = (i, side, len) => {
     const tiers = 6, step = 3, rise = 1.7, depth = tiers * step + 2, dist = clear + 2;
     if (!clearFootprint(i, side, dist, len, depth)) return false;
-    const { m, o, out } = frameAt(i, side, dist);
-    for (let k = 0; k < tiers; k++) { const h = (k + 1) * rise; box(lists.stand, len, h, step, 0, h / 2, k * step + step / 2, m); }
-    const roofY = tiers * rise + 4.5;
-    box(lists.roof, len + 2, 0.6, tiers * step + 3, 0, roofY, tiers * step / 2, m);
-    for (const a of [-0.45, 0, 0.45]) box(lists.roof, 0.8, roofY, 0.8, a * len, roofY / 2, tiers * step + 0.5, m);
+    const { m, o, out } = frameAt(i, side, dist), h = len / 2;
+    for (let k = 0; k < tiers; k++) {
+      const y0 = k * rise, y1 = y0 + rise, z0 = k * step, z1 = z0 + step;
+      K.wall('seats', m, -h, z0, h, z0, y0, y1, 3, rise); // the seat rows, facing the track
+      K.flat('seats', m, -h, h, z0, z1, y1, 3, step);
+    }
+    const top = tiers * rise, roofY = top + 4.5;
+    K.wall('truss2', m, h, -0.5, h, depth, 0, roofY, 6, 6); K.wall('truss2', m, -h, depth, -h, -0.5, 0, roofY, 6, 6); // ends
+    K.wall('truss', m, h, depth, -h, depth, 0, roofY, 6, 6); // back
+    K.flat('cladding', m, -h - 1, h + 1, -2, depth + 0.5, roofY, 3, 3); K.flat('metal', m, -h - 1, h + 1, -2, depth + 0.5, roofY + 0.4, 3, 3);
+    K.wall('metal', m, -h - 1, -2, h + 1, -2, roofY, roofY + 0.4, 2, 0.4); // roof edge
+    for (let x = -h; x <= h + 0.1; x += Math.max(12, len / Math.round(len / 18))) K.block('metal', null, m, x - 0.3, x + 0.3, depth - 0.8, depth - 0.2, top, roofY, 1, 2);
     reserve(o, out, depth, len);
     return true;
   };
+  // the pit building: Spa's red-framed garage fronts below, the glazed floor above, a control tower at one end
   const pitBuilding = (side, len) => {
     const depth = 18, dist = clear + 4;
     if (!clearFootprint(0, side, dist, len, depth)) return false;
-    const { m, o, out } = frameAt(0, side, dist);
-    box(lists.bldg, len, 6, depth, 0, 3, depth / 2, m);
-    box(lists.glass, len - 4, 3, depth - 4, 0, 7.5, depth / 2, m);
-    box(lists.bldg, len, 1, depth, 0, 9.5, depth / 2, m);
+    const { m, o, out } = frameAt(0, side, dist), h = len / 2;
+    K.wall('pitfront', m, -h, 0, h, 0, 0, 6, 12, 6);
+    K.wall('pitupper', m, -h, 0, h, 0, 6, 10, 16, 4);
+    K.wall('tiles', m, h, 0, h, depth, 0, 10, 6, 5); K.wall('tiles', m, -h, depth, -h, 0, 0, 10, 6, 5); K.wall('tiles', m, h, depth, -h, depth, 0, 10, 6, 5);
+    K.flat('metal', m, -h - 0.5, h + 0.5, -1.5, depth, 10, 3, 3); K.wall('cladding', m, -h - 0.5, -1.5, h + 0.5, -1.5, 9.4, 10, 3, 0.6);
+    const tx = -h + 10; // control tower
+    K.block('winband', 'metal', m, tx - 6, tx + 6, 2, 14, 10, 18, 10, 4, 4);
+    K.block('pitupper', 'metal', m, tx - 7, tx + 7, 1, 15, 18, 23, 14, 5, 4);
     reserve(o, out, depth, len);
     return true;
   };
@@ -972,34 +1006,45 @@ function buildScenery(tr) {
   // A grandstand on the outside of each featured corner.
   for (const vp of App.viewpoints) {
     if (vp.idx === 0) continue;
-    const side = -(Math.sign(tr.curv[vp.idx]) || 1);
-    grandstand(vp.idx, side, 90) || grandstand(vp.idx, side, 50);
+    const s = -(Math.sign(tr.curv[vp.idx]) || 1);
+    grandstand(vp.idx, s, 90) || grandstand(vp.idx, s, 50);
   }
-  // Surrounding buildings, placed the same way every time for a given circuit.
+  // Surrounding buildings, placed the same way every time for a given circuit: Spa's stone, brick and window facades,
+  // pitched red or slate roofs on the low ones, flat metal roofs on the tall ones.
   const key = String(tr.circuitKey ?? Math.round(tr.length));
   let h0 = 2166136261; for (const ch of key) h0 = Math.imul(h0 ^ ch.charCodeAt(0), 16777619);
   const R = seeded(h0);
+  const FACADES = [['winwhite', 6, 6], ['wintall', 8, 4], ['winband', 12, 6], ['stonewin', 8, 4], ['stone', 4, 4], ['brick', 3, 3]];
   const hx = (tr.w + tr.extent * 0.1) / 2 - 15, hz = (tr.d + tr.extent * 0.1) / 2 - 15;
   const target = Math.min(80, 30 + Math.round(tr.extent / 150));
   let placed = 0;
   for (let a = 0; a < 700 && placed < target; a++) {
     const x = (R() * 2 - 1) * hx, z = (R() * 2 - 1) * hz;
-    const w = 18 + R() * 45, d = 18 + R() * 45, h = 6 + R() * R() * 38, r = Math.hypot(w, d) / 2;
+    const w = 18 + R() * 45, d = 18 + R() * 45, ht = 6 + R() * R() * 38, r = Math.hypot(w, d) / 2;
     if (!free(x, z, r + 4)) continue;
     v.set(x, 0, z);
     const [ni, nd] = tr.nearest(v, -1);
     if (nd < clear + r + 6) continue;
     const yaw = Math.atan2(tr.tan[ni].x, tr.tan[ni].z) + (R() < 0.3 ? Math.PI / 4 : 0);
     const m = new THREE.Matrix4().makeRotationY(yaw).setPosition(x, tr.pts[ni].y, z);
-    box(lists.bldg, w, h, d, 0, h / 2, 0, m);
-    if (h > 16) box(lists.glass, w + 0.3, 1.6, d + 0.3, 0, h * 0.62, 0, m);
+    const [fk, tu, tv] = ht > 16 ? FACADES[Math.floor(R() * 3)] : FACADES[Math.floor(R() * FACADES.length)];
+    const W2 = w / 2, D2 = d / 2;
+    K.block(fk, ht > 14 ? 'metal' : null, m, -W2, W2, -D2, D2, 0, ht, tu, tv, 3);
+    if (ht <= 14) { // pitched roof along the long side, gable ends
+      const rk = R() < 0.5 ? 'roofred' : 'slate', alongX = w >= d, rh = Math.min(w, d) * 0.3;
+      if (alongX) {
+        K.quad(rk, m, [-W2, ht, -D2], [W2, ht, -D2], [W2, ht + rh, 0], [-W2, ht + rh, 0], w / 3, Math.hypot(D2, rh) / 3);
+        K.quad(rk, m, [W2, ht, D2], [-W2, ht, D2], [-W2, ht + rh, 0], [W2, ht + rh, 0], w / 3, Math.hypot(D2, rh) / 3);
+        for (const sx of [-1, 1]) K.quad(fk, m, [sx * W2, ht, -D2], [sx * W2, ht, D2], [sx * W2, ht + rh, 0], [sx * W2, ht + rh, 0], d / tu, rh / tv);
+      } else {
+        K.quad(rk, m, [W2, ht, -D2], [W2, ht, D2], [0, ht + rh, D2], [0, ht + rh, -D2], d / 3, Math.hypot(W2, rh) / 3);
+        K.quad(rk, m, [-W2, ht, D2], [-W2, ht, -D2], [0, ht + rh, -D2], [0, ht + rh, D2], d / 3, Math.hypot(W2, rh) / 3);
+        for (const sz of [-1, 1]) K.quad(fk, m, [-W2, ht, sz * D2], [W2, ht, sz * D2], [0, ht + rh, sz * D2], [0, ht + rh, sz * D2], w / tu, rh / tv);
+      }
+    }
     taken.push({ x, z, r }); placed++;
   }
-  const geos = {};
-  for (const k of Object.keys(lists)) if (lists[k].length) geos[k] = mergeGeos(lists[k]);
-  const mats = { stand: standMat, roof: roofMat, bldg: bldgMat, glass: glassMat };
-  const make = () => { const g = new THREE.Group(); for (const k of Object.keys(geos)) g.add(new THREE.Mesh(geos[k], mats[k])); return g; };
-  return { model: make(), real: make() };
+  return { model: K.meshes(), real: K.meshes() };
 }
 
 App.scenery = store.get('scenery', true);
@@ -1015,7 +1060,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; }
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '30';
+const GARAGE_VER = '31';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
