@@ -522,8 +522,10 @@ function xrInput(frame) {
     D.xrButtons[side + 'b'] = by; D.xrButtons[side + 's'] = st;
   }
   D.handsDriving = res.hands; // hand tracking has no grip buttons: gears stay automatic
-  const useWheel = (cfg.quest === 'wheel' || res.hands) && gotL && gotR;
-  if (useWheel) {
+  const wantWheel = cfg.quest === 'wheel' || res.hands;
+  if (wantWheel && cockpit.rig.visible && D.view === 'cockpit') { // the wheel is there: only hands locked on its grips turn it
+    const a = wheelHands(); D.wheelAngle = a; res.steer = clamp(-a / 1.15, -1, 1); res.wheel = true;
+  } else if (wantWheel && gotL && gotR) { // other views: hold both hands up like on a wheel
     const f = KB.xrForward(), right = new THREE.Vector3(-f.z, 0, f.x);
     const d = xrPos.r.clone().sub(xrPos.l);
     const ang = Math.atan2(d.y, Math.max(0.05, d.dot(right)));
@@ -1055,7 +1057,27 @@ function autoFitWheel() {
   if (D.state === 'lights' && (D.lightsT || 0) > 0.8 && fitNow(true)) { D.wheelFitted = true; toast('Wheel set to your hands.', 2000); }
 }
 function gripWorld(side, out) { const sx = side === 'l' ? 1 : -1; /* facing the nose (+z), your left is +x */ return out.set(sx * 0.14, 0, -0.03).applyMatrix4(wheel.matrixWorld); }
+/* Steering with the wheel: it turns only with hands locked on its grips. Grabbing doesn't jerk it: from the moment the
+   set of locked hands changes, the wheel follows how far they turn round its centre (both hands: the line between them;
+   one hand: that hand round the centre). Let go and it stays where you left it. */
+const WG = { held: 0, key: '', base: 0, at: 0 }, _wc = new THREE.Vector3(), _wx = new THREE.Vector3(), _wy = new THREE.Vector3(), _wv = new THREE.Vector3();
+function wheelHands() {
+  if (D.state === 'lights' || D.state === 'menu') { WG.held = 0; WG.key = ''; }
+  const key = (gripLock.l ? 'l' : '') + (gripLock.r ? 'r' : '');
+  if (!key) { WG.key = ''; return WG.held; }
+  const rig = wheel.parent; rig.updateWorldMatrix(true, false); wheel.updateWorldMatrix(true, false);
+  const t = WHEEL.tilt, e = rig.matrixWorld.elements;
+  _wx.set(e[0], e[1], e[2]).normalize(); // the wheel's own left-right and up, before it's turned
+  _wy.set(0, Math.cos(t), Math.sin(t)).transformDirection(rig.matrixWorld);
+  _wc.setFromMatrixPosition(wheel.matrixWorld);
+  if (key === 'lr') _wv.copy(xrPos.l).sub(xrPos.r); else _wv.copy(xrPos[key]).sub(_wc);
+  const ang = Math.atan2(_wv.dot(_wy), _wv.dot(_wx));
+  if (key !== WG.key) { WG.key = key; WG.base = WG.held; WG.at = ang; }
+  WG.held = clamp(WG.base - wrapA(ang - WG.at), -2.3, 2.3);
+  return WG.held;
+}
 function updateGripLock() {
+  if (KB.modelGroup) KB.modelGroup.updateMatrixWorld(true);
   wheel.updateWorldMatrix(true, false);
   const on = cockpit.rig.visible && renderer.xr.isPresenting && D.view === 'cockpit';
   for (const side of ['l', 'r']) {
@@ -1648,11 +1670,12 @@ function frame(dt, xrFrame) {
     if (cockpit.rig.visible) drawDash();
   }
   // render
-  updateCockpit(); updateGripLock();
+  updateCockpit();
   if (xr) {
     KB.setGhostPost(null);
     const full = fullSizeXR();
     if (full) placeWorldXR(dt);
+    updateGripLock(); // after the world is placed for this frame: before, the wheel's position was a frame behind the car (a metre at racing speed), so hands never locked on
     if (hudMesh.visible) placeHud();
     xrMenuMesh.visible = D.xrMenu;
     updateVignette(dt);

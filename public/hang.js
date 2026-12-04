@@ -618,6 +618,7 @@ function drawXrPanel() {
   const c = pc.getContext('2d'), hits = [];
   c.clearRect(0, 0, PW, PH);
   KB.rr(c, 0, 0, PW, PH, 22); c.fillStyle = 'rgba(32,38,43,0.95)'; c.fill();
+  if (H.nameEdit != null) { drawNameEditor(c, hits); pHits = hits; ptex.needsUpdate = true; return; }
   c.fillStyle = '#E9E6DF'; c.font = '700 40px "Barlow Condensed", sans-serif'; c.textBaseline = 'alphabetic';
   c.fillText('Room ' + H.code, 24, 52);
   c.font = '500 22px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
@@ -630,6 +631,7 @@ function drawXrPanel() {
     c.fillStyle = bl ? '#6E7A80' : '#E9E6DF'; c.font = '600 26px "Barlow Condensed"';
     c.fillText(p.name + (mine ? ' (you)' : '') + (p.id === H.host ? ' · host' : '') + (bl ? ' · blocked' : ''), 42, y + 26, 240);
     if (!mine) hits.push({ x: 18, y, w: 362, h: 34, fn: () => { H.sel = H.sel === p.id ? null : p.id; H.repArm = 0; } }); // pick someone to block, report or remove
+    else hits.push({ x: 18, y, w: 270, h: 34, fn: () => { H.nameEdit = me.name || ''; H.sel = null; } }); // your own name: tap to change it
     const muted = mine ? (H.muted || !H.mic) : p.muted;
     const lvl = mine ? (H.micLevel && !H.muted ? H.micLevel() : 0) : (H.audio.get(p.id) ? H.audio.get(p.id).level() : 0);
     c.fillStyle = muted ? '#D2342B' : lvl > 0.12 ? '#4F7D45' : '#3A454C';
@@ -654,8 +656,29 @@ function drawXrPanel() {
     btn(400, 206, 216, 'Leave room', false, () => leave());
   }
   c.font = '400 18px Barlow'; c.fillStyle = '#94A1A8';
-  c.fillText(H.peers.length > 1 ? 'Tap a name to block, report' + (isHost() ? ' or remove them' : ' them') + ' · X: mute' : 'X button: mute or unmute', 24, PH - 18);
+  if (!me.name) { c.fillStyle = '#F2B233'; c.fillText('Tap your name to change it', 24, PH - 42); c.fillStyle = '#94A1A8'; }
+  c.fillText(H.peers.length > 1 ? 'Tap your name to change it · tap others to block, report' + (isHost() ? ' or remove them' : ' them') + ' · X: mute' : 'X button: mute or unmute', 24, PH - 18);
   pHits = hits; ptex.needsUpdate = true;
+}
+// Your name, typed in the headset on the room panel's own keyboard (the page's name box can't be reached in VR)
+const NAME_KEYS = ['QWERTYUIOP', 'ASDFGHJKL⌫', 'ZXCVBNM-.\'', '1234567890'];
+function drawNameEditor(c, hits) {
+  const f = H.nameEdit;
+  const key = (x, y, w, label, fn, hot) => {
+    const hv = pHover && pHover.x >= x && pHover.x <= x + w && pHover.y >= y && pHover.y <= y + 50;
+    KB.rr(c, x, y, w, 50, 10); c.fillStyle = hot ? '#D2342B' : hv ? '#46525A' : '#2F383E'; c.fill();
+    c.fillStyle = '#E9E6DF'; c.font = '600 26px "Barlow Condensed"'; c.textAlign = 'center'; c.fillText(label, x + w / 2, y + 34, w - 8); c.textAlign = 'left';
+    hits.push({ x, y, w, h: 50, fn });
+  };
+  KB.rr(c, 12, 12, PW - 24, 50, 10); c.fillStyle = '#0d1114'; c.fill();
+  c.font = '600 30px "Barlow Condensed"'; c.fillStyle = f ? '#E9E6DF' : '#6E7A80'; c.fillText(f ? f + '▏' : 'Type your name (shown above your avatar)', 26, 47, PW - 60);
+  const add = ch => { if (H.nameEdit.length >= 16) return; const cap = !H.nameEdit || / $/.test(H.nameEdit); H.nameEdit += /[A-Z]/.test(ch) && !cap ? ch.toLowerCase() : ch; };
+  NAME_KEYS.forEach((row, r) => [...row].forEach((ch, i) => key(12 + i * 62, 70 + r * 56, 58, ch, () => { if (ch === '⌫') H.nameEdit = H.nameEdit.slice(0, -1); else add(ch); })));
+  const y = 296;
+  key(12, y, 190, 'space', () => { if (H.nameEdit && !/ $/.test(H.nameEdit)) add(' '); });
+  key(210, y, 120, 'Clear', () => { H.nameEdit = ''; });
+  key(338, y, 130, 'Cancel', () => { H.nameEdit = null; });
+  key(476, y, 152, 'Save', () => { me.name = H.nameEdit.trim().slice(0, 16); H.nameEdit = null; saveMe(); sendHello(); const nm = document.getElementById('hName'); if (nm) nm.value = me.name; toast(me.name ? 'You’re ' + me.name + ' in rooms now.' : 'Name cleared.', 4000); }, true);
 }
 function placePanel() {
   const ui = KB.uiMesh;

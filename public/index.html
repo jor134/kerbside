@@ -564,7 +564,7 @@ realGround.rotation.x = -Math.PI / 2; realGround.position.y = -0.4; onLayer(real
 const modelGround = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), grassMat);
 modelGround.rotation.x = -Math.PI / 2; modelGround.position.y = -0.4; modelGround.visible = false; modelGroup.add(modelGround);
 
-const asphaltMat = KBMat({ color: 0x3b4349, side: THREE.DoubleSide }, 'asphalt');
+const asphaltMat = KBMat({ color: 0x3b4349, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }, 'asphalt'); // drawn over the map ground it sits just above, never fighting it (flicker)
 const lineMat = KBMat({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, 'plastic');
 const slabMat = KBMat({ color: 0x5b8a4e }, 'matte');
 const slabEdgeMat = KBMat({ color: 0xa8916a, side: THREE.DoubleSide }, 'polished');
@@ -923,6 +923,17 @@ window.KBKit = (() => {
   const loader = new THREE.TextureLoader(), tex = {}, mats = {};
   const t = n => tex[n] || (tex[n] = (() => { const x = loader.load('models/track/kit/' + n + '.jpg'); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 4; return x; })());
   const mat = n => mats[n] || (mats[n] = KBMat({ map: t(n), color: 0xffffff, side: THREE.DoubleSide }, n === 'pitupper' || n === 'wintall' ? 'satin' : 'matte'));
+  /* The coffee-table version (LOD): no textures, each part in its texture's average colour, like a massing model. At table
+     size a texture repeats hundreds of times across a few centimetres and shimmers, and layers 40 cm apart (a roof over its
+     underside) are a fraction of a millimetre apart, too close for the headset's depth buffer: they flickered. The top
+     layers (roofs, seat rows) are also drawn with a depth bias so they always win. */
+  const flatMats = {}, TOP = { metal: -2, seats: -1, roofred: -2, slate: -2 }, UNDER = { cladding: 2, truss: 1, truss2: 1 };
+  const flatMat = n => flatMats[n] || (flatMats[n] = (() => {
+    const o = TOP[n] || UNDER[n] || 0, m = KBMat(Object.assign({ color: 0x9aa0a4, side: THREE.DoubleSide }, o ? { polygonOffset: true, polygonOffsetFactor: o, polygonOffsetUnits: o * 2 } : {}), 'matte');
+    const x = t(n), take = () => { try { const im = x.image, cv = document.createElement('canvas'); cv.width = cv.height = 8; const c = cv.getContext('2d'); c.drawImage(im, 0, 0, 8, 8); const d = c.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; } m.color.setRGB(r / 64 / 255, g / 64 / 255, b / 64 / 255); } catch (e) {} };
+    if (x.image && x.image.complete) take(); else { const iv = setInterval(() => { if (x.image && x.image.complete && x.image.naturalWidth) { clearInterval(iv); take(); } }, 300); setTimeout(() => clearInterval(iv), 30000); }
+    return m;
+  })());
   // collects textured quads per texture; m places them; u/v are texture repeats across the panel
   function panels() {
     const L = {}, v = new THREE.Vector3();
@@ -938,7 +949,7 @@ window.KBKit = (() => {
       wall(side, m, x1, z0, x1, z1, y0, y1, tu, tv); wall(side, m, x0, z1, x0, z0, y0, y1, tu, tv);
       if (top) flat(top, m, x0, x1, z0, z1, y1, tt || 4);
     };
-    const meshes = () => { const g = new THREE.Group(); for (const key of Object.keys(L)) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(L[key].p, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(L[key].uv, 2)); geo.computeVertexNormals(); g.add(new THREE.Mesh(geo, mat(key))); } return g; };
+    const meshes = table => { const g = new THREE.Group(); for (const key of Object.keys(L)) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(L[key].p, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(L[key].uv, 2)); geo.computeVertexNormals(); g.add(new THREE.Mesh(geo, table ? flatMat(key) : mat(key))); } return g; };
     return { quad, wall, flat, block, meshes };
   }
   return { tex: t, mat, panels };
@@ -1044,7 +1055,7 @@ function buildScenery(tr) {
     }
     taken.push({ x, z, r }); placed++;
   }
-  return { model: K.meshes(), real: K.meshes() };
+  return { model: K.meshes(true), real: K.meshes() }; // the table gets the simpler version (see KBKit)
 }
 
 App.scenery = store.get('scenery', true);
@@ -1236,17 +1247,27 @@ function mercPx(lat, lon, z) {
 // Ground heights from F1's own track elevation: matches the track exactly near it,
 // eases into a smooth average of the circuit's heights further out. Approximate away from the track.
 function shapeTerrain(tr, pos) {
-  const R = 40, R2 = R * R, FAR = 320, eps = 0.3;
+  // eps: how far the ground sits under the road. It was 30 cm, which showed as the road floating above the map; with the
+  // finer ground grid (SEG) it can be a few cm, and the road's depth bias (asphaltMat) covers what's left without flicker.
+  const R = 40, R2 = R * R, FAR = 320, eps = 0.06, B = 40;
   const sub = [], step = Math.max(1, Math.floor(tr.N / 200));
   for (let i = 0; i < tr.N; i += step) sub.push(tr.pts[i]);
+  const grid = new Map(), cell = (x, z) => Math.floor(x / B) + ',' + Math.floor(z / B); // track points by 40 m cell: only nearby ones are checked
+  for (const p of tr.pts) { const k = cell(p.x, p.z); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(p); }
   for (let v = 0; v < pos.count; v++) {
-    const x = pos.getX(v), z = pos.getZ(v);
+    const x = pos.getX(v), z = pos.getZ(v), cx = Math.floor(x / B), cz = Math.floor(z / B);
     let dmin2 = Infinity, hNear = 0, hLow = Infinity;
-    for (const p of tr.pts) {
-      const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
-      if (d2 < dmin2) { dmin2 = d2; hNear = p.y; }
-      if (d2 < R2 && p.y < hLow) hLow = p.y; // under crossovers, follow the lower road
+    for (let r = 1; r <= 9 && dmin2 === Infinity; r += 4) { // nearby cells first; further out only if nothing was close
+      for (let i = cx - r; i <= cx + r; i++) for (let j = cz - r; j <= cz + r; j++) {
+        const a = grid.get(i + ',' + j); if (!a) continue;
+        for (const p of a) {
+          const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
+          if (d2 < dmin2) { dmin2 = d2; hNear = p.y; }
+          if (d2 < R2 && p.y < hLow) hLow = p.y; // under crossovers, follow the lower road
+        }
+      }
     }
+    if (dmin2 === Infinity) { dmin2 = FAR * FAR * 4; for (const q of sub) { const d2 = (q.x - x) ** 2 + (q.z - z) ** 2; if (d2 < dmin2) { dmin2 = d2; hNear = q.y; } } }
     const near = hLow < Infinity ? hLow : hNear;
     let num = 0, den = 0;
     for (const q of sub) { const w = 1 / ((q.x - x) ** 2 + (q.z - z) ** 2 + 400); num += w * q.y; den += w; }
@@ -1290,7 +1311,7 @@ async function loadSatellite(tr) {
       SAT.fits[ck] = f;
     }
     const mw = tr.w + tr.extent * 0.1, md = tr.d + tr.extent * 0.1;
-    const SEG = 80, geo = new THREE.PlaneGeometry(mw, md, SEG, SEG); geo.rotateX(-Math.PI / 2);
+    const SEG = Math.min(200, Math.max(80, Math.round(Math.max(mw, md) / 14))), geo = new THREE.PlaneGeometry(mw, md, SEG, SEG); // about 14 m between ground points, so it can follow the road closely geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position, ll = [];
     for (let i = 0; i < pos.count; i++) ll.push(localToLatLon(f, pos.getX(i), pos.getZ(i)));
     let z = src.max, px, minX, minY, maxX, maxY;
@@ -1331,7 +1352,7 @@ async function loadSatellite(tr) {
     const tex = new THREE.CanvasTexture(cv);
     tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     try { cx.getImageData(0, 0, 1, 1); } catch (e) { throw new Error('This imagery source blocks use in 3D (no cross-origin access)'); }
-    const mat = new THREE.MeshBasicMaterial({ map: tex });
+    const mat = new THREE.MeshBasicMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }); // pushed back a touch: the road and kerbs always win
     shapeTerrain(tr, pos);
     SAT.tex = tex; SAT.mesh = new THREE.Mesh(geo, mat);
     SAT.realMesh = new THREE.Mesh(geo, mat); onLayer(SAT.realMesh, REAL);
@@ -3108,18 +3129,18 @@ const DRIVER_VER = '6';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '3', SCREEN_VER = '15';
+const TUT_VER = '3', SCREEN_VER = '16';
 (function loadTutorial() { // first-visit intro and the headset tour; the room screen in the garage
   const sc = document.createElement('script'); sc.src = 'tutorial.js?v=' + TUT_VER; sc.async = true; document.head.appendChild(sc);
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);
 })();
 (function loadEngine() { // race-car engine sound for your car, the cars around you, the garage straight and the table
-  const sc = document.createElement('script'); sc.src = 'engine.js?v=2'; document.head.appendChild(sc);
+  const sc = document.createElement('script'); sc.src = 'engine.js?v=3'; document.head.appendChild(sc);
 })();
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
 })();
-const DRIVE_VER = '24'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '25'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
@@ -3136,7 +3157,7 @@ document.querySelectorAll('#lookSeg button').forEach(b => b.onclick = () => setL
 $('#ptWinChk').onchange = e => setPtWindow(e.target.checked);
 refreshEnvUI();
 if (App.env === 'garage') loadGarage().catch(() => {});
-const HANG_VER = '29';
+const HANG_VER = '30';
 const POKER_VER = '24';
 let pokerLoading = null;
 window.KBLoadPoker = function loadPoker() { // poker and race bets, for people in a hangout

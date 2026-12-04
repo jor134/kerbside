@@ -981,7 +981,8 @@ export class HangRoom extends DurableObject {
         if (m.look === 'team' || m.look === 'casino') this.look = m.look;
         this.broadcast({ t: 'env', env: m.env, look: this.look || 'team' }, id);
         break;
-      case 'screen': { // the room screen in the garage: anyone can put a shared tab, a stream link or the cloud browser on it, or stop it
+      case 'screen': { // the room screen in the garage: the host puts a shared tab, a stream link or the cloud browser on it, or stops it
+        if (id !== this.host) { this.send(p.ws, { t: 'toast', msg: 'Only the room’s host can use the room screen.' }); return; } // so one owner's unlock can't become a free screen for everyone they invite
         if (m.a === 'lock') { // a lock against accidental touches: while it's on, nobody can click, change or stop the screen
           this.screenLock = m.on ? { by: id, name: p.name } : null;
           this.broadcast({ t: 'screen', s: this.screenState(), lock: this.screenLock }); return;

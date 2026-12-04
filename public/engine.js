@@ -106,5 +106,5 @@ window.KBEngine = (() => {
     for (const P of pools) if (P.last < F - 1) P.silence();
     if (mine && mineF < F - 1) mine.set(1, 0, 900);
   }
-  return { player, pool, tick, wake, ready: () => !!buf };
+  return { player, pool, tick, wake, ready: () => !!buf, ctx: () => ensure() };
 })();

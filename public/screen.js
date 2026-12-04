@@ -67,10 +67,10 @@
       b(324, 10, 300, 'Play copied link', playCopied);
       c.fillStyle = '#94A1A8'; c.font = '500 24px Barlow, sans-serif'; c.fillText('Or play a link, or share your', 640, 40); c.fillText('screen from the menu', 640, 70);
     }
-    b(12, 100, 110, 'Vol −', () => setVol(S.vol - 0.15));
+    b(12, 100, 110, 'Vol −', () => setVol(S.vol - 0.15)); S.hits[S.hits.length - 1].guestOK = true;
     c.fillStyle = '#94A1A8'; c.font = '600 26px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.fillText(Math.round(S.vol * 100) + '%', 146, 146, 44); c.textAlign = 'left';
-    b(170, 100, 110, 'Vol +', () => setVol(S.vol + 0.15));
-    b(292, 100, 170, S.mute || S.needTap ? 'Sound: off' : 'Sound: on', toggleSound, S.mute || S.needTap);
+    b(170, 100, 110, 'Vol +', () => setVol(S.vol + 0.15)); S.hits[S.hits.length - 1].guestOK = true;
+    b(292, 100, 170, S.mute || S.needTap ? 'Sound: off' : 'Sound: on', toggleSound, S.mute || S.needTap); S.hits[S.hits.length - 1].guestOK = true;
     const armed = performance.now() - S.unlockArm < 3000;
     b(474, 100, 200, S.lock ? (armed ? 'Press again to unlock' : '🔓 Unlock') : '🔒 Lock', toggleLock, !!S.lock);
     if (S.s && !S.lock) b(860, 100, 152, 'Stop', stop);
@@ -156,7 +156,8 @@
     const here = App.env === 'garage' || !!S.ov;
     const vol = Math.max(0, Math.min(1, S.vol)), muted = S.mute || !here || S.needTap;
     if (S.video) { S.video.volume = vol; S.video.muted = muted || mine; } // your own shared tab already plays its sound
-    if (S.hbAudio) { S.hbAudio.volume = vol; S.hbAudio.muted = muted; }
+    if (S.hbGain) { S.hbGain.gain.value = muted ? 0 : vol; if (S.hbAudio) S.hbAudio.muted = true; } // the browser's sound goes through the app's audio (see onAudio)
+    else if (S.hbAudio) { S.hbAudio.volume = vol; S.hbAudio.muted = muted; }
   }
   function play(el) {
     el = el || S.video; applySound();
@@ -240,17 +241,41 @@
     if (scrMat.map !== T) { scrMat.map = T; scrMat.needsUpdate = true; }
     if (S.ov) { const c = S.ov.cv.getContext('2d'); try { c.drawImage(f, 0, 0, S.ov.cv.width, S.ov.cv.height); } catch (e) {} }
   }
+  // The browser's sound: played through the app's own audio (the one the engines use, already running), so it's on from the
+  // start. An <audio> element needed a tap first in the headset ("Sound: off" until you pressed Vol +). The muted element
+  // stays as well: Chrome only delivers a call's sound to Web Audio while an element holds the stream.
   function onAudio(track) {
     if (!S.hbAudio) { S.hbAudio = document.createElement('audio'); S.hbAudio.autoplay = true; S.hbAudio.style.display = 'none'; document.body.appendChild(S.hbAudio); }
-    S.hbAudio.srcObject = new MediaStream([track]); play(S.hbAudio);
+    const ms = new MediaStream([track]); S.hbAudio.srcObject = ms;
+    try { if (S.hbSrc) S.hbSrc.disconnect(); } catch (e) {}
+    S.hbSrc = null;
+    const ctx = window.KBEngine && KBEngine.ctx && KBEngine.ctx();
+    if (ctx) {
+      try {
+        if (ctx.state !== 'running' && ctx.resume) ctx.resume().catch(() => {});
+        if (!S.hbGain) { S.hbGain = ctx.createGain(); S.hbGain.connect(ctx.destination); }
+        S.hbSrc = ctx.createMediaStreamSource(ms); S.hbSrc.connect(S.hbGain);
+        S.needTap = false; S.hbAudio.muted = true; S.hbAudio.play().catch(() => {}); applySound(); drawStrip(); return;
+      } catch (e) { S.hbGain = null; }
+    }
+    play(S.hbAudio);
   }
+  // A blocked video starts its sound with the next trigger press anywhere, not only with Sound or Vol +
+  function retrySound() { if (!S.needTap || !S.s) return; S.needTap = false; applySound(); for (const el of [S.video, S.hbAudio]) if (el && (el.srcObject || el.src)) el.play().catch(() => { S.needTap = true; applySound(); }); drawStrip(); }
+  /* Only the room's host runs the screen (what's on, the browser, the lock); everyone else gets their own volume and
+     sound. The room checks it too (src/worker.js). Outside a room there's no one else, so it's yours. */
+  function canUse(quiet) {
+    const H = window.KBHang; if (!H || !H.active || !H.active() || !H.isHost || H.isHost()) return true;
+    if (!quiet) hostOnlyToast(); return false;
+  }
+  function hostOnlyToast() { toast('Only the room’s host can use the room screen. You can change its volume.', 4000); }
   function busyOther() { return !!(S.ctl && S.ctl.id !== myId() && performance.now() - S.ctl.at < 4000); }
   function claim() { // one person at a time: tell the room you're browsing
     if (busyOther()) { toast(`${S.ctl.name || 'A friend'} is browsing. You can take over when they stop for a few seconds.`, 3000); return false; }
     const now = performance.now(); if (now - S.lastCtlSent > 1500 && window.KBHang) { S.lastCtlSent = now; KBHang.send({ t: 'screen', a: 'ctl' }); }
     return true;
   }
-  function hbInput(ev) { if (!S.hb || S.lock || !claim()) return; try { S.hb.sendEvent(ev); } catch (e) {} }
+  function hbInput(ev) { if (!S.hb || S.lock || !canUse(true) || !claim()) return; try { S.hb.sendEvent(ev); } catch (e) {} }
   function hbDo(fn) { if (!S.hb || S.lock || !claim()) return; Promise.resolve().then(() => fn(S.hb)).catch(e => { if (window.KBLog) KBLog('room browser: ' + (e.message || e)); toast(App.debug ? 'Browser: ' + (e.message || e) : 'The room browser didn’t respond. Try again.', 4000); }); }
   function go(text) {
     text = String(text || '').trim(); if (!text) return;
@@ -278,7 +303,7 @@
       sites = sites.filter(x => x.url !== t.url); sites.unshift({ name, url: t.url }); sites = sites.slice(0, 8); saveSites(); drawKb(); toast('Saved ' + name + '.', 2500);
     } catch (e) { toast('Couldn’t read the page address to save it.', 3000); }
   }
-  function openBrowser() {
+  function openBrowser() { if (!canUse()) return;
     if (!window.KBHang || !KBHang.active()) { toast('Start or join a room first (Play poker or Watch with friends): the screen is shared with everyone in it.', 5000); return; }
     if (KBHang.sharing()) KBHang.stopShare();
     sendScreen({ a: 'browser' }); toast('Starting the room browser…', 2500);
@@ -299,7 +324,7 @@
     const cv = d.querySelector('canvas'), inp = d.querySelector('input');
     S.ov = { d, cv };
     const pos = e => { const r = cv.getBoundingClientRect(), a = cv.width / cv.height; let w = r.width, h = r.height, ox = 0, oy = 0; if (w / h > a) { w = h * a; ox = (r.width - w) / 2; } else { h = w / a; oy = (r.height - h) / 2; } return { x: Math.max(0, Math.min(1, (e.clientX - r.left - ox) / w)), y: Math.max(0, Math.min(1, (e.clientY - r.top - oy) / h)) }; };
-    cv.addEventListener('pointermove', e => { const p = pos(e); if (S.hb && !S.lock && !busyOther()) try { S.hb.sendEvent({ type: 'mousemove', x: p.x, y: p.y }); } catch (er) {} });
+    cv.addEventListener('pointermove', e => { const p = pos(e); if (S.hb && !S.lock && !busyOther() && canUse(true)) try { S.hb.sendEvent({ type: 'mousemove', x: p.x, y: p.y }); } catch (er) {} });
     cv.addEventListener('pointerdown', e => { cv.focus(); const p = pos(e); hbInput({ type: 'mousedown', x: p.x, y: p.y, button: e.button }); });
     cv.addEventListener('pointerup', e => { const p = pos(e); hbInput({ type: 'mouseup', x: p.x, y: p.y, button: e.button }); });
     cv.addEventListener('wheel', e => { e.preventDefault(); hbInput({ type: 'wheel', deltaY: e.deltaY }); }, { passive: false });
@@ -330,7 +355,7 @@
     if (S.s && S.s.mode === 'share' && (S.s.sid === stream.id || S.s.by === peerId)) { S.s.sid = stream.id; startShare(S.s); }
   }
   function setLock(l) { S.lock = l || null; S.unlockArm = 0; if (S.lock) S.kbOpen = false; drawStrip(); drawKb(); }
-  function toggleLock() { // unlocking takes two presses, so it can't happen by accident either
+  function toggleLock() { if (!canUse()) return; // unlocking takes two presses, so it can't happen by accident either
     if (!S.lock) { sendScreen({ a: 'lock', on: true }); return; }
     if (performance.now() - S.unlockArm < 3000) { S.unlockArm = 0; sendScreen({ a: 'lock', on: false }); }
     else { S.unlockArm = performance.now(); drawStrip(); setTimeout(drawStrip, 3100); }
@@ -341,7 +366,7 @@
   function setVol(v) { S.vol = Math.max(0, Math.min(1, Math.round(v * 20) / 20)); S.mute = false; S.needTap = false; saveVol(); applySound(); if (S.video && S.video.paused && S.s && S.s.mode !== 'browser') play(); drawStrip(); }
   function toggleSound() { if (S.needTap) { S.needTap = false; S.mute = false; } else S.mute = !S.mute; saveVol(); applySound(); for (const el of [S.video, S.hbAudio]) if (el && S.s) el.play().catch(() => {}); drawStrip(); }
   function sendScreen(m) { if (!window.KBHang || !KBHang.active()) { toast('Start or join a room first (Play poker or Watch with friends): the screen is shared with everyone in it.', 5000); return false; } KBHang.send(Object.assign({ t: 'screen' }, /^(browser|link|share)$/.test(m.a) && window.KBUnlock ? KBUnlock.creds() : {}, m)); return true; } // the room checks the unlock (src/unlock.js)
-  function playLink(u) {
+  function playLink(u) { if (!canUse()) return;
     u = String(u || '').trim(); if (!u) return;
     if (!/^https?:\/\//i.test(u)) { toast('That doesn’t look like a web address (it should start with https://).', 5000); return; }
     if (window.KBHang && KBHang.sharing()) KBHang.stopShare();
@@ -352,7 +377,7 @@
     catch (e) { toast('This browser didn’t let PitSide read the clipboard. Use Play a link in Watch with friends instead.', 6000); }
   }
   /* typing or pasting a link from the headset menu: the keyboard opens under the screen */
-  function typeLink() {
+  function typeLink() { if (!canUse()) return;
     if (S.lock) { toast('The screen is locked. Unlock it under the screen first.', 4000); return; }
     if (browsing()) { S.kbOpen = true; drawStrip(); drawKb(); toast('The keyboard is under the room screen: type the address and choose Go.', 5000); return; }
     S.linkMode = true; S.kbOpen = true; S.field = ''; drawKb(); toast('The keyboard is under the room screen. Type the stream link and choose Play.', 5000);
@@ -362,7 +387,7 @@
     try { const t = await navigator.clipboard.readText(); if (t) { S.field = t.trim(); drawKb(); } else toast('Nothing has been copied yet.', 4000); }
     catch (e) { toast('This browser didn’t let PitSide read what you copied. Type the link instead.', 5000); }
   }
-  async function pasteLink() {
+  async function pasteLink() { if (!canUse()) return;
     if (S.lock) { toast('The screen is locked. Unlock it under the screen first.', 4000); return; }
     try {
       const t = (await navigator.clipboard.readText() || '').trim();
@@ -370,8 +395,8 @@
       toast(t ? 'What you copied isn’t a web link. Choose Type a link instead.' : 'Nothing has been copied yet. Copy the stream link first, or choose Type a link.', 6000);
     } catch (e) { toast('This browser didn’t let PitSide read what you copied. Choose Type a link instead.', 6000); }
   }
-  function stop() { if (window.KBHang && KBHang.sharing()) KBHang.stopShare(); sendScreen({ a: 'stop' }); }
-  async function share() {
+  function stop() { if (!canUse()) return; if (window.KBHang && KBHang.sharing()) KBHang.stopShare(); sendScreen({ a: 'stop' }); }
+  async function share() { if (!canUse()) return;
     if (!window.KBHang || !KBHang.active()) { toast('Start or join a room first (Watch with friends).', 5000); return; }
     if (!canShare()) { toast('Screen sharing isn’t available on this headset’s software. Update the headset, then try again.', 7000); return; }
     if (window.KBHang && KBHang.sharing && KBHang.sharing()) { KBHang.stopShare(); toast('Stopped sharing your screen.', 3000); return; }
@@ -387,6 +412,12 @@
   function hitOn(mesh, c) { if (!mesh || !mesh.visible || !shown()) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(mesh, false)[0]; return h && h.uv ? h : null; }
   function pick(hits, W, H, h) { const x = h.uv.x * W, y = (1 - h.uv.y) * H; return hits.findIndex(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h); }
   function onSelect(e) {
+    retrySound();
+    if (!canUse(true) && (hitOn(S.strip, e.target) || hitOn(S.kb, e.target) || (browsing() && hitOn(S.mesh, e.target)))) { // guests: volume and sound only
+      const h0 = hitOn(S.strip, e.target), i0 = h0 ? pick(S.hits, 1024, 184, h0) : -1;
+      if (i0 >= 0 && S.hits[i0].guestOK) S.hits[i0].fn(); else hostOnlyToast();
+      return true;
+    }
     let h = hitOn(S.strip, e.target); if (h) { const i = pick(S.hits, 1024, 184, h); if (i >= 0) S.hits[i].fn(); return true; }
     h = hitOn(S.kb, e.target); if (h) { const i = pick(S.kbHits, 1024, 440, h); if (i >= 0) S.kbHits[i].fn(); return true; }
     if (browsing() && S.hb) { h = hitOn(S.mesh, e.target); if (h && S.lock) return true; if (h) { const x = h.uv.x, y = 1 - h.uv.y; hbInput({ type: 'mousemove', x, y }); hbInput({ type: 'mousedown', x, y, button: 0 }); hbInput({ type: 'mouseup', x, y, button: 0 }); return true; } }
@@ -406,7 +437,7 @@
       S.cursor.visible = !!onScreen;
       if (onScreen) {
         S.cursor.position.set((onScreen.uv.x - 0.5) * SW, (onScreen.uv.y - 0.5) * SH, 0.01);
-        const now = performance.now(); if (S.hb && !S.lock && !busyOther() && now - S.lastMove > 50) { S.lastMove = now; try { S.hb.sendEvent({ type: 'mousemove', x: onScreen.uv.x, y: 1 - onScreen.uv.y }); } catch (e) {} } // hovering shows menus and links without taking over
+        const now = performance.now(); if (S.hb && !S.lock && !busyOther() && canUse(true) && now - S.lastMove > 50) { S.lastMove = now; try { S.hb.sendEvent({ type: 'mousemove', x: onScreen.uv.x, y: 1 - onScreen.uv.y }); } catch (e) {} } // hovering shows menus and links without taking over
       }
     }
     const sig = hv + '|' + !!S.s + '|' + S.mute + '|' + S.needTap + '|' + busyOther() + '|' + !!S.lock + '|' + (performance.now() - S.unlockArm < 3000);
