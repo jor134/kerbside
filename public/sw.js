@@ -1,9 +1,9 @@
 // PitSide service worker: keeps an offline copy of the app shell and satellite tiles.
 // The page itself is always fetched fresh when online, so a stale copy can't break a new version.
-const CACHE = 'kerbside-v121';
+const CACHE = 'kerbside-v122';
 const TILES = 'kerbside-tiles';
 const TILE_HOSTS = ['server.arcgisonline.com', 'api.maptiler.com', 'raw.githubusercontent.com'];
-const SHELL = ['manifest.webmanifest', 'boot.js?v=4', 'unlock.js?v=12', 'engine.js?v=2', 'sfx/engine_f1.mp3', 'icon-192.png', 'icon-512.png', 'models/f1/car.glb', 'models/f1/car_mini.glb',
+const SHELL = ['manifest.webmanifest', 'boot.js?v=5', 'unlock.js?v=12', 'engine.js?v=2', 'sfx/engine_f1.mp3', 'icon-192.png', 'icon-512.png', 'models/f1/car.glb', 'models/f1/car_mini.glb',
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'];
 
 // A response that came through a redirect can't be used for a page load (Safari shows a blank page).
