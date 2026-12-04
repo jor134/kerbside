@@ -49,6 +49,9 @@ window.KBUnlock = (() => {
       }
     } catch (e) { U.err = 'user id: ' + (e && e.message || e); }
     try { const it = (await U.svc.getDetails([SKU])).find(d => skuOf(d) === SKU); if (it && it.price) U.price = new Intl.NumberFormat(undefined, { style: 'currency', currency: it.price.currency }).format(+it.price.value); } catch (e) { /* price stays the default */ }
+    // Meta requires this call on every launch for apps open to mixed ages; logged so Debug info shows if the store answers
+    try { if (U.svc.getUserAccountAgeCategory) { const ac = await U.svc.getUserAccountAgeCategory(); window.KBLog && KBLog('age category: ' + JSON.stringify(ac)); } }
+    catch (e) { window.KBLog && KBLog('age category failed: ' + (e && (e.name + ' ' + e.message) || e)); }
     await readPurchase();
     return /^\d{5,25}$/.test(U.uid) || U.devicePurchase != null;
   }

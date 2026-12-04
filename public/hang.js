@@ -49,7 +49,7 @@ async function join(code) {
   // connected (no poker table, no friends). There we wait a moment, then connect without voice.
   if (KB.renderer.xr.isPresenting) {
     const got = await Promise.race([startMic().then(() => !!H.mic), new Promise(r => setTimeout(() => r(false), 2500))]);
-    if (!got) { H.micErr = H.micErr || 'Voice is off: the microphone can only be allowed from the page.'; toast('Connected without voice: the microphone can only be allowed from the page. Join once from the page (outside the headset) to talk.', 9000); }
+    if (!got) { H.micErr = H.micErr || 'Voice is off: the microphone can only be allowed from the page.'; toast('Connected without voice. Tap “Turn on mic” in the room panel to talk.', 9000); }
   } else await startMic();
   await getIce();
   unlockAudio();
@@ -193,7 +193,20 @@ function unlockAudio() {
   audioCtx();
   for (const a of H.audio.values()) a.el.play().then(() => { H.needTap = false; UI.render(); }).catch(() => { H.needTap = true; UI.render(); });
 }
+// The Quest can't show its microphone prompt over a VR scene, so joining from inside the headset connects without
+// voice. Tapping the mic button then asks (while the tap counts) and steps out of VR so the prompt can show; once
+// allowed, the mic joins every open call, and Enter VR brings you back.
+async function enableMic() {
+  if (H.mic) return true;
+  const inXR = KB.renderer.xr.isPresenting, asking = startMic();
+  if (inXR) { toast('Leaving VR so your Quest can ask for the microphone. Allow it, then tap Enter VR to come back.', 9000); setTimeout(() => { try { const s = KB.renderer.xr.getSession(); if (s) s.end(); } catch (e) { /* already out */ } }, 400); }
+  await asking;
+  if (H.mic) { H.muted = false; H.mic.getAudioTracks().forEach(t => { t.enabled = true; }); for (const st of H.pcs.values()) H.mic.getTracks().forEach(t => st.pc.addTrack(t, H.mic)); toast('Microphone on: friends can hear you.'); }
+  sendHello(); UI.render(); drawXrPanel();
+  return !!H.mic;
+}
 function setMuted(v) {
+  if (!v && !H.mic) { enableMic(); return; }
   H.muted = v;
   if (H.mic) H.mic.getAudioTracks().forEach(t => { t.enabled = !v; });
   sendHello(); UI.render(); drawXrPanel();
@@ -613,7 +626,7 @@ function drawXrPanel() {
     if (isHost()) btn(400, 206, 216, 'Remove from room', false, () => { removeFromRoom(sel); H.sel = null; });
     btn(400, isHost() ? 272 : 206, 216, 'Back', false, () => { H.sel = null; });
   } else {
-    btn(400, 74, 216, H.muted ? 'Unmute' : 'Mute', H.muted, () => setMuted(!H.muted));
+    btn(400, 74, 216, !H.mic ? 'Turn on mic' : H.muted ? 'Unmute' : 'Mute', H.muted || !H.mic, () => !H.mic ? enableMic() : setMuted(!H.muted));
     if (!isHost()) btn(400, 140, 216, me.follow ? 'Following' : 'Follow host', me.follow, () => { me.follow = !me.follow; saveMe(); if (me.follow && H.watch) applyWatch(H.watch); });
     btn(400, 206, 216, 'Leave room', false, () => leave());
   }
@@ -705,7 +718,7 @@ const UI = {
         const tools = mine ? '' : `<span class="tools"><button data-act="block" data-p="${p.id}">${bl ? 'Unblock' : 'Block'}</button><button data-act="report" data-p="${p.id}">Report</button>${isHost() ? `<button data-act="kick" data-p="${p.id}">Remove</button>` : ''}</span>`;
         return `<li><span class="sw" style="background:${p.color}"></span><span>${escapeHtml(p.name)}${mine ? ' (you)' : ''}${p.id === H.host ? ' · host' : ''}${bl ? ' · blocked' : ''}<span class="dot ${muted ? 'mute' : ''}" data-dot="${p.id}"></span></span><span class="st">${p.device === 'xr' ? 'headset' : 'screen'}${st === 'connecting' ? ' · connecting' : st === 'failed' ? ' · no voice' : ''}</span>${tools}</li>`;
       }).join('')}</ul>`;
-      h += `<div class="row"><button class="b ${H.muted ? 'on' : ''}" data-act="mute">${H.muted ? 'Unmute' : 'Mute'}</button><button class="b" data-act="invite">Invite</button><button class="b" data-act="leave">Leave</button></div>`;
+      h += `<div class="row"><button class="b ${H.muted || !H.mic ? 'on' : ''}" data-act="mute">${!H.mic ? 'Turn on mic' : H.muted ? 'Unmute' : 'Mute'}</button><button class="b" data-act="invite">Invite</button><button class="b" data-act="leave">Leave</button></div>`;
       h += `<div class="row"><button class="b" data-act="poker">♠ Poker and race bets</button></div>`;
       const scr = H.screen, sc = window.KBScreen;
       h += `<p class="sub" style="margin-top:8px"><b style="color:var(--chalk)">Room screen</b> (garage wall)${H.screenLock ? ' 🔒 locked' : ''}${scr ? ' · ' + (scr.mode === 'share' ? escapeHtml(scr.name || 'A friend') + ' is sharing a tab' : scr.mode === 'browser' ? 'the room browser is open' : 'playing a link from ' + escapeHtml(scr.name || 'a friend')) : ': nothing on'}</p>`;
@@ -736,7 +749,7 @@ const UI = {
     } else if (a === 'join') {
       const nm = $('#hName'); if (nm) { me.name = nm.value.trim(); saveMe(); }
       await join(($('#hCode') || {}).value);
-    } else if (a === 'mute') setMuted(!H.muted);
+    } else if (a === 'mute') { if (!H.mic) enableMic(); else setMuted(!H.muted); }
     else if (a === 'block' || a === 'report' || a === 'kick') {
       const p = peerById(+b.dataset.p); if (!p) return;
       if (a === 'block') toggleBlock(p);
@@ -788,7 +801,7 @@ function frame(dt, xrFrame) {
   if (xr) { // X on the left controller mutes and unmutes, in any view (drive mode included)
     const session = renderer.xr.getSession(); let pressed = false;
     if (session) for (const src of session.inputSources) if (src.handedness === 'left' && src.gamepad && src.gamepad.buttons[4] && src.gamepad.buttons[4].pressed) pressed = true;
-    if (pressed && !xBtn) { setMuted(!H.muted); toast(H.muted ? 'Microphone muted.' : 'Microphone on.', 2000); }
+    if (pressed && !xBtn) { if (!H.mic) toast('No microphone yet: tap “Turn on mic” in the room panel.', 4000); else { setMuted(!H.muted); toast(H.muted ? 'Microphone muted.' : 'Microphone on.', 2000); } }
     xBtn = pressed;
   }
   const now = performance.now();
