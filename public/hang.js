@@ -169,8 +169,10 @@ async function startMic() {
     H.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
     H.mic.getAudioTracks().forEach(t => { t.enabled = !H.muted; });
     H.micLevel = levelMeter(H.mic);
+    for (const st of H.pcs.values()) H.mic.getTracks().forEach(t => st.pc.addTrack(t, H.mic)); // answered late (after the calls started): add it to them
+    if (H.joined) sendHello();
   } catch (e) {
-    H.mic = null;
+    H.mic = null; H.micErrName = e && (e.name + ': ' + e.message);
     H.micErr = e && e.name === 'NotAllowedError' ? 'Microphone blocked. You can listen; allow the mic in the browser’s site settings to talk.' : 'No microphone available. You can still listen.';
   }
 }
@@ -193,15 +195,18 @@ function unlockAudio() {
   audioCtx();
   for (const a of H.audio.values()) a.el.play().then(() => { H.needTap = false; UI.render(); }).catch(() => { H.needTap = true; UI.render(); });
 }
-// The Quest can't show its microphone prompt over a VR scene, so joining from inside the headset connects without
-// voice. Tapping the mic button then asks (while the tap counts) and steps out of VR so the prompt can show; once
-// allowed, the mic joins every open call, and Enter VR brings you back.
+// Joining from inside the headset may connect without voice (the request can time out). Tapping the mic button asks
+// again, from a tap; once allowed, the mic joins every open call.
 async function enableMic() {
   if (H.mic) return true;
-  const inXR = KB.renderer.xr.isPresenting, asking = startMic();
-  if (inXR) { toast('Leaving VR so your Quest can ask for the microphone. Allow it, then tap Enter VR to come back.', 9000); setTimeout(() => { try { const s = KB.renderer.xr.getSession(); if (s) s.end(); } catch (e) { /* already out */ } }, 400); }
-  await asking;
-  if (H.mic) { H.muted = false; H.mic.getAudioTracks().forEach(t => { t.enabled = true; }); for (const st of H.pcs.values()) H.mic.getTracks().forEach(t => st.pc.addTrack(t, H.mic)); toast('Microphone on: friends can hear you.'); }
+  // (ending the VR session to make room for the prompt closes the store app, so it doesn't: the Quest shows its own
+  // system prompt for the app's first request, as in You Can't Hide)
+  try { const st = navigator.permissions && await navigator.permissions.query({ name: 'microphone' }); window.KBLog && KBLog('mic permission: ' + (st ? st.state : '?')); } catch (e) { /* not supported */ }
+  toast('Asking for the microphone: if your Quest shows a prompt, allow it.', 6000);
+  await startMic();
+  window.KBLog && KBLog('mic: ' + (H.mic ? 'on' : 'not available: ' + (H.micErr || '?') + (H.micErrName ? ' (' + H.micErrName + ')' : '')));
+  if (!H.mic) toast(H.micErr || 'No microphone.', 8000);
+  if (H.mic) { H.muted = false; H.mic.getAudioTracks().forEach(t => { t.enabled = true; }); toast('Microphone on: friends can hear you.'); }
   sendHello(); UI.render(); drawXrPanel();
   return !!H.mic;
 }

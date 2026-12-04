@@ -375,11 +375,9 @@
     if (!window.KBHang || !KBHang.active()) { toast('Start or join a room first (Watch with friends).', 5000); return; }
     if (!canShare()) { toast('Screen sharing isn’t available on this headset’s software. Update the headset, then try again.', 7000); return; }
     if (window.KBHang && KBHang.sharing && KBHang.sharing()) { KBHang.stopShare(); toast('Stopped sharing your screen.', 3000); return; }
-    // The Quest can't show its share prompt over a VR scene: ask first (while this tap still counts), then step out of VR so the
-    // prompt appears. Once sharing has started, Enter VR brings you back with your view still shared.
+    // (ending the VR session to make room for the prompt closes the store app, so it doesn't)
     const inXR = KB.renderer.xr.isPresenting, asking = KBHang.startShare();
-    if (inXR) { toast('Leaving VR so your Quest can show its share prompt. Choose your whole view, then tap Enter VR to come back.', 9000); setTimeout(() => { try { const s = KB.renderer.xr.getSession(); if (s) s.end(); } catch (e) { /* already out */ } }, 400); }
-    else toast('Your Quest will ask what to share: choose your whole view to show everyone what you see, including other apps.', 6000);
+    toast('Your Quest will ask what to share: choose your whole view to show everyone what you see, including other apps.', 6000);
     try { await asking; } catch (e) { if (e && e.name !== 'NotAllowedError') toast('Couldn’t share: ' + (e.message || e), 6000); }
   }
   const canShare = () => !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia); // the Quest's own screen sharing: it asks, then casts your view
