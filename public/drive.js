@@ -370,7 +370,7 @@ const Snd = {
   },
   update(rpm, thr, on) { // the recorded engine (engine.js) once it has loaded; this synth only until then
     const E = window.KBEngine;
-    if (E && E.ready()) { E.player(rpm, thr, on && cfg.sound); if (this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); return; }
+    if (E && E.ready()) { try { E.player(rpm, thr, on && cfg.sound); } catch (e) { /* sound must never stop the race */ } if (this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); return; }
     if (!this.ctx) return;
     const t = this.ctx.currentTime, f = rpm / 60 * 3;
     this.o1.frequency.setTargetAtTime(f, t, 0.03); this.o2.frequency.setTargetAtTime(f * 0.5, t, 0.03);
@@ -913,9 +913,9 @@ function updateVignette(dt) {
 /* Measured on the car model (models/f1/car.glb): the cockpit opening runs from 0.33 m behind the middle to 0.2 m ahead,
    the seat back is at the rear, the cockpit sides are at about 0.8 m, the halo bar runs at 0.84-0.88 m and the bodywork in
    front of you tops out at 0.89 m. Your eyes sit low in the cockpit, just under the halo bar (as in a real car); the wheel
-   sits low, just in front of the seat's front edge (34 cm below and 15 cm ahead of your eyes), leaning back about 25 degrees like a real
+   sits fixed right in front of the cockpit opening, just under its front lip (16 cm below and 27 cm ahead of your eyes), leaning back about 25 degrees like a real
    one. The Wheel row of the driving menu moves it, or fits it to wherever your hands are. */
-const EYE = { y: 0.84, z: -0.15 }, WHEEL = { y: 0.50, z: 0.0, tilt: 0.45 };
+const EYE = { y: 0.84, z: -0.15 }, WHEEL = { y: 0.68, z: 0.12, tilt: 0.45 };
 const dash = { cv: document.createElement('canvas') }; dash.cv.width = 256; dash.cv.height = 164; dash.tex = new THREE.CanvasTexture(dash.cv);
 const cockpit = (() => {
   const rig = new THREE.Group(); rig.visible = false;
@@ -1014,6 +1014,7 @@ const _gBq = new THREE.Quaternion().setFromRotationMatrix(_gB);
 // The wheel goes where your hands are: by itself during the start lights (if you hold your hands up like on a wheel),
 // or 2 s after you press Fit to my hands. Moving it with the buttons turns the automatic fit off; Reset turns it back on.
 const WR = { dy: [-0.4, 0.4], dz: [-0.3, 0.5] };
+if (cfg.wheelV !== 2) { cfg.wheelV = 2; cfg.wheelDy = 0; cfg.wheelDz = 0; cfg.wheelAuto = false; } // the wheel's home moved: drop old fits
 function fitNow(quiet) {
   if (!cockpit.rig.parent || !D.bothHands) { if (!quiet) toast('Both hands need to be in view to fit the wheel.'); return false; }
   cockpit.rig.updateWorldMatrix(true, false);
@@ -1181,7 +1182,7 @@ function drawXrMenu() {
       btn(32, y, 130, '▼ Down', false, () => wh(-0.03, 0)); btn(172, y, 130, '▲ Up', false, () => wh(0.03, 0));
       btn(312, y, 150, '◀ Closer', false, () => wh(0, -0.03)); btn(472, y, 150, 'Further ▶', false, () => wh(0, 0.03));
       if (renderer.xr.isPresenting) btn(632, y, 220, 'Fit to my hands', false, fitWheel);
-      btn(862, y, 130, 'Reset', false, () => { cfg.wheelDy = 0; cfg.wheelDz = 0; cfg.wheelAuto = true; D.wheelFitted = false; saveCfg(); });
+      btn(862, y, 130, 'Reset', false, () => { cfg.wheelDy = 0; cfg.wheelDz = 0; saveCfg(); });
     }
   }
   c.font = '400 20px Barlow'; c.fillStyle = '#94A1A8';
@@ -1579,7 +1580,6 @@ function frame(dt, xrFrame) {
     const STEP = 1 / 120;
     while (D.accum >= STEP) { simStep(STEP, inp); D.accum -= STEP; }
     const { rpm } = playerGear(D.player);
-    autoFitWheel();
     Snd.update(rpm, D.state === 'race' ? inp.throttle : 0.2, true);
   }
   // others
@@ -1605,13 +1605,13 @@ function frame(dt, xrFrame) {
     const p = D.player;
     placeMesh(p, p.x, p.y, p.z, p.h, true);
     // the bots and friends around you, heard where they are
-    if (window.KBEngine && KBEngine.ready() && cfg.sound && running) {
+    if (window.KBEngine && KBEngine.ready() && cfg.sound && running) try {
       if (!fieldPool) fieldPool = KBEngine.pool(4);
       const big = fullSizeXR(), srcs = [];
       D.ais.forEach((a, i) => { if (a.model) srcs.push({ key: 'ai' + i, obj: big ? a.real : a.model }); });
       for (const [id, r] of D.remotes) if (r.model && r.live) srcs.push({ key: 'net' + id, obj: big ? r.real : r.model });
       fieldPool.update(srcs, { gain: 0.5, ref: 9 });
-    }
+    } catch (e) { if (!fieldPool.err) { fieldPool.err = 1; window.KBLog && KBLog('drive sound: ' + e.message); } }
   }
   // online: the host's room setup arrives once the socket is open
   if (Net.pendingSetup && Net.ws && Net.ws.readyState === 1 && Net.id != null) { Net.pendingSetup = false; Net.publishSetup(); }
