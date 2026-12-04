@@ -1311,7 +1311,7 @@ async function loadSatellite(tr) {
       SAT.fits[ck] = f;
     }
     const mw = tr.w + tr.extent * 0.1, md = tr.d + tr.extent * 0.1;
-    const SEG = Math.min(200, Math.max(80, Math.round(Math.max(mw, md) / 14))), geo = new THREE.PlaneGeometry(mw, md, SEG, SEG); // about 14 m between ground points, so it can follow the road closely geo.rotateX(-Math.PI / 2);
+    const SEG = Math.min(200, Math.max(80, Math.round(Math.max(mw, md) / 14))), geo = new THREE.PlaneGeometry(mw, md, SEG, SEG); geo.rotateX(-Math.PI / 2); // about 14 m between ground points, so it can follow the road closely
     const pos = geo.attributes.position, ll = [];
     for (let i = 0; i < pos.count; i++) ll.push(localToLatLon(f, pos.getX(i), pos.getZ(i)));
     let z = src.max, px, minX, minY, maxX, maxY;
