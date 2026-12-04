@@ -13,8 +13,8 @@ window.KBUnlock = (() => {
   const api = (path, body) => fetch(location.origin + path + '?key=' + encodeURIComponent(key()), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.ok ? r.json() : r.json().catch(() => ({})).then(j => { throw new Error(j.error || 'HTTP ' + r.status); }));
   async function refresh() { // ask the Worker what this player may do with the screen
     try {
-      const j = await api('/api/screen-pass', { uid: U.uid, dev: U.dev });
-      U.gate = !!j.gate; U.owned = !!j.owned; U.check = j.check || ''; U.trial = j.trial || ''; U.trialLeft = j.trialLeft || 0;
+      const j = await api('/api/screen-pass', { uid: U.uid, dev: U.dev, token: U.token || '' }); // token: the headset's purchase record, used when Meta gives no user id
+      U.gate = !!j.gate; U.owned = !!j.owned; U.claim = !!j.claim; U.check = j.check || ''; U.trial = j.trial || ''; U.trialLeft = j.trialLeft || 0;
       if (j.pass) { U.pass = j.pass; put('ps_pass', j.pass); } else if (!j.owned) { U.pass = ''; put('ps_pass', ''); }
       if (j.id) { U.id = j.id; put('ps_id', j.id); }
     } catch (e) { U.err = String(e.message || e); }
@@ -23,7 +23,11 @@ window.KBUnlock = (() => {
   }
   // one line for Debug info: what the unlock can see (shown in the log, never to players)
   U.status = () => 'store ' + (U.store ? 'yes' : 'no') + ' · Meta user id ' + (U.uid ? (/^\d{5,25}$/.test(U.uid) ? 'yes' : 'INVALID') + ' (' + U.uid.length + ' chars, ' + (U.uidType || '?') + ', raw ' + (U.uidRaw || '?') + ')' : 'NO (Data Use Checkup: User ID not approved yet?)') + ' · gate ' + U.gate
-    + ' · owned ' + U.owned + (U.check ? ' · Meta check: ' + U.check + (U.check === 'not set up' ? ' (META_APP_SECRET missing on the Worker)' : '') : '') + (U.store && !U.id ? ' · NO id tag (Worker secrets missing, or no user id)' : '') + (U.trial ? ' · free session ' + U.trial : '') + (U.devicePurchase != null ? ' · headset sees purchase ' + U.devicePurchase : '') + (U.dev ? ' · dev unlock on' : '') + (U.err ? ' · error: ' + U.err : '');
+    + ' · owned ' + U.owned + (U.check ? ' · Meta check: ' + U.check + (U.check === 'not set up' ? ' (META_APP_SECRET missing on the Worker)' : '') : '') + (U.store && !U.id ? ' · NO id tag (Worker secrets missing, or no user id)' : '') + (U.trial ? ' · free session ' + U.trial : '') + (U.devicePurchase != null ? ' · headset sees purchase ' + U.devicePurchase + (U.token ? ' (token)' : '') : '') + (U.claim ? ' · unlocked by headset purchase' : '') + (U.dev ? ' · dev unlock on' : '') + (U.err ? ' · error: ' + U.err : '');
+  async function readPurchase() { // does this headset's Meta account own the add-on? (every launch, so another headset's purchase carries over)
+    try { const mine = (await U.svc.listPurchases()).find(p => skuOf(p) === SKU); U.devicePurchase = !!mine; U.token = mine && mine.purchaseToken ? String(mine.purchaseToken) : ''; }
+    catch (e) { /* not available */ }
+  }
   U.ready = (async () => {
     const q = new URLSearchParams(location.search), code = q.get('dev');
     if (code === 'off') { U.dev = ''; put('ps_dev', ''); }
@@ -44,7 +48,7 @@ window.KBUnlock = (() => {
         try { const it = (await U.svc.getDetails([SKU])).find(d => skuOf(d) === SKU); if (it && it.price) U.price = new Intl.NumberFormat(undefined, { style: 'currency', currency: it.price.currency }).format(+it.price.value); } catch (e) { /* price stays the default */ }
       } catch (e) { U.err = String(e && e.message || e); }
     }
-    if (U.svc) { try { U.devicePurchase = !!(await U.svc.listPurchases()).find(p => skuOf(p) === SKU); } catch (e) { /* not available */ } }
+    if (U.svc) await readPurchase();
     await refresh();
     setInterval(() => { if (U.store && !U.owned && !document.hidden) refresh(); }, 60000); // a purchase Meta was slow to confirm shows up without a restart
   })();
@@ -63,16 +67,17 @@ window.KBUnlock = (() => {
     if (!U.svc || typeof PaymentRequest !== 'function') { toastU('Buying the room screen works in the PitSide app from the Meta Horizon Store.'); return false; }
     try {
       const req = new PaymentRequest([{ supportedMethods: BILLING, data: { sku: SKU } }], { total: { label: 'Total', amount: { currency: 'USD', value: '0' } } }); // Meta sets the price
-      const res = await req.show(); await res.complete('success');
+      const res = await req.show(); await res.complete('success'); if (res.details && res.details.purchaseToken) { U.token = String(res.details.purchaseToken); U.devicePurchase = true; }
     } catch (e) { if (!/abort|cancel/i.test(String(e && (e.name + e.message)))) toastU('The purchase didn’t go through: ' + (e.message || e)); return false; }
-    try { U.devicePurchase = !!(await U.svc.listPurchases()).find(p => skuOf(p) === SKU); } catch (e) { /* the Worker checks with Meta anyway */ }
+    { const had = U.token; await readPurchase(); if (!U.token && had) U.token = had; }
     for (let i = 0; i < 6 && !U.owned; i++) { await refresh(); if (!U.owned) await new Promise(r => setTimeout(r, 2500)); } // Meta can take a few seconds to record it
     if (U.owned) { toastU('Room screen unlocked. Thanks!'); return true; }
     toastU(U.uid ? 'Meta hasn’t confirmed the purchase yet. Try again in a minute.' : 'Purchase made, but the app can’t see your Meta account yet, so it can’t confirm it. It will unlock once that’s sorted; you won’t be charged twice.'); return false;
   };
   // the room said no: why, and what to do
   U.blocked = why => {
-    const msg = why === 'cap' ? 'That’s 3 hours of the room browser today. Links and screen sharing still work; the browser is back tomorrow.'
+    const msg = why === 'busy' ? 'The room browser is at its limit for today. Links and screen sharing still work; try the browser again tomorrow.'
+      : why === 'cap' ? 'That’s 3 hours of the room browser today. Links and screen sharing still work; the browser is back tomorrow.'
       : why === 'trial-over' ? 'Your free session of the room screen is over. Unlock it for ' + U.price + ' from the menu (Unlock on the Screen row).'
         : 'The room screen is part of the unlock (' + U.price + '): Unlock on the Screen row of the menu.';
     const dbg = window.KB && KB.App && KB.App.debug;

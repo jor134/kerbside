@@ -9,7 +9,9 @@
 // Only on when the Worker variable SCREEN_GATE is "iap" (set in wrangler.toml on the store branch). Without it (the
 // website build) the screen is free for everyone. A headset unlocked with the creator code (?dev=CODE, the Worker secret
 // CREATOR_CODE) gets everything, for testing.
-export const STORE = { appId: '1783711359818317', sku: 'room_screen', trialMin: 15, dayCapMin: 180 };
+export const STORE = { appId: '1783711359818317', sku: 'room_screen', trialMin: 15, dayCapMin: 180, claimPoolMin: 600 };
+// claimPoolMin: cloud-browser minutes a day shared by ALL headset-reported (unverified) owners together; the Worker variable
+// CLAIM_POOL_MIN overrides it. Caps what a faked purchase could ever cost on the Hyperbeam bill.
 export const gated = env => String(env.SCREEN_GATE || '') === 'iap';
 
 const enc = new TextEncoder();
@@ -63,7 +65,7 @@ export async function ledger(env, q) {
 }
 export async function ledgerRequest(storage, request) {
   let q; try { q = await request.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
-  if (!/^[0-9a-f]{24}$/.test(String(q.acct || ''))) return json({ error: 'bad account' }, 400);
+  if (!/^([0-9a-f]{24}|claims)$/.test(String(q.acct || ''))) return json({ error: 'bad account' }, 400); // 'claims': the shared pool
   const k = 'scr:' + q.acct, rec = (await storage.get(k)) || { trialAt: 0, day: '', min: 0 }, day = today();
   if (rec.day !== day) { rec.day = day; rec.min = 0; }
   if (q.op === 'trial' && !rec.trialAt) rec.trialAt = Date.now();
@@ -77,8 +79,15 @@ export async function passRequest(request, env) {
   if (!gated(env)) return json({ gate: false, owned: true });
   let q; try { q = await request.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
   if (await readTag(env, 'dev', q.dev) === 'dev') return json({ gate: true, owned: true, dev: true, pass: q.dev });
-  const uid = String(q.uid || '');
-  if (!/^\d{5,25}$/.test(uid)) return json({ gate: true, owned: false, check: 'no user id', trial: 'unavailable' });
+  const uid = String(q.uid || ''), token = typeof q.token === 'string' && q.token.length >= 8 && q.token.length <= 1024 ? q.token : '';
+  if (!/^\d{5,25}$/.test(uid)) {
+    // No usable Meta user id (Meta has been returning '5' to the PWA): trust the purchase the headset reports, like You Can't Hide
+    // does. The account is the purchase token. Links and sharing cost nothing; the cloud browser is limited per account and in total.
+    if (!token) return json({ gate: true, owned: false, check: 'no user id', trial: 'unavailable' });
+    const acct = (await sha('pitside-tok:' + token)).slice(0, 24), rec = await ledger(env, { op: 'get', acct });
+    return json({ gate: true, owned: true, check: 'headset purchase (unverified)', claim: true, id: await makeTag(env, 'id', acct, 7),
+      pass: await makeTag(env, 'claim', acct, 2), trial: 'used', trialLeft: 0, capMin: STORE.dayCapMin, usedMin: Math.round(rec.min || 0) });
+  }
   const acct = (await sha('pitside-acct:' + uid)).slice(0, 24), check = await metaOwns(env, uid), owned = check === 'yes';
   const rec = await ledger(env, { op: 'get', acct }), now = Date.now(), end = rec.trialAt ? rec.trialAt + STORE.trialMin * 60000 : 0;
   return json({

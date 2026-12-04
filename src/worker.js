@@ -866,11 +866,11 @@ export class HangRoom extends DurableObject {
   /* ---- The paid unlock (src/unlock.js). Whoever puts something on the screen needs the unlock (a signed pass), or is
      in their one free 15-minute session; a tab can also be shared from a computer in a room where someone owns it.
      Once it's on, everyone in the room can use it. The cloud browser stops when the starter's 3 hours for the day run out. */
-  async paidOf(t) { if (!this.env || !gated(this.env)) return null; if (await readTag(this.env, 'dev', t) === 'dev') return 'dev'; return readTag(this.env, 'screen', t); }
+  async paidOf(t) { if (!this.env || !gated(this.env)) return null; if (await readTag(this.env, 'dev', t) === 'dev') return 'dev'; const c = await readTag(this.env, 'claim', t); if (c) return 'c:' + c; return readTag(this.env, 'screen', t); } // 'c:acct' = owner by the headset's word only
   async screenAccess(p, m) {
     const env = this.env; if (!env || !gated(env)) return { ok: true };
     const paid = await this.paidOf(m.pass);
-    if (paid) { p.paid = paid; return { ok: true, acct: paid === 'dev' ? null : paid }; }
+    if (paid) { p.paid = paid; const claim = paid.startsWith('c:'); return { ok: true, acct: paid === 'dev' ? null : claim ? paid.slice(2) : paid, claim }; }
     if (m.a === 'share' && [...this.peers.values()].some(q => q.paid)) return { ok: true }; // a friend in this room owns it
     const acct = await readTag(env, 'id', m.id);
     if (!acct) return { ok: false, why: 'buy' };
@@ -885,9 +885,15 @@ export class HangRoom extends DurableObject {
     let capLeft = 0;
     if (m.a === 'browser' && g.acct) { // the daily limit on cloud-browser time
       const rec = await ledger(this.env, { op: 'get', acct: g.acct }); capLeft = STORE.dayCapMin * 60000 - (rec.min || 0) * 60000;
+      if (g.claim) { // unverified owners also share one daily pool
+        const pool = await ledger(this.env, { op: 'get', acct: 'claims' }), poolMin = +this.env.CLAIM_POOL_MIN || STORE.claimPoolMin;
+        const poolLeft = poolMin * 60000 - (pool.min || 0) * 60000;
+        if (poolLeft <= 0 && capLeft > 0) { this.send(p.ws, { t: 'unlock', why: 'busy' }); return; }
+        capLeft = Math.min(capLeft, poolLeft);
+      }
       if (capLeft <= 0) { this.send(p.ws, { t: 'unlock', why: 'cap' }); return; }
     }
-    if (m.a === 'browser') { await this.startBrowser(id, p, m.url); if (!this.hb) return; this.hbAcct = g.acct || null; this.hbAt = Date.now(); }
+    if (m.a === 'browser') { await this.startBrowser(id, p, m.url); if (!this.hb) return; this.hbAcct = g.acct || null; this.hbClaim = !!g.claim; this.hbAt = Date.now(); }
     else if (m.a === 'link' && typeof m.url === 'string' && /^https?:\/\//i.test(m.url) && m.url.length <= 2000) this.screen = { mode: 'link', url: m.url, by: id, name: p.name, at: Date.now() };
     else if (m.a === 'share' && typeof m.sid === 'string' && m.sid.length <= 100) this.screen = { mode: 'share', sid: m.sid, by: id, name: p.name, at: Date.now() };
     else return;
@@ -903,8 +909,8 @@ export class HangRoom extends DurableObject {
   }
   endScreenTimer() { clearTimeout(this.screenT); this.screenT = null; }
   stopBrowser() {
-    if (this.hbAcct && this.hbAt) { const min = (Date.now() - this.hbAt) / 60000; ledger(this.env, { op: 'use', acct: this.hbAcct, min }).catch(() => {}); }
-    this.hbAcct = null; this.hbAt = 0;
+    if (this.hbAcct && this.hbAt) { const min = (Date.now() - this.hbAt) / 60000; ledger(this.env, { op: 'use', acct: this.hbAcct, min }).catch(() => {}); if (this.hbClaim) ledger(this.env, { op: 'use', acct: 'claims', min }).catch(() => {}); }
+    this.hbAcct = null; this.hbClaim = false; this.hbAt = 0;
     const hb = this.hb; if (!hb) return; this.hb = null;
     const key = this.env && this.env.HYPERBEAM_KEY;
     if (key && hb.session_id) fetch('https://engine.hyperbeam.com/v0/vm/' + encodeURIComponent(hb.session_id), { method: 'DELETE', headers: { Authorization: 'Bearer ' + key } }).catch(() => {});
