@@ -618,7 +618,7 @@ const Net = {
     if (m.t === 'welcome') { this.id = m.you; this.host = m.host; this.peers = m.peers || []; if (m.setup) this.applySetup(m.setup); UI.lobby(); }
     else if (m.t === 'roster') {
       this.host = m.host; this.peers = m.peers;
-      for (const [id, r] of D.remotes) if (!this.peers.some(p => p.id === id)) { dropMeshes(r); D.remotes.delete(id); }
+      for (const [id, r] of D.remotes) if (!r.bot && !this.peers.some(p => p.id === id)) { dropMeshes(r); D.remotes.delete(id); }
       UI.lobby();
     }
     else if (m.t === 'pong') { const now = Date.now(), rtt = now - m.c; if (rtt < this.rttBest * 1.5) { this.rttBest = Math.min(this.rttBest, rtt); this.offset = m.s - (m.c + rtt / 2); } }
@@ -636,6 +636,13 @@ const Net = {
       r.buf.push(m.s); if (r.buf.length > 40) r.buf.shift();
     }
     else if (m.t === 'finish') { this.finishes.set(m.id, m.time); }
+    else if (m.t === 'bots' && Array.isArray(m.b) && !this.isHost()) { // the host's bots, shown like friends' cars
+      for (const b of m.b.slice(0, 12)) {
+        const [id, tla, color, x, z, y, h, v, dist, lat] = b; let r = D.remotes.get(id);
+        if (!r) { r = { id, bot: true, buf: [], remote: true, x: 0, z: 0, h: 0, v: 0, dist: -1e9, lat: 0 }; addMeshes(r, /^#[0-9a-f]{6}$/i.test(color) ? color : '#9aa5ab', String(tla).slice(0, 3), 1); D.remotes.set(id, r); }
+        r.buf.push({ ts: m.ts, x, z, y, h, v, dist, lat }); if (r.buf.length > 40) r.buf.shift();
+      }
+    }
   },
   applySetup(s) {
     this.setup = s;
@@ -649,6 +656,11 @@ const Net = {
   publishSetup() {
     if (!D.track || !this.isHost()) return;
     this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, outline: KB.packTrack(D.track) } });
+  },
+  sendBots() {
+    const now = performance.now(); if (now - (this.lastBots || 0) < 95) return; this.lastBots = now;
+    const r = v => Math.round(v * 100) / 100;
+    this.send({ t: 'bots', ts: this.now(), b: D.ais.map(a => [a.botId, a.tla, a.color, r(a.x), r(a.z), r(a.y), Math.round(a.h * 1000) / 1000, Math.round(a.v * 10) / 10, Math.round(a.dist * 10) / 10, Math.round(a.lat * 10) / 10]) });
   },
   sendState(c) {
     const now = performance.now(); if (now - (this.lastSend || 0) < 95) return; this.lastSend = now;
@@ -686,6 +698,7 @@ async function loadCircuitFor(sess) {
 
 /* ---------------- Race control ---------------- */
 function clearField() {
+  for (const [id, r] of D.remotes) if (r.bot) { dropMeshes(r); D.remotes.delete(id); }
   for (const a of D.ais) dropMeshes(a); D.ais = [];
   for (const g of D.ghosts) dropMeshes(g); D.ghosts = [];
   if (D.ownGhostEnt) { dropMeshes(D.ownGhostEnt); D.ownGhostEnt = null; }
@@ -722,6 +735,17 @@ function startRace(kind) {
       addMeshes(ai, AI_COLORS[i % AI_COLORS.length], ai.tla, 1);
       D.ais.push(ai);
     }
+    for (const ai of D.ais) { const p = new THREE.Vector3(), pose = Sim.poseAt(tr, ai.dist, ai.lat, p); ai.x = p.x; ai.z = p.z; ai.y = p.y; ai.h = pose.yaw; }
+  }
+  if (D.kind === 'online' && Net.isHost()) { // bots on a friends' grid: the host drives them and sends where they are
+    const ids = Net.grid || []; let k = 0;
+    ids.forEach((bid, n) => {
+      if (typeof bid !== 'string' || bid[0] !== 'b') return;
+      const g = gridSlot(n), i = k++;
+      const ai = { kinematic: true, botId: bid, dist: g.s, lat: g.lat, v: 0, x: 0, z: 0, y: 0, h: 0, wait: 0.15 + Math.random() * 0.35,
+        skill: (cfg.skill / 100) * (0.965 + Math.random() * 0.05) * (1 - n * 0.0025), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 };
+      addMeshes(ai, AI_COLORS[i % AI_COLORS.length], ai.tla, 1); D.ais.push(ai);
+    });
     for (const ai of D.ais) { const p = new THREE.Vector3(), pose = Sim.poseAt(tr, ai.dist, ai.lat, p); ai.x = p.x; ai.z = p.z; ai.y = p.y; ai.h = pose.yaw; }
   }
   if (D.kind === 'ghosts') {
@@ -829,7 +853,7 @@ function simStep(dt, inp) {
       for (const a of D.ais) {
         const pose = Sim.poseAt(tr, a.dist, 0, tmpV); a.nx = tr.nrm[pose.i].x; a.nz = tr.nrm[pose.i].z;
         Sim.stepAI(a, dt, tr, P, field);
-        if (a.fin == null && a.dist >= cfg.laps * L) a.fin = D.raceT * 1000;
+        if (a.fin == null && a.dist >= cfg.laps * L) { a.fin = D.raceT * 1000; if (a.botId && D.kind === 'online') Net.send({ t: 'finish', bot: a.botId, time: a.fin }); }
       }
     }
     for (const a of D.ais) Sim.collide(c, a, 0.75);
@@ -837,6 +861,7 @@ function simStep(dt, inp) {
   if (D.kind === 'online') {
     for (const r of D.remotes.values()) if (r.live) Sim.collide(c, r, 1);
     Net.sendState(c);
+    if (D.ais.length && Net.isHost()) Net.sendBots();
   }
 }
 function showResults() {
@@ -1693,6 +1718,36 @@ function frame(dt, xrFrame) {
   }
 }
 
+/* Race from the garage car: the host sits in the show car, picks a circuit and whether bots fill the grid, and presses
+   Start. With friends in the hangout everyone is brought into the race (the hangout's room code); alone it's an AI race,
+   or a time trial with no bots. */
+async function carRace(o) {
+  o = o || {};
+  if (!D.active) Drive.open();
+  if (o.sess && !(D.track && String(D.track.circuitKey) === String(o.sess.circuit_key))) {
+    try { await loadCircuitFor(o.sess); D.fieldGhosts = null; } catch (e) { toast(e.message, 7000); return; }
+  }
+  if (!D.track) { toast('Load a circuit first.'); return; }
+  setView('cockpit');
+  const H = window.KBHang, friends = !!(H && H.active && H.active() && H.others && H.others() > 0);
+  if (!friends) {
+    cfg.type = o.bots ? 'ai' : 'tt'; if (o.bots) cfg.rivals = 9; saveCfg(); UI.refresh();
+    closeMenu(); return startFromMenu();
+  }
+  cfg.type = 'online'; saveCfg(); raceFriends();
+  toast('Bringing everyone to the grid…', 5000);
+  const want = H.others() + 1, t0 = performance.now();
+  while (performance.now() - t0 < 10000) { // wait for friends to reach the race room (up to 10 s)
+    await new Promise(r => setTimeout(r, 400));
+    if (Net.ws && Net.ws.readyState === 1 && Net.id != null && Net.peers.length >= want) break;
+  }
+  if (!Net.ws || Net.ws.readyState !== 1 || !Net.isHost()) { toast('Couldn’t set up the race room. Try again from the car.', 7000); return; }
+  Net.publishSetup();
+  await new Promise(r => setTimeout(r, 600)); // friends build the circuit first
+  closeMenu();
+  Net.send({ t: 'start', bots: o.bots ? Math.max(0, 10 - Net.peers.length) : 0 });
+}
+
 /* ---------------- Open and close ---------------- */
 const Drive = {
   active: false,
@@ -1721,7 +1776,7 @@ const Drive = {
     KB.setGhostPost(null);
     if (renderer.xr.isPresenting) { KB.uiMesh.visible = true; for (const c of KB.controllers) c.userData.line.visible = true; KB.positionPanels(); }
   },
-  frame, onSelect: onSelectXR, recenter, joinFriends, raceFriends,
+  frame, onSelect: onSelectXR, recenter, joinFriends, raceFriends, carRace,
   allowMapGestures() { return D.view === 'rc'; },
   handsOn: () => fullSizeXR(), gripPose, pause: () => togglePause(), _D: D, _Sim: Sim, _cockpit: cockpit, _menu: () => xmHits, _net: Net
 };

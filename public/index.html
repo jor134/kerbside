@@ -1072,7 +1072,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; }
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '32';
+const GARAGE_VER = '33';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -2332,6 +2332,7 @@ function onSelect(e) {
   const hv = window.KBGarage && KBGarage.hoverSeat ? KBGarage.hoverSeat() : -1;
   if (hv >= 0) { KBLog(`click (hand ${hand}): seat ${hv}`); pokerSeatFromHeadset(hv); return; }
   if (wristClick(e)) { KBLog(`click (hand ${hand}): wrist button`); return; }
+  if (window.KBGarage && KBGarage.carSelect && KBGarage.carSelect(e.target)) { KBLog(`click (hand ${hand}): garage car`); return; }
   if (!(window.KBPoker && KBPoker.ready && KBPoker._T && KBPoker._T() && KBPoker._T().bar.mesh.visible) && window.KBGarage && KBGarage.pickSeat) { // a glowing seat in the casino
     const i = KBGarage.pickSeat(e.target); if (i >= 0) { KBLog(`click (hand ${hand}): seat ${i} (aimed)`); pokerSeatFromHeadset(i); return; } if (i === -2) { KBLog('click: seat taken'); return; }
   }
@@ -2497,6 +2498,7 @@ function driveFromHeadset() { // in a hangout with friends, this sets up a race 
   const withFriends = window.KBHang && KBHang.active() && KBHang.others && KBHang.others() > 0;
   loadDrive().then(() => { KBDrive.open(); if (withFriends) KBDrive.raceFriends(); }).catch(e => toast('Drive mode: ' + e.message + '.', 7000));
 }
+window.KBCarRace = o => loadDrive().then(() => KBDrive.carRace(o)).catch(e => toast('Drive mode: ' + e.message + '.', 7000)); // from the garage car (garage.js)
 function joinDriveRace(code, from) { loadDrive().then(() => KBDrive.joinFriends(code, from)).catch(e => toast('Drive mode: ' + e.message + '.', 7000)); }
 // Poker from the headset: makes sure you're in a hangout (it starts one if not), opens the casino if it's
 // yours to choose, and puts the poker panel at the table so you can pick a seat.
@@ -3143,7 +3145,7 @@ const TUT_VER = '3', SCREEN_VER = '16';
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
 })();
-const DRIVE_VER = '25'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '26'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

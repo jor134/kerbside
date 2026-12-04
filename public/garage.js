@@ -191,9 +191,10 @@ function build() {
   const traffic = new THREE.Group(); G.add(traffic); keep.add(traffic);
   bake(G, keep);
   const casino = buildCasino(); G.add(casino.group); // added after baking: it's switched on and off
+  const carUI = buildCarUI(); G.add(carUI.group);
   G.traverse(o => { if (o.material) [].concat(o.material).forEach(outsideWindow); });
   loadSpa(G, plain);
-  return { G, plinth, top, edge, traffic, casino };
+  return { G, plinth, top, edge, traffic, casino, carUI };
 }
 
 // Merge the garage's ~130 fixed pieces into one mesh per material: a handful of draw calls per eye
@@ -436,6 +437,101 @@ function updateSeats(dt) {
     c.fillStyle = hot ? '#1c0f12' : '#E9E6DF'; c.font = '700 36px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(taken ? taken : hot ? 'Click to sit' : `♠ Seat ${i + 1}`, 160, 48); m.tex.needsUpdate = true;
   });
+}
+/* ---------------- The show car: get in to race ----------------
+   Point at the car on its jacks and click to sit in it (the host, in a hangout). A panel in front of you picks the
+   circuit and whether bots fill the grid; Start race brings everyone in the hangout to the grid (drive.js carRace),
+   Get out puts you back beside the car. */
+const CAR_SEAT = { x: 2.6, y: 1.06, z: -1.45 }; // your eyes in the cockpit (the car sits at 2.6, 0.22, -1.6, facing the pit lane)
+const CPW = 768, CPH = 400;
+function buildCarUI() {
+  const group = new THREE.Group();
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.4, 5.6), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }));
+  hit.position.set(2.6, 0.75, -1.6); group.add(hit);
+  const lcv = document.createElement('canvas'); lcv.width = 420; lcv.height = 96; const ltex = new THREE.CanvasTexture(lcv);
+  const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: ltex, transparent: true, depthWrite: false })); label.scale.set(0.66, 0.15, 1); label.position.set(2.6, 1.75, -1.6); group.add(label);
+  const pcv = document.createElement('canvas'); pcv.width = CPW; pcv.height = CPH; const ptex = new THREE.CanvasTexture(pcv);
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.86 * CPH / CPW), new THREE.MeshBasicMaterial({ map: ptex, transparent: true, depthTest: false }));
+  panel.position.set(CAR_SEAT.x, CAR_SEAT.y - 0.12, CAR_SEAT.z - 0.72); panel.rotation.x = -0.18; panel.renderOrder = 30; panel.visible = false; group.add(panel);
+  return { group, hit, label, lcv, ltex, lsig: '', panel, pcv, ptex, hits: [] };
+}
+const car = { list: [], i: 0, bots: true, hover: null };
+const inCar = () => !!(spot && spot.car);
+const isGuest = () => { const H = window.KBHang; return !!(H && H.active && H.active() && H.isHost && !H.isHost()); };
+function carShown() { return !!built && App.env === 'garage' && renderer.xr.isPresenting && !(window.KBDrive && KBDrive.active) && !(spot && spot.seat != null) && !App.placing; }
+function carCircuits() {
+  const m = new Map();
+  for (const x of (KB.getSessions && KB.getSessions()) || []) if (x.circuit_key != null && !m.has(x.circuit_key)) m.set(x.circuit_key, x);
+  return [...m.values()];
+}
+function getInCar() {
+  if (isGuest()) { KB.toast('The host gets in the car to start a race. You’ll be brought to the grid.', 5000); return; }
+  car.list = carCircuits(); const ck = App.track && App.track.circuitKey;
+  car.i = Math.max(0, car.list.findIndex(x => String(x.circuit_key) === String(ck)));
+  setSpot({ pos: new THREE.Vector3(CAR_SEAT.x, CAR_SEAT.y - 1.2, CAR_SEAT.z), yaw: Math.PI, eye: 1.2, pitch: -0.1, car: true }); // floor lowered so a seated player's eyes are in the cockpit
+  window.KBLog && KBLog('got in the garage car');
+}
+function getOutOfCar() { setSpot({ pos: new THREE.Vector3(CAR_SEAT.x - 1.4, 0, CAR_SEAT.z + 0.6), yaw: null, eye: 1.62, pitch: -0.14, free: true }); }
+function startCarRace() {
+  const sess = car.list[car.i] || null;
+  if (!sess && !App.track) { KB.toast('Load a race first, so there’s a circuit to drive.', 5000); return; }
+  if (window.KBCarRace) KBCarRace({ sess, bots: car.bots });
+}
+function drawCarPanel() {
+  const U = built.carUI, c = U.pcv.getContext('2d'), hits = []; U.hits = hits;
+  c.clearRect(0, 0, CPW, CPH); KB.rr(c, 0, 0, CPW, CPH, 24); c.fillStyle = 'rgba(24,28,32,.94)'; c.fill();
+  for (let x = 0; x < CPW; x += 32) { c.fillStyle = (x / 32) % 2 ? '#E9E6DF' : '#D2342B'; c.fillRect(x, 0, 32, 10); }
+  const H = window.KBHang, n = H && H.active && H.active() && H.others ? H.others() : 0;
+  c.fillStyle = '#E9E6DF'; c.font = '700 40px "Barlow Condensed", sans-serif'; c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.fillText('Start a race?', 28, 62);
+  c.font = '500 22px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
+  c.fillText(n ? `${n} friend${n > 1 ? 's' : ''} in your room will be brought to the grid.` : 'Just you: invite friends from the menu to race them.', 250, 58, CPW - 270);
+  const btn = (x, y, w, label, hot, fn, sel) => {
+    const hv = car.hover && car.hover.x >= x && car.hover.x <= x + w && car.hover.y >= y && car.hover.y <= y + 64;
+    KB.rr(c, x, y, w, 64, 12); c.fillStyle = hot ? '#D2342B' : sel ? '#3d6b8c' : hv ? '#46525A' : '#2F383E'; c.fill();
+    if (hv) { c.strokeStyle = '#E9E6DF'; c.lineWidth = 3; c.stroke(); }
+    c.fillStyle = '#E9E6DF'; c.font = '600 28px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.fillText(label, x + w / 2, y + 42, w - 12); c.textAlign = 'left';
+    hits.push({ x, y, w, h: 64, fn });
+  };
+  const L = car.list.length, cur = car.list[car.i];
+  const name = cur ? (cur.circuit_short_name || cur.location || 'Circuit') : (App.track ? 'This circuit' : 'No circuits loaded');
+  c.fillStyle = '#94A1A8'; c.font = '600 22px "Barlow Condensed"'; c.fillText('CIRCUIT', 28, 100);
+  btn(28, 110, 80, '◀', false, () => { if (L) car.i = (car.i - 1 + L) % L; });
+  c.fillStyle = '#E9E6DF'; c.font = '700 34px "Barlow Condensed"'; c.textAlign = 'center'; c.fillText(name, CPW / 2, 154, CPW - 260); c.textAlign = 'left';
+  btn(CPW - 108, 110, 80, '▶', false, () => { if (L) car.i = (car.i + 1) % L; });
+  c.fillStyle = '#94A1A8'; c.font = '600 22px "Barlow Condensed"'; c.fillText('GRID', 28, 202);
+  btn(28, 212, 350, 'Fill the grid with bots', false, () => { car.bots = true; }, car.bots);
+  btn(390, 212, 350, n ? 'Friends only' : 'No bots (time trial)', false, () => { car.bots = false; }, !car.bots);
+  btn(28, 310, 470, 'Start race', true, startCarRace);
+  btn(510, 310, 230, 'Get out', false, getOutOfCar);
+  U.ptex.needsUpdate = true;
+}
+function carPanelHit(c) { const U = built.carUI; if (!U.panel.visible) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(U.panel, false)[0]; return h && h.uv ? { x: h.uv.x * CPW, y: (1 - h.uv.y) * CPH } : null; }
+function carSelect(c) { // clicks: the panel while you're in the car, or the car itself to get in
+  if (!carShown()) return false;
+  const p = carPanelHit(c);
+  if (p) { const b = built.carUI.hits.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h); if (b) { b.fn(); if (inCar()) drawCarPanel(); } return true; }
+  if (inCar()) return false;
+  KB.rayFrom(c); if (!KB.raycaster.intersectObject(built.carUI.hit, false).length) return false;
+  getInCar(); return true;
+}
+let carT = 0;
+function updateCar(dt) {
+  if (!built) return;
+  const U = built.carUI, on = carShown();
+  U.panel.visible = on && inCar(); U.label.visible = on && !inCar();
+  if (!on) return;
+  if (U.panel.visible) {
+    let hv = null; for (const c of KB.controllers) { const p = carPanelHit(c); if (p) { hv = p; break; } }
+    const was = car.hover; car.hover = hv;
+    if ((carT += dt) > 0.25 || !!was !== !!hv || (hv && was && Math.abs(hv.x - was.x) + Math.abs(hv.y - was.y) > 6)) { carT = 0; drawCarPanel(); }
+    return;
+  }
+  let hot = false; for (const c of KB.controllers) { KB.rayFrom(c); if (KB.raycaster.intersectObject(U.hit, false).length) hot = true; }
+  const sig = hot + '|' + isGuest(); if (sig === U.lsig) return; U.lsig = sig;
+  const c = U.lcv.getContext('2d'); c.clearRect(0, 0, 420, 96);
+  KB.rr(c, 4, 4, 412, 88, 16); c.fillStyle = hot ? 'rgba(210,52,43,.95)' : 'rgba(20,24,27,.85)'; c.fill(); c.strokeStyle = '#D2342B'; c.lineWidth = 4; c.stroke();
+  c.fillStyle = '#E9E6DF'; c.font = '700 36px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(isGuest() ? '🏁 The host starts races' : hot ? 'Click to get in' : '🏁 Get in to race', 210, 50); U.ltex.needsUpdate = true;
 }
 function setLook(l) {
   look_ = l === 'casino' ? 'casino' : 'team';
@@ -855,6 +951,7 @@ function frame(dt) {
     }
     teleportAim();
     updateSeats(dt);
+    updateCar(dt);
     syncTeleport(show);
   }
   // passthrough window
@@ -874,7 +971,7 @@ function frame(dt) {
 function sessionEnded() { TURN = null; win.placed = false; frozenYaw = null; lastAnchor.set(1e9, 0, 0); App.placingWindow = false; OFF = null; BASE = null; offFor = null; settle = 0; }
 
 window.KBGarage = { frame, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
-  setLook, look: () => look_, seatAt, seated: () => spot && spot.seat != null ? spot.seat : -1,
+  setLook, look: () => look_, seatAt, carSelect, inCar, getOutOfCar, seated: () => spot && spot.seat != null ? spot.seat : -1,
   pokerAnchor: () => built && built.casino.anchor, pokerGeo: POKER, chairR: CHAIR_R, seatSpot, stencil: outsideWindow,
   snapTurn, roaming: () => !!(spot && spot.free && App.env === 'garage'), pickSeat, group: () => built && built.G, setLift, lift: () => lift, fitHeight, hoverSeat: () => (seatsShown() ? hoverSeat : -1),
   _dbg: () => ({ TR, built, SCR, OFF, look, spot, tp, tpMark }) };

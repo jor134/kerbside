@@ -629,9 +629,15 @@ export class RaceRoom extends DurableObject {
         this.setup = m.setup;
         this.broadcast({ t: 'setup', setup: this.setup }, id);
         break;
-      case 'start':
+      case 'start': {
         if (id !== this.host) return;
-        this.broadcast({ t: 'start', at: Date.now() + 4000, grid: [...this.peers.keys()] });
+        const nb = Math.max(0, Math.min(10 - this.peers.size, Math.floor(+m.bots || 0))); // bots fill the grid behind the drivers
+        this.broadcast({ t: 'start', at: Date.now() + 4000, grid: [...this.peers.keys(), ...Array.from({ length: nb }, (_, i) => 'b' + (i + 1))] });
+        break;
+      }
+      case 'bots': // the host's bots: where they are, passed to everyone else
+        if (id !== this.host || !Array.isArray(m.b) || m.b.length > 12) return;
+        this.broadcast({ t: 'bots', ts: +m.ts || 0, b: m.b }, id);
         break;
       case 'lobby':
         if (id !== this.host) return;
@@ -641,6 +647,7 @@ export class RaceRoom extends DurableObject {
         if (m.s && typeof m.s === 'object') this.broadcast({ t: 'state', id, s: m.s }, id);
         break;
       case 'finish':
+        if (m.bot) { if (id === this.host && /^b\d{1,2}$/.test(m.bot)) this.broadcast({ t: 'finish', id: m.bot, time: +m.time || 0 }); return; }
         this.broadcast({ t: 'finish', id, time: +m.time || 0 });
         break;
     }
