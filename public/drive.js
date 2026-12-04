@@ -753,6 +753,18 @@ function standings() {
 
 /* ---------------- Per-step race logic ---------------- */
 const tmpV = new THREE.Vector3();
+/* Smooth motion: the physics runs in fixed 1/120 s steps, but the headset draws at 72-120 frames a second, so a frame gets
+   one step, then two, then none: every car (yours, which the camera rides on, included) moved in uneven jumps and the
+   cars around you looked choppy. Now each frame shows every car part-way between its last two steps, by how far time has
+   got into the next one; the true positions come back before the physics runs again. */
+function snapPrev(e) { e._p = [e.x, e.y, e.z, e.h]; }
+function smooth(ents, a) {
+  for (const e of ents) {
+    if (!e._p) continue; e._t = [e.x, e.y, e.z, e.h];
+    e.x = e._p[0] + (e.x - e._p[0]) * a; e.y = e._p[1] + (e.y - e._p[1]) * a; e.z = e._p[2] + (e.z - e._p[2]) * a; e.h = e._p[3] + wrapA(e.h - e._p[3]) * a; e._s = e.x;
+  }
+}
+function unsmooth(ents) { for (const e of ents) if (e._t) { if (e.x !== e._s) { e._t = null; continue; } /* moved by something else (a reset): keep that */ e.x = e._t[0]; e.y = e._t[1]; e.z = e._t[2]; e.h = e._t[3]; e._t = null; } }
 function simStep(dt, inp) {
   const tr = D.track, L = tr.length, P = D.prof, c = D.player;
   if (D.state === 'lights') {
@@ -1575,10 +1587,13 @@ function frame(dt, xrFrame) {
   const xin = xr ? xrInput(xrFrame) : null;
   const running = tr && D.player && (D.state === 'race' || D.state === 'lights' || D.state === 'finished') && !D.paused;
   if (running) {
+    const ents = [D.player, ...D.ais];
+    unsmooth(ents); // the physics works on the true positions
     const inp = gearLimits(applyAssists(gatherInput(dt, xin), D.player), D.player);
     D.accum = Math.min(D.accum + dt, 0.1);
     const STEP = 1 / 120;
-    while (D.accum >= STEP) { simStep(STEP, inp); D.accum -= STEP; }
+    while (D.accum >= STEP) { for (const e of ents) snapPrev(e); simStep(STEP, inp); D.accum -= STEP; }
+    smooth(ents, D.accum / STEP); // everything you see sits between the last two physics steps
     const { rpm } = playerGear(D.player);
     Snd.update(rpm, D.state === 'race' ? inp.throttle : 0.2, true);
   }
