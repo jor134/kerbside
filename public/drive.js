@@ -906,9 +906,10 @@ function updateVignette(dt) {
 // your eyes at 0.98 m up, 0.45 m ahead of the middle) and rides on the car, on a screen and in the headset.
 // In cockpit view your car swaps to a body with an open cockpit and no helmet, so you're not inside one.
 /* Measured on the car model (models/f1/car.glb): the cockpit opening runs from 0.33 m behind the middle to 0.2 m ahead,
-   the seat back is at the rear, and the bodywork in front of you tops out at 0.89 m. Your eyes sit at the back of the
-   opening, just above that line; the wheel sits at the front lip, 25 cm below and 31 cm ahead of your eyes, facing you. */
-const EYE = { y: 0.95, z: -0.15 }, WHEEL = { y: 0.70, z: 0.16 }; WHEEL.tilt = Math.atan2(EYE.y - WHEEL.y, WHEEL.z - EYE.z);
+   the seat back is at the rear, the cockpit sides are at about 0.8 m, the halo bar runs at 0.84-0.88 m and the bodywork in
+   front of you tops out at 0.89 m. Your eyes sit low in the cockpit, just under the halo bar (as in a real car); the wheel
+   sits tucked under the front lip of the cockpit, 20 cm below and 29 cm ahead of your eyes, facing you. */
+const EYE = { y: 0.84, z: -0.15 }, WHEEL = { y: 0.64, z: 0.14 }; WHEEL.tilt = Math.atan2(EYE.y - WHEEL.y, WHEEL.z - EYE.z);
 const dash = { cv: document.createElement('canvas') }; dash.cv.width = 256; dash.cv.height = 164; dash.tex = new THREE.CanvasTexture(dash.cv);
 const cockpit = (() => {
   const rig = new THREE.Group(); rig.visible = false;
