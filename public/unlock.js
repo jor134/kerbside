@@ -48,11 +48,16 @@ window.KBUnlock = (() => {
   })();
   // may this player start the screen? (the room has the final say)
   U.unlocked = () => U.gate === false || U.owned;
-  U.label = () => U.unlocked() ? '' : U.trial === 'available' ? 'Try free · then ' + U.price : 'Unlock · ' + U.price;
+  U.label = () => U.unlocked() ? '' : U.devicePurchase ? 'Bought · tap to check' : U.trial === 'available' ? 'Try free · then ' + U.price : 'Unlock · ' + U.price;
   // what a room needs to check: the pass (or the dev token) and who you are
   U.creds = () => ({ pass: U.pass || U.dev || '', id: U.id || '' });
   // Meta's purchase window. Resolves true once the Worker confirms the purchase.
   U.buy = async () => {
+    if (U.devicePurchase && !U.owned) { // already bought: don't charge again, just ask Meta again and say what it said
+      await refresh();
+      toastU(U.owned ? 'Room screen unlocked. Thanks!' : 'Your purchase is on this headset, but Meta’s server hasn’t confirmed it yet (' + (U.check || U.err || 'no answer') + '). Send this to brecciastudiogames@gmail.com if it lasts.');
+      return U.owned;
+    }
     if (!U.svc || typeof PaymentRequest !== 'function') { toastU('Buying the room screen works in the PitSide app from the Meta Horizon Store.'); return false; }
     try {
       const req = new PaymentRequest([{ supportedMethods: BILLING, data: { sku: SKU } }], { total: { label: 'Total', amount: { currency: 'USD', value: '0' } } }); // Meta sets the price

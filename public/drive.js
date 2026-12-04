@@ -522,6 +522,7 @@ function xrInput(frame) {
     const s = sticks.l != null ? sticks.l : sticks.r;
     if (s != null && Math.abs(s) > 0.08) res.steer = s;
   }
+  D.bothHands = gotL && gotR;
   return res;
 }
 
@@ -681,7 +682,7 @@ function gridSlot(k) { return { s: -14 - 8 * k, lat: k % 2 ? -2.6 : 2.6 }; }
 function startRace(kind) {
   const tr = D.track; if (!tr) { toast('Load a circuit first.'); return; }
   clearField(); Snd.start();
-  D.gear = 1; D.kind = kind || cfg.type; D.raceT = 0; D.lightsT = 0; D.accum = 0; D.results = null; D.finishT = null; D.fieldT = 0;
+  D.gear = 1; D.wheelFitted = false; D.kind = kind || cfg.type; D.raceT = 0; D.lightsT = 0; D.accum = 0; D.results = null; D.finishT = null; D.fieldT = 0;
   D.lap = { n: 0, start: 0, best: D.kind === 'tt' ? D.ttBest : null, last: null, sectors: [], invalid: false, sectorStart: 0, lastSectors: [] };
   D.ghostRec = [];
   let slot = 0, field = 1;
@@ -1010,15 +1011,24 @@ const gripLock = { l: false, r: false }, _gq = new THREE.Quaternion(), _gw = new
 _gB.makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -0.834, -0.552), new THREE.Vector3(0, 0.552, -0.834));
 const _gBq = new THREE.Quaternion().setFromRotationMatrix(_gB);
 // puts the wheel where your hands are now: hold them as if on the grips and press the button (the menu waits 2 s first)
+// The wheel goes where your hands are: by itself during the start lights (if you hold your hands up like on a wheel),
+// or 2 s after you press Fit to my hands. Moving it with the buttons turns the automatic fit off; Reset turns it back on.
+const WR = { dy: [-0.4, 0.4], dz: [-0.3, 0.5] };
+function fitNow(quiet) {
+  if (!cockpit.rig.parent || !D.bothHands) { if (!quiet) toast('Both hands need to be in view to fit the wheel.'); return false; }
+  cockpit.rig.updateWorldMatrix(true, false);
+  const l = cockpit.rig.worldToLocal(xrPos.l.clone()), r = cockpit.rig.worldToLocal(xrPos.r.clone()), spread = l.distanceTo(r), m = l.add(r).multiplyScalar(0.5);
+  if (quiet && (spread < 0.18 || spread > 0.75 || m.z < EYE.z + cfg.seatDz + 0.08 || m.y > EYE.y + cfg.seatDy)) return false; // not holding a wheel (hands in your lap, on your helmet…)
+  cfg.wheelDy = clamp(m.y - WHEEL.y, ...WR.dy); cfg.wheelDz = clamp(m.z - WHEEL.z + 0.03, ...WR.dz); saveCfg(); // grips sit 3 cm behind the wheel's centre
+  return true;
+}
 function fitWheel() {
   toast('Hold your hands where the wheel should be…');
-  setTimeout(() => {
-    if (!cockpit.rig.parent) return;
-    cockpit.rig.updateWorldMatrix(true, false);
-    const m = xrPos.l.clone().add(xrPos.r).multiplyScalar(0.5); cockpit.rig.worldToLocal(m);
-    cfg.wheelDy = clamp(m.y - WHEEL.y, -0.3, 0.3); cfg.wheelDz = clamp(m.z - WHEEL.z, -0.25, 0.25); saveCfg();
-    toast('Wheel moved to your hands.');
-  }, 2000);
+  setTimeout(() => { if (fitNow(false)) { cfg.wheelAuto = false; saveCfg(); toast('Wheel moved to your hands.'); } }, 2000);
+}
+function autoFitWheel() {
+  if (D.wheelFitted || cfg.wheelAuto === false || !renderer.xr.isPresenting || D.view !== 'cockpit' || !cockpit.rig.visible) return;
+  if (D.state === 'lights' && (D.lightsT || 0) > 0.8 && fitNow(true)) { D.wheelFitted = true; toast('Wheel set to your hands.', 2000); }
 }
 function gripWorld(side, out) { const sx = side === 'l' ? -1 : 1; return out.set(sx * 0.14, 0, -0.03).applyMatrix4(wheel.matrixWorld); }
 function updateGripLock() {
@@ -1167,11 +1177,11 @@ function drawXrMenu() {
       btn(420, y, 180, '◀ Back', false, () => seat(0, -0.03)); btn(614, y, 180, 'Forward ▶', false, () => seat(0, 0.03));
       btn(808, y, 184, 'Reset seat', false, () => { cfg.seatDy = SEAT0.y; cfg.seatDz = SEAT0.z; saveCfg(); });
       y += 108; c.fillStyle = '#94A1A8'; c.font = '600 26px "Barlow Condensed"'; c.fillText('Wheel', 32, y - 8);
-      const wh = (dy, dz) => { cfg.wheelDy = clamp(cfg.wheelDy + dy, -0.3, 0.3); cfg.wheelDz = clamp(cfg.wheelDz + dz, -0.25, 0.25); saveCfg(); };
+      const wh = (dy, dz) => { cfg.wheelDy = clamp(cfg.wheelDy + dy, ...WR.dy); cfg.wheelDz = clamp(cfg.wheelDz + dz, ...WR.dz); cfg.wheelAuto = false; saveCfg(); };
       btn(32, y, 130, '▼ Down', false, () => wh(-0.03, 0)); btn(172, y, 130, '▲ Up', false, () => wh(0.03, 0));
       btn(312, y, 150, '◀ Closer', false, () => wh(0, -0.03)); btn(472, y, 150, 'Further ▶', false, () => wh(0, 0.03));
       if (renderer.xr.isPresenting) btn(632, y, 220, 'Fit to my hands', false, fitWheel);
-      btn(862, y, 130, 'Reset', false, () => { cfg.wheelDy = 0; cfg.wheelDz = 0; saveCfg(); });
+      btn(862, y, 130, 'Reset', false, () => { cfg.wheelDy = 0; cfg.wheelDz = 0; cfg.wheelAuto = true; D.wheelFitted = false; saveCfg(); });
     }
   }
   c.font = '400 20px Barlow'; c.fillStyle = '#94A1A8';
@@ -1569,6 +1579,7 @@ function frame(dt, xrFrame) {
     const STEP = 1 / 120;
     while (D.accum >= STEP) { simStep(STEP, inp); D.accum -= STEP; }
     const { rpm } = playerGear(D.player);
+    autoFitWheel();
     Snd.update(rpm, D.state === 'race' ? inp.throttle : 0.2, true);
   }
   // others
