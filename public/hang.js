@@ -202,8 +202,9 @@ async function enableMic() {
   // (ending the VR session to make room for the prompt closes the store app, so it doesn't: the Quest shows its own
   // system prompt for the app's first request, as in You Can't Hide)
   try { const st = navigator.permissions && await navigator.permissions.query({ name: 'microphone' }); window.KBLog && KBLog('mic permission: ' + (st ? st.state : '?')); } catch (e) { /* not supported */ }
-  toast('Asking for the microphone: your Quest may step out of VR to ask. Allow it, then press Enter VR to come back.', 8000);
-  await startMic();
+  toast('Asking for the microphone…', 4000);
+  const slow = setTimeout(() => { if (!H.mic) toast('The Quest can’t show the microphone prompt inside the app. Open pitside.jor134.workers.dev/mic.html in the Quest browser once and allow it there; voice then works here.', 15000); }, 4000);
+  await startMic(); clearTimeout(slow);
   window.KBLog && KBLog('mic: ' + (H.mic ? 'on' : 'not available: ' + (H.micErr || '?') + (H.micErrName ? ' (' + H.micErrName + ')' : '')));
   if (!H.mic) toast(H.micErr || 'No microphone.', 8000);
   if (H.mic) { H.muted = false; H.mic.getAudioTracks().forEach(t => { t.enabled = true; }); toast('Microphone on: friends can hear you.'); }

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PitSide · Allow the microphone</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #20262B; color: #E9E6DF; font: 18px/1.5 system-ui, sans-serif; }
+  main { max-width: 560px; padding: 32px; text-align: center; }
+  h1 { font-size: 34px; margin: 0 0 8px; letter-spacing: .02em; }
+  .bar { height: 10px; background: repeating-linear-gradient(90deg, #D2342B 0 40px, #E9E6DF 40px 80px); margin-bottom: 28px; border-radius: 3px; }
+  button { font: 600 22px system-ui, sans-serif; padding: 16px 34px; border: 0; border-radius: 10px; background: #D2342B; color: #fff; cursor: pointer; }
+  #st { margin-top: 22px; min-height: 2em; color: #94A1A8; }
+  .ok { color: #5BD17A !important; }
+</style></head>
+<body><main>
+  <div class="bar"></div>
+  <h1>Voice chat for PitSide</h1>
+  <p>The Quest can't show its microphone prompt while PitSide is in VR. Allow it here once and the PitSide app can use your microphone from then on.</p>
+  <button id="b">Allow the microphone</button>
+  <p id="st"></p>
+</main>
+<script>
+const st = document.getElementById('st');
+async function check() {
+  try { const p = await navigator.permissions.query({ name: 'microphone' }); if (p.state === 'granted') { st.textContent = 'Allowed. Close this tab and open PitSide.'; st.className = 'ok'; } else if (p.state === 'denied') st.textContent = 'Blocked for this site: allow it in the browser’s site settings (the lock icon by the address).'; } catch (e) { }
+}
+document.getElementById('b').onclick = async () => {
+  st.className = ''; st.textContent = 'Asking…';
+  try { const m = await navigator.mediaDevices.getUserMedia({ audio: true }); m.getTracks().forEach(t => t.stop()); st.textContent = 'Allowed. Close this tab and open PitSide: voice works in rooms now.'; st.className = 'ok'; }
+  catch (e) { st.textContent = 'Not allowed (' + e.name + '). Tap again, or allow it in the browser’s site settings.'; }
+};
+check();
+</script>
+</body></html>
