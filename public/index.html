@@ -2312,7 +2312,8 @@ function dragStart(e) {
   const hit = raycaster.intersectObjects(ts.map(t => t.mesh), false)[0]; if (!hit || !hit.uv) return;
   const t = ts.find(x => x.mesh === hit.object); if (!t || !t.handle(hit.uv)) return;
   const lp = hit.object.worldToLocal(hit.point.clone());
-  drag = { c, t, dist: hit.distance, grab: lp }; App.dragging = true; KBLog('drag: started');
+  if (t.menu && App.menuWrist) { App.menuWrist = false; uiMesh.scale.setScalar(1); uiMesh.updateMatrixWorld(true); toast('Menu floating. The MENU button on your wrist hides it; show it again to put it back on your wrist.', 6000); }
+  drag = { c, t, dist: hit.distance, grab: t.menu ? hit.object.worldToLocal(hit.point.clone()) : lp }; App.dragging = true; KBLog('drag: started');
 }
 function dragEnd(e) {
   if (!drag || e.target !== drag.c) return;
@@ -2415,7 +2416,7 @@ function menuRelFromNow() {
   menuRel.dist = Math.min(1.6, d); menuRel.dy = _mt.y; menuRel.yaw = Math.atan2(_mt.x, _mt.z) - Math.atan2(f.x, f.z);
 }
 function menuFollow(dt) {
-  if (!renderer.xr.isPresenting || !uiMesh.visible || drag || (window.KBDrive && KBDrive.active) || (App.view !== 'trackside' && App.placed && !(window.KBGarage && KBGarage.away()) && App.env !== 'garage')) { menuAway = 0; menuGlide = null; return; }
+  if (!renderer.xr.isPresenting || !uiMesh.visible || drag || App.menuWrist || (window.KBDrive && KBDrive.active) || (App.view !== 'trackside' && App.placed && !(window.KBGarage && KBGarage.away()) && App.env !== 'garage')) { menuAway = 0; menuGlide = null; return; }
   const head = xrHead(), f = xrForward(); _mt.copy(uiMesh.position).sub(head);
   const d = Math.hypot(_mt.x, _mt.z), off = Math.abs(Math.atan2(Math.sin(Math.atan2(_mt.x, _mt.z) - Math.atan2(f.x, f.z) - menuRel.yaw), Math.cos(Math.atan2(_mt.x, _mt.z) - Math.atan2(f.x, f.z) - menuRel.yaw)));
   if (!menuGlide) { menuAway = d > menuRel.dist + 0.9 || off > 1.3 ? menuAway + dt : 0; if (menuAway > 0.8) { menuGlide = 0; menuAway = 0; } return; }
@@ -2517,7 +2518,23 @@ function xrToast(msg, ms) {
 // The menu can be hidden; a small button on your left wrist brings it back in front of you.
 App.sticks = false; App.menuHidden = false; /* no thumbstick turning (it makes people queasy); the wrist button hides and shows the menu */
 function setSticks(on) { App.sticks = !!on; store.set('sticks', App.sticks); toast(App.sticks ? 'Thumbsticks on: right stick turns and resizes the table, left stick switches cars.' : 'Thumbsticks off.', 5000); }
+/* The menu on your wrist: shown, it rides just above your left wrist, at about half size, turned to face you, like a
+   watch. Drag it by its banner to leave it floating where you put it; hiding and showing it again (the MENU button) puts it
+   back on your wrist. With your left hand out of view it stays where it was. */
+App.menuWrist = true;
+const _wm = new THREE.Vector3(), WRIST_SCALE = 0.55;
+function wristMenu(left, head) {
+  const on = App.menuWrist && uiMesh.visible && !App.menuHidden && !drag;
+  const sc = App.menuWrist ? WRIST_SCALE : 1; if (uiMesh.scale.x !== sc) uiMesh.scale.setScalar(sc);
+  if (!on || !left) return;
+  const h = 0.6 * UIH / UIW * WRIST_SCALE; // the menu's height at wrist size
+  _wm.copy(head).sub(left); _wm.y = 0; const toYou = _wm.lengthSq() > 1e-4 ? _wm.normalize() : _wm.set(0, 0, 1);
+  const tx = left.x + toYou.x * 0.03, ty = left.y + h / 2 + 0.07, tz = left.z + toYou.z * 0.03;
+  if (uiMesh.position.distanceTo(_wm.set(tx, ty, tz)) > 0.5) uiMesh.position.copy(_wm); else uiMesh.position.lerp(_wm, 0.35); // smoothed, so it doesn't shake with your hand
+  uiMesh.lookAt(head);
+}
 function setMenuHidden(hide) {
+  if (!hide) App.menuWrist = true; // showing it puts it back on your wrist
   App.menuHidden = !!hide; store.set('menuHidden', App.menuHidden); window.KBTutEv && KBTutEv('menuToggle');
   if (!renderer.xr.isPresenting || (window.KBDrive && KBDrive.active)) return;
   uiMesh.visible = !App.menuHidden;
@@ -2845,6 +2862,7 @@ function xrBodyTick(frame, dt) {
     else if (dr > 0.07) resetArmed = true;
     const rt = resetTex[dr < 0.06 ? 1 : 0]; if (resetBtn.material.map !== rt) { resetBtn.material.map = rt; resetBtn.material.needsUpdate = true; }
   }
+  if (!driving) wristMenu(left, head);
   wristBtn.visible = !driving || !!left; // racing: only on your wrist, where you won't hit it by accident
   if (!wristBtn.visible) return;
   if (left) {
