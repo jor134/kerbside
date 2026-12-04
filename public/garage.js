@@ -453,7 +453,7 @@ function buildCarUI() {
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: ltex, transparent: true, depthWrite: false })); label.scale.set(0.66, 0.15, 1); label.position.set(2.6, 1.75, -1.6); group.add(label);
   const pcv = document.createElement('canvas'); pcv.width = CPW; pcv.height = CPH; const ptex = new THREE.CanvasTexture(pcv);
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.86 * CPH / CPW), new THREE.MeshBasicMaterial({ map: ptex, transparent: true, depthTest: false }));
-  panel.position.set(CAR_SEAT.x, CAR_SEAT.y - 0.16, CAR_SEAT.z - 0.78); panel.rotation.x = -0.18; panel.renderOrder = 30; panel.visible = false; group.add(panel);
+  panel.position.set(CAR_SEAT.x, CAR_SEAT.y + 0.44, CAR_SEAT.z - 1.0); panel.rotation.x = 0.38; // above the halo, tipped down to you: the wheel stays in view while you fit it panel.renderOrder = 30; panel.visible = false; group.add(panel);
   return { group, hit, label, lcv, ltex, lsig: '', panel, pcv, ptex, hits: [] };
 }
 const car = { list: [], i: 0, bots: true, hover: null, tab: 'race' };
@@ -622,7 +622,7 @@ function updateCar(dt) {
   U.panel.visible = on && inCar(); U.label.visible = on && !inCar();
   const S = window.KBDrive && KBDrive.setup;
   if (S) S.garageRig(on && inCar() ? built.car : null); // your wheel in the show car while you sit in it
-  if (U.panel.visible && S) { const f = S.cfg; U.panel.position.set(CAR_SEAT.x, CAR_SEAT.y - 0.16 + f.seatDy, CAR_SEAT.z - 0.78 - f.seatDz); }
+  if (U.panel.visible && S) { const f = S.cfg; U.panel.position.set(CAR_SEAT.x, CAR_SEAT.y + 0.44 + f.seatDy, CAR_SEAT.z - 1.0 - f.seatDz); }
   if (!on) return;
   if (U.panel.visible) {
     let hv = null; for (const c of KB.controllers) { const p = carPanelHit(c); if (p) { hv = p; break; } }
