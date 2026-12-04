@@ -623,7 +623,11 @@ function updateCar(dt) {
   U.panel.visible = on && inCar(); U.label.visible = on && !inCar();
   const S = window.KBDrive && KBDrive.setup;
   if (S) S.garageRig(on && inCar() ? built.car : null); // your wheel in the show car while you sit in it
-  if (U.panel.visible) { const f = S ? S.cfg : { seatDy: 0, seatDz: 0 }; U.panel.position.set(CAR_SEAT.x, CAR_SEAT.y + 0.44 + f.seatDy, CAR_SEAT.z - 1.0 - f.seatDz); U.panel.lookAt(KB.xrHead()); } // always turned to you
+  if (U.panel.visible) { // placed from where your head really is: just above the halo, straight ahead (the car faces -z), turned to you
+    const hl = built.G.worldToLocal(KB.xrHead().clone());
+    if (!U.anchor || U.anchor.distanceTo(hl) > 0.35) { U.anchor = hl; U.panel.position.set(hl.x, hl.y + 0.24, hl.z - 0.95); }
+    U.panel.lookAt(KB.xrHead());
+  } else U.anchor = null;
   if (!on) return;
   if (U.panel.visible) {
     let hv = null; for (const c of KB.controllers) { const p = carPanelHit(c); if (p) { hv = p; break; } }
