@@ -23,7 +23,7 @@ window.KBUnlock = (() => {
   }
   // one line for Debug info: what the unlock can see (shown in the log, never to players)
   U.status = () => 'store ' + (U.store ? 'yes' : 'no') + ' · Meta user id ' + (U.uid ? 'yes (' + U.uid.length + ' digits, ' + (U.uidType || '?') + ')' : 'NO (Data Use Checkup: User ID not approved yet?)') + ' · gate ' + U.gate
-    + ' · owned ' + U.owned + (U.check ? ' · Meta check: ' + U.check : '') + (U.trial ? ' · free session ' + U.trial : '') + (U.devicePurchase != null ? ' · headset sees purchase ' + U.devicePurchase : '') + (U.dev ? ' · dev unlock on' : '') + (U.err ? ' · error: ' + U.err : '');
+    + ' · owned ' + U.owned + (U.check ? ' · Meta check: ' + U.check + (U.check === 'not set up' ? ' (META_APP_SECRET missing on the Worker)' : '') : '') + (U.store && !U.id ? ' · NO id tag (Worker secrets missing, or no user id)' : '') + (U.trial ? ' · free session ' + U.trial : '') + (U.devicePurchase != null ? ' · headset sees purchase ' + U.devicePurchase : '') + (U.dev ? ' · dev unlock on' : '') + (U.err ? ' · error: ' + U.err : '');
   U.ready = (async () => {
     const q = new URLSearchParams(location.search), code = q.get('dev');
     if (code === 'off') { U.dev = ''; put('ps_dev', ''); }
@@ -73,7 +73,9 @@ window.KBUnlock = (() => {
     const msg = why === 'cap' ? 'That’s 3 hours of the room browser today. Links and screen sharing still work; the browser is back tomorrow.'
       : why === 'trial-over' ? 'Your free session of the room screen is over. Unlock it for ' + U.price + ' from the menu (Unlock on the Screen row).'
         : 'The room screen is part of the unlock (' + U.price + '): Unlock on the Screen row of the menu.';
-    toastU(msg); refresh();
+    const dbg = window.KB && KB.App && KB.App.debug;
+    window.KBLog && KBLog('unlock refused (' + why + '): ' + U.status());
+    toastU(dbg ? msg + '\n[debug] ' + U.status() : msg); refresh();
   };
   U.refresh = refresh;
   function toastU(m) { if (window.KB && KB.toast) KB.toast(m, 8000); else if (window.toast) window.toast(m, 8000); }
