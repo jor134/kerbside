@@ -710,7 +710,7 @@ export class HangRoom extends DurableObject {
     }
     this.armTick();
   }
-  drainSaves() { while (this.table.saves.length) { const s = this.table.seats[this.table.saves.pop()]; if (s) this.markDirty(s.pid); } }
+  drainSaves() { while (this.table.saves.length) { const s = this.table.seats[this.table.saves.pop()]; if (s && !String(s.pid).startsWith('gone:')) this.markDirty(s.pid); } } // a stand-in for someone who left has no wallet
   armTick() {
     const busy = this.table.active() || this.bets.list.some(m => m.status === 'open' || m.status === 'closed');
     if (busy && !this.tickT) this.tickT = setInterval(() => {

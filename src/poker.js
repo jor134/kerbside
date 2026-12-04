@@ -87,7 +87,12 @@ export class PokerTable {
     if (this.betting() && s.inHand && !s.folded) {
       if (this.toAct === i) this.act(i, 'fold'); else { s.folded = true; this.after(); }
     }
-    if (this.betting() || (this.phase === 'done' && s.inHand && this.runAt)) { s.leaving = true; return s.stack; }
+    if (this.betting() || (this.phase === 'done' && s.inHand && this.runAt)) {
+      // You're free to go now: your chips go back to your wallet, and an empty stand-in (folded, no chips) holds the seat
+      // for the rest of the hand so the pot still adds up. It used to keep *you* seated until the hand ended, which never
+      // happened while someone else's turn hung, so Leave table did nothing.
+      const st = s.stack; s.leaving = true; s.stack = 0; s.pid = 'gone:' + s.pid; s.peer = null; s.sitOut = true; return st;
+    }
     this.seats[i] = null; return s.stack;
   }
   setSitOut(i, on) { const s = this.seats[i]; if (s) { s.sitOut = !!on; if (!on && this.phase === 'idle') this.nextAt = this.now() + 1500; } }
