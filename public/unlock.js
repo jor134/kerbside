@@ -8,7 +8,7 @@ window.KBUnlock = (() => {
   const BILLING = 'https://quest.meta.com/billing', SKU = 'room_screen';
   const get = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
   const skuOf = p => p && (p.itemId || p.sku || p.itemID);
-  const U = { gate: null, owned: false, store: false, svc: null, uid: '', price: '$9.99', pass: get('ps_pass'), id: get('ps_id'), dev: get('ps_dev'), trial: '', trialLeft: 0, check: '', err: '' };
+  const U = { gate: null, owned: false, store: false, svc: null, uid: '', price: '$9.99', pass: get('ps_pass'), id: get('ps_id'), dev: get('ps_dev'), trial: '', trialLeft: 0, check: '', err: '', token: get('ps_tok') };
   const key = () => { const el = document.getElementById('relayKey'); return (el && el.value.trim()) || ''; };
   const api = (path, body) => fetch(location.origin + path + '?key=' + encodeURIComponent(key()), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.ok ? r.json() : r.json().catch(() => ({})).then(j => { throw new Error(j.error || 'HTTP ' + r.status); }));
   async function refresh() { // ask the Worker what this player may do with the screen
@@ -31,7 +31,7 @@ window.KBUnlock = (() => {
       catch (e) { U.listInfo = fn + ' failed: ' + (e && (e.name + ' ' + e.message) || e); }
     }
     U.listInfo += ' (try ' + asks + ')'; window.KBLog && KBLog('purchases: ' + U.listInfo);
-    if (Array.isArray(list)) { const mine = list.find(p => skuOf(p) === SKU); U.devicePurchase = !!mine; U.token = mine && mine.purchaseToken ? String(mine.purchaseToken) : ''; }
+    if (Array.isArray(list)) { const mine = list.find(p => skuOf(p) === SKU); U.devicePurchase = !!mine; U.token = mine ? String(mine.purchaseToken || U.token || 'owned:' + devId()) : ''; put('ps_tok', U.token); }
   }
   // Ask Meta (through the headset) who this is and what they own. Right after launch the store's billing link can still be
   // connecting: calls then fail with clientAppUnavailable, and getLoggedInUserId answers 5 (that same error's number) instead
@@ -72,6 +72,10 @@ window.KBUnlock = (() => {
   // what a room needs to check: the pass (or the dev token) and who you are
   U.creds = () => ({ pass: U.pass || U.dev || '', id: U.id || '' });
   // Meta's purchase window. Resolves true once the Worker confirms the purchase.
+  // this headset's own random id: the account for a purchase Meta confirmed in its purchase window but whose record the
+  // headset can't read back (Meta's purchase list has been failing with clientAppUnavailable)
+  const devId = () => { let d = get('ps_devid'); if (!d) { d = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); put('ps_devid', d); } return d; };
+  const keep = t => { U.token = t; U.devicePurchase = true; put('ps_tok', t); };
   U.buy = async () => {
     if (U.devicePurchase && !U.owned) { // already bought: don't charge again, just ask Meta again and say what it said
       await refresh();
@@ -81,8 +85,14 @@ window.KBUnlock = (() => {
     if (!U.svc || typeof PaymentRequest !== 'function') { toastU('Buying the room screen works in the PitSide app from the Meta Horizon Store.'); return false; }
     try {
       const req = new PaymentRequest([{ supportedMethods: BILLING, data: { sku: SKU } }], { total: { label: 'Total', amount: { currency: 'USD', value: '0' } } }); // Meta sets the price
-      const res = await req.show(); await res.complete('success'); if (res.details && res.details.purchaseToken) { U.token = String(res.details.purchaseToken); U.devicePurchase = true; }
-    } catch (e) { if (!/abort|cancel/i.test(String(e && (e.name + e.message)))) toastU('The purchase didn’t go through: ' + (e.message || e)); return false; }
+      const res = await req.show(); await res.complete('success');
+      window.KBLog && KBLog('purchase window: ' + JSON.stringify(res.details || {}).slice(0, 160));
+      keep(res.details && res.details.purchaseToken ? String(res.details.purchaseToken) : 'paid:' + devId());
+    } catch (e) {
+      const why = String(e && (e.name + ' ' + e.message) || e); window.KBLog && KBLog('purchase window failed: ' + why);
+      if (/already|owned/i.test(why)) keep(U.token || 'owned:' + devId()); // Meta says this account owns it already: that's the proof we can get
+      else { if (!/abort|cancel/i.test(why)) toastU('The purchase didn’t go through: ' + (e.message || e)); return false; }
+    }
     { const had = U.token; await readPurchase(); if (!U.token && had) U.token = had; }
     for (let i = 0; i < 6 && !U.owned; i++) { await refresh(); if (!U.owned) await new Promise(r => setTimeout(r, 2500)); } // Meta can take a few seconds to record it
     if (U.owned) { toastU('Room screen unlocked. Thanks!'); return true; }
