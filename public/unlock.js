@@ -23,10 +23,15 @@ window.KBUnlock = (() => {
   }
   // one line for Debug info: what the unlock can see (shown in the log, never to players)
   U.status = () => 'store ' + (U.store ? 'yes' : 'no') + ' · Meta user id ' + (U.uid ? (/^\d{5,25}$/.test(U.uid) ? 'yes' : 'INVALID') + ' (' + U.uid.length + ' chars, ' + (U.uidType || '?') + ', raw ' + (U.uidRaw || '?') + ')' : 'NO (Data Use Checkup: User ID not approved yet?)') + ' · gate ' + U.gate
-    + ' · owned ' + U.owned + (U.check ? ' · Meta check: ' + U.check + (U.check === 'not set up' ? ' (META_APP_SECRET missing on the Worker)' : '') : '') + (U.store && !U.id ? ' · NO id tag (Worker secrets missing, or no user id)' : '') + (U.trial ? ' · free session ' + U.trial : '') + (U.devicePurchase != null ? ' · headset sees purchase ' + U.devicePurchase + (U.token ? ' (token)' : '') : '') + (U.claim ? ' · unlocked by headset purchase' : '') + (U.dev ? ' · dev unlock on' : '') + (U.err ? ' · error: ' + U.err : '');
+    + ' · owned ' + U.owned + (U.check ? ' · Meta check: ' + U.check + (U.check === 'not set up' ? ' (META_APP_SECRET missing on the Worker)' : '') : '') + (U.store && !U.id ? ' · NO id tag (Worker secrets missing, or no user id)' : '') + (U.trial ? ' · free session ' + U.trial : '') + (U.listInfo ? ' · ' + U.listInfo : '') + (U.devicePurchase != null ? ' · headset sees purchase ' + U.devicePurchase + (U.token ? ' (token)' : '') : '') + (U.claim ? ' · unlocked by headset purchase' : '') + (U.dev ? ' · dev unlock on' : '') + (U.err ? ' · error: ' + U.err : '');
   async function readPurchase() { // does this headset's Meta account own the add-on? (every launch, so another headset's purchase carries over)
-    try { const mine = (await U.svc.listPurchases()).find(p => skuOf(p) === SKU); U.devicePurchase = !!mine; U.token = mine && mine.purchaseToken ? String(mine.purchaseToken) : ''; }
-    catch (e) { /* not available */ }
+    let list = null;
+    for (const fn of ['listPurchases', 'listPurchaseHistory']) {
+      try { list = await U.svc[fn](); U.listInfo = fn + ' gave ' + (Array.isArray(list) ? list.length + ' item(s)' + (list.length ? ': ' + JSON.stringify(list).slice(0, 160) : '') : typeof list + ' ' + String(list).slice(0, 60)); if (Array.isArray(list)) break; }
+      catch (e) { U.listInfo = fn + ' failed: ' + (e && (e.name + ' ' + e.message) || e); }
+    }
+    window.KBLog && KBLog('purchases: ' + U.listInfo);
+    if (Array.isArray(list)) { const mine = list.find(p => skuOf(p) === SKU); U.devicePurchase = !!mine; U.token = mine && mine.purchaseToken ? String(mine.purchaseToken) : ''; }
   }
   U.ready = (async () => {
     const q = new URLSearchParams(location.search), code = q.get('dev');
