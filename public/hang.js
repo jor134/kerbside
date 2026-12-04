@@ -137,6 +137,9 @@ function onMsg(m) {
       if (was !== App.env) toast(m.env === 'garage' ? 'The host moved everyone into the pit garage.' : 'The host switched everyone to their own rooms.', 4000);
       else if (wasLook !== App.garageLook) toast(App.garageLook === 'casino' ? 'The host opened the casino.' : 'The host switched back to the team garage.', 4000);
     }
+  } else if (m.t === 'carseat') { // the host got in the garage car
+    toast(`${m.from} got in the car to start a race. You’ll be brought to the grid when they start. Get in your own garage car meanwhile to set up your seat and wheel.`, 9000);
+    if (KB.loadDriveEarly) KB.loadDriveEarly();
   } else if (m.t === 'drive') { // a friend set up a race on their circuit: join it
     if (KB.joinDriveRace) KB.joinDriveRace(m.code, m.from);
   } else if (m.t === 'screen') { // what's on the room screen (screen.js)

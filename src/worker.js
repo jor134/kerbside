@@ -1003,6 +1003,10 @@ export class HangRoom extends DurableObject {
         this.broadcast({ t: 'screen', s: this.screenState(), lock: this.screenLock || null });
         break;
       }
+      case 'carseat': // the host got in the garage car: a race is coming
+        if (id !== this.host) return;
+        this.broadcast({ t: 'carseat', from: p.name || 'The host' }, id);
+        break;
       case 'drive': // someone set up a friends' race: bring everyone else in the hangout into it
         if (!/^[A-Z]{4}$/.test(String(m.code || ''))) return;
         this.broadcast({ t: 'drive', code: m.code, from: p.name || 'A friend' }, id);

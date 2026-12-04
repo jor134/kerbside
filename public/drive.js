@@ -1302,7 +1302,8 @@ function joinFriends(code, from) {
   if (!D.active) KBDrive.open();
   cfg.type = 'online'; saveCfg();
   Net.connect(code); Net.pendingSetup = false;
-  toast(`${from} set up a race on their circuit, and you’ve joined. Waiting for them to start.`, 7000);
+  setView('cockpit'); closeMenu(); // set up in the garage car beforehand: no lobby menu
+  toast(`${from} is starting a race and you’re in it. The lights come on in a moment.`, 7000);
   UI.refresh();
 }
 // Chips on a friends' race: the race host opens the bet, it closes at the start, and the winner settles it.
@@ -1734,7 +1735,7 @@ async function carRace(o) {
     cfg.type = o.bots ? 'ai' : 'tt'; if (o.bots) cfg.rivals = 9; saveCfg(); UI.refresh();
     closeMenu(); return startFromMenu();
   }
-  cfg.type = 'online'; saveCfg(); raceFriends();
+  cfg.type = 'online'; saveCfg(); raceFriends(); closeMenu();
   toast('Bringing everyone to the grid…', 5000);
   const want = H.others() + 1, t0 = performance.now();
   while (performance.now() - t0 < 10000) { // wait for friends to reach the race room (up to 10 s)
@@ -1747,6 +1748,45 @@ async function carRace(o) {
   closeMenu();
   Net.send({ t: 'start', bots: o.bots ? Math.max(0, 10 - Net.peers.length) : 0 });
 }
+
+/* Car setup from the garage car (garage.js): the same settings as the race menu, with your wheel shown in the show car
+   so you can place it, and your seat moved where it'll be in the race. */
+let garageBody = null;
+const _gl = new THREE.Vector3(), _gr = new THREE.Vector3();
+function garageRig(host) {
+  if (!host || D.active) {
+    if (cockpit.rig.parent && cockpit.rig.parent.userData.garageCar) cockpit.rig.parent.remove(cockpit.rig);
+    if (garageBody) { garageBody.geometry = KB.CarGeo.body; garageBody = null; }
+    return;
+  }
+  host.userData.garageCar = true;
+  if (cockpit.rig.parent !== host) { if (cockpit.rig.parent) cockpit.rig.parent.remove(cockpit.rig); host.add(cockpit.rig); }
+  if (!garageBody) { garageBody = host.children[0]; garageBody.geometry = KB.CarGeo.bodyOpen; }
+  cockpit.rig.visible = true;
+  wheel.position.set(0, WHEEL.y + cfg.wheelDy, WHEEL.z + cfg.wheelDz); wheel.rotation.set(WHEEL.tilt, 0, 0, 'XYZ');
+  for (const g of cockpit.gloves) g.visible = false; for (const a of cockpit.arms) a.visible = false;
+}
+function garageFit() {
+  toast('Hold your hands where the wheel should be…', 2500);
+  setTimeout(() => {
+    let l = null, r = null;
+    for (const c of KB.controllers) { const h = c.userData.src && c.userData.src.handedness; if (h === 'left') l = c.getWorldPosition(_gl); else if (h === 'right') r = c.getWorldPosition(_gr); }
+    if (!l || !r || !cockpit.rig.parent) { toast('Both hands need to be in view to fit the wheel.'); return; }
+    cockpit.rig.updateWorldMatrix(true, false);
+    const a = cockpit.rig.worldToLocal(l.clone()), b = cockpit.rig.worldToLocal(r.clone()), m = a.add(b).multiplyScalar(0.5);
+    cfg.wheelDy = clamp(m.y - WHEEL.y, ...WR.dy); cfg.wheelDz = clamp(m.z - WHEEL.z + 0.03, ...WR.dz); cfg.wheelAuto = false; saveCfg();
+    toast('Wheel moved to your hands.');
+  }, 2000);
+}
+const setup = {
+  cfg, save: saveCfg, garageRig, fit: garageFit,
+  seat(dy, dz) { cfg.seatDy = clamp(cfg.seatDy + dy, -0.25, 0.15); cfg.seatDz = clamp(cfg.seatDz + dz, -0.25, 0.2); saveCfg(); },
+  resetSeat() { cfg.seatDy = SEAT0.y; cfg.seatDz = SEAT0.z; saveCfg(); },
+  wheel(dy, dz) { cfg.wheelDy = clamp(cfg.wheelDy + dy, ...WR.dy); cfg.wheelDz = clamp(cfg.wheelDz + dz, ...WR.dz); cfg.wheelAuto = false; saveCfg(); },
+  resetWheel() { cfg.wheelDy = 0; cfg.wheelDz = 0; saveCfg(); },
+  toggle(k) { cfg[k] = !cfg[k]; saveCfg(); },
+  comfort() { const lv = ['off', 'low', 'medium', 'high']; cfg.comfort = lv[(lv.indexOf(cfg.comfort) + 1) % 4]; saveCfg(); }
+};
 
 /* ---------------- Open and close ---------------- */
 const Drive = {
@@ -1776,7 +1816,7 @@ const Drive = {
     KB.setGhostPost(null);
     if (renderer.xr.isPresenting) { KB.uiMesh.visible = true; for (const c of KB.controllers) c.userData.line.visible = true; KB.positionPanels(); }
   },
-  frame, onSelect: onSelectXR, recenter, joinFriends, raceFriends, carRace,
+  frame, onSelect: onSelectXR, recenter, joinFriends, raceFriends, carRace, setup,
   allowMapGestures() { return D.view === 'rc'; },
   handsOn: () => fullSizeXR(), gripPose, pause: () => togglePause(), _D: D, _Sim: Sim, _cockpit: cockpit, _menu: () => xmHits, _net: Net
 };
