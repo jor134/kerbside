@@ -570,10 +570,13 @@ function drawCarPanel() {
       lab('CIRCUIT', 146); btn(24, 156, 80, '◀', false, () => { if (L) car.i = (car.i - 1 + L) % L; });
       c.fillStyle = '#E9E6DF'; c.font = '700 34px "Barlow Condensed"'; c.textAlign = 'center'; c.fillText(name, CPW / 2, 198, CPW - 260); c.textAlign = 'left';
       btn(CPW - 104, 156, 80, '▶', false, () => { if (L) car.i = (car.i + 1) % L; });
-      lab('GRID', 250); btn(24, 260, 352, 'Fill the grid with bots', false, () => { car.bots = true; }, car.bots);
-      btn(392, 260, 352, n ? 'Friends only' : 'No bots (time trial)', false, () => { car.bots = false; }, !car.bots);
-      btn(24, 360, 720, 'Start race', true, startCarRace, false, 76);
-      c.font = '500 20px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Set your seat, wheel and assists under Car setup first.', 24, 470);
+      lab('GRID', 240); btn(24, 248, 352, 'Fill the grid with bots', false, () => { car.bots = true; }, car.bots, 56);
+      btn(392, 248, 352, n ? 'Friends only' : 'No bots (time trial)', false, () => { car.bots = false; }, !car.bots, 56);
+      const S2 = window.KBDrive && KBDrive.setup, lvl = S2 ? S2.cfg.aiLevel || 'amateur' : 'amateur';
+      lab('BOTS', 326);
+      [['beginner', 'Beginner'], ['amateur', 'Amateur'], ['pro', 'Pro']].forEach(([v, l], k) => btn(24 + k * 242, 334, 232, l, false, () => { if (S2) { S2.cfg.aiLevel = v; S2.save(); } }, lvl === v, 56));
+      btn(24, 410, 720, 'Start race', true, startCarRace, false, 70);
+      c.font = '500 20px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Set your seat, wheel and assists under Car setup first.', 24, 512);
     }
   } else {
     const S = window.KBDrive && KBDrive.setup;
@@ -598,8 +601,8 @@ function drawCarPanel() {
       btn(24, 406, 110, '▼ Down', false, () => S.wheel(-0.03, 0)); btn(142, 406, 100, '▲ Up', false, () => S.wheel(0.03, 0));
       btn(250, 406, 120, '◀ Closer', false, () => S.wheel(0, -0.03)); btn(378, 406, 124, 'Further ▶', false, () => S.wheel(0, 0.03));
       btn(510, 406, 136, 'Fit to hands', false, () => S.fit()); btn(654, 406, 90, 'Reset', false, () => S.resetWheel());
-      btn(24, 476, 300, 'Hands: auto pedals ' + (f.handsAuto !== false ? 'on' : 'off'), false, () => S.toggle('handsAuto'), f.handsAuto !== false, 48);
-      c.font = '500 19px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Hand tracking: the car brakes and accelerates', 340, 496); c.fillText('for you, your hands only steer. Saved here.', 340, 518);
+      btn(24, 476, 352, 'Hands: auto pedals ' + (f.handsAuto !== false ? 'on' : 'off'), false, () => S.toggle('handsAuto'), f.handsAuto !== false, 48);
+      btn(392, 476, 352, 'Wheelspin & lock-ups ' + (f.slip ? 'on' : 'off'), false, () => S.toggle('slip'), !!f.slip, 48);
     }
   }
   U.ptex.needsUpdate = true;

@@ -17,6 +17,13 @@ function makeSim(THREE) {
     steerMax: v => 0.38 / (1 + v / 18)                 // front wheel angle, smaller at speed
   };
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  // Rival levels. pace: share of the planned speed. err: how much too fast it can arrive at a corner (and run wide).
+  // wob: metres it wanders off its line. agg: follows close and pulls out to pass; otherwise it hangs back and waits.
+  const AI_LV = {
+    beginner: { pace: 0.92,  err: 0.22, wob: 1.6, agg: false },
+    amateur:  { pace: 0.9,   err: 0.03, wob: 0.35, agg: true },
+    pro:      { pace: 1.0,   err: 0.015, wob: 0.15, agg: true }
+  };
   const wrapA = a => { a = (a + Math.PI) % (2 * Math.PI); if (a < 0) a += 2 * Math.PI; return a - Math.PI; };
   const wrapD = (d, L) => { d = ((d % L) + L) % L; return d > L / 2 ? d - L : d; };
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tan = new THREE.Vector3();
@@ -112,12 +119,31 @@ function makeSim(THREE) {
     c.lat = pr.lat;
     c.surf = off <= HW ? 1 : off <= KERB ? 0.92 : 0.5;
     const grass = c.surf < 0.6, v = c.v, av = Math.abs(v);
-    let a = 0;
-    if (inp.throttle > 0) a += PH.eng(av) * inp.throttle * (grass ? 0.6 : 1); // also stops a car rolling backwards
+    let a = 0, spin = 0, lock = 0;
+    // Optional tyre limits (Wheelspin and lock-ups): the tyres share their grip between cornering and driving or braking.
+    // Too much throttle for the rear tyres spins them (less push, the rear steps out); too much brake for the grip
+    // left locks the fronts (less braking, and the car won't turn until you ease off).
+    const latUse = Math.abs(c.yawRate || 0) * av, G = PH.lat(av) * c.surf;
+    if (inp.throttle > 0) {
+      let push = PH.eng(av) * inp.throttle * (grass ? 0.6 : 1); // also stops a car rolling backwards
+      if (c.slip && v >= 0) {
+        const avail = Math.sqrt(Math.max(0, G * G - latUse * latUse)) * 0.62; // the rear tyres' share
+        if (push > avail) { spin = clamp((push - avail) / 4, 0, 1); push = avail * 0.85 + (push - avail) * 0.15; }
+      }
+      a += push;
+    }
     if (inp.brake > 0) {
-      if (v > 0.3) a -= PH.brk(av) * inp.brake * (grass ? 0.55 : 1);
+      if (v > 0.3) {
+        let b = PH.brk(av) * inp.brake * (grass ? 0.55 : 1);
+        if (c.slip) {
+          const Gb = PH.brk(av) * c.surf * (0.93 + Math.min(0.1, av / 600)), avail = Math.sqrt(Math.max(0, Gb * Gb - latUse * latUse * 0.8));
+          if (b > avail) { lock = clamp((b - avail) / 3 + 0.4, 0, 1); b = avail * 0.8; }
+        }
+        a -= b;
+      }
       else if (inp.throttle < 0.05) a -= 5 * inp.brake; // reverse at walking pace
     }
+    c.spin = (c.spin || 0) + (spin - (c.spin || 0)) * Math.min(1, dt * 10); c.lock = (c.lock || 0) + (lock - (c.lock || 0)) * Math.min(1, dt * 12);
     a -= Math.sign(v) * (PH.drag(av) + (grass ? 2.5 + 0.004 * v * v : 0));
     let nv = v + a * dt;
     if (v > 0.3 && nv < 0) nv = 0;
@@ -125,9 +151,10 @@ function makeSim(THREE) {
     if (v <= 0 && nv > 0 && !(inp.throttle > 0)) nv = 0;
     c.v = clamp(nv, -8, 100);
     c.steer += (clamp(inp.steer, -1, 1) - c.steer) * Math.min(1, dt * 10);
-    const delta = c.steer * PH.steerMax(Math.abs(c.v));
+    const delta = c.steer * PH.steerMax(Math.abs(c.v)) * (1 - 0.75 * (c.lock || 0)); // locked fronts barely steer
     let r = c.v * Math.tan(delta) / WHEELBASE;
-    const rMax = PH.lat(Math.abs(c.v)) * c.surf / Math.max(Math.abs(c.v), 1);
+    if (c.spin > 0.05) r += (Math.sign(c.steer) || 0) * c.spin * 0.5 * Math.min(1, av / 15); // power oversteer: the rear steps out the way you're turning
+    const rMax = PH.lat(Math.abs(c.v)) * c.surf / Math.max(Math.abs(c.v), 1) * (1 + (c.spin || 0) * 0.6); // a spinning rear lets the car rotate past the grip
     if (Math.abs(r) > rMax) {
       c.v -= Math.sign(c.v) * Math.min(Math.abs(c.v), (Math.abs(r) - rMax) * Math.abs(c.v) * 0.35 * dt);
       r = Math.sign(r) * rMax; c.slide = Math.min(1, c.slide + dt * 4);
@@ -157,6 +184,13 @@ function makeSim(THREE) {
     // speed it wants: the plan a little ahead (so it brakes in time), scaled by skill
     const sa = ai.dist + Math.max(0, ai.v) * 0.35, ia = profIdx(P, tr, sa), sw = (((sa % L) + L) % L) / P.seg, fr = sw - Math.floor(sw), j = (ia + 1) % tr.N;
     let vt = (VP[ia] + (VP[j] - VP[ia]) * fr) * ai.skill;
+    // level: how accurate (mistakes: braking late into a corner, wandering off the line) and how aggressive (how close
+    // it follows, how readily it pulls out to pass, how much room it leaves alongside)
+    const lv = ai.lv || AI_LV.amateur;
+    ai.mT = (ai.mT || 0) - dt;
+    if (ai.mT <= 0) { ai.mT = 3 + Math.random() * 5; ai.over = 1 + lv.err * Math.random() * Math.random(); ai.wobT = (Math.random() * 2 - 1) * lv.wob; }
+    ai.wob = (ai.wob || 0) + ((ai.wobT || 0) - (ai.wob || 0)) * Math.min(1, dt * 0.6);
+    if (VP[ia] < VTOP * 0.8) vt *= ai.over || 1; // too quick into this corner
     let lead = null, gap = 40;
     for (const o of others) {
       if (o === ai) continue;
@@ -164,24 +198,24 @@ function makeSim(THREE) {
       if (d > 0 && d < gap && Math.abs(o.lat - ai.lat) < 3.2) { gap = d; lead = o; }
     }
     ai.laneT = Math.max(0, (ai.laneT || 0) - dt);
-    if (lead && lead.v < ai.v + 2) {
+    if (lead && lead.v < ai.v + (lv.agg ? 3 : 0.5)) {
       if (!ai.laneT) { // look for a gap beside the car ahead and move over
         const want = clamp(lead.lat + (lead.lat >= P.line[i] ? -3.4 : 3.4), -5.5, 5.5);
         const free = others.every(o => o === ai || Math.abs(wrapD(o.dist - ai.dist, L)) > 10 || Math.abs(o.lat - want) > 2.4);
-        if (free) { ai.laneTarget = want; ai.laneT = 3.5; }
+        if (free && (lv.agg || gap > 18)) { ai.laneTarget = want; ai.laneT = 3.5; }
       }
       // tuck in behind at a steady gap, fading in as the cars overlap sideways (an on/off switch made it twitch)
       const ov = clamp((3.2 - Math.abs((ai.laneT ? ai.laneTarget : ai.lat) - lead.lat)) / 1.2, 0, 1);
-      const vf = lead.v + (gap - Math.max(8, ai.v * 0.5)) * 0.35;
+      const vf = lead.v + (gap - (lv.agg ? Math.max(7, ai.v * 0.4) : Math.max(14, ai.v * 0.8))) * 0.35;
       if (vf < vt) vt += (vf - vt) * ov;
     }
     ai.vtF = ai.vtF == null ? vt : ai.vtF + (vt - ai.vtF) * Math.min(1, dt * 3); vt = ai.vtF;
     if (ai.wait > 0) { ai.wait -= dt; vt = 0; }
     // where to steer: the racing line, or the lane it is passing in, pushed over if a car is alongside
-    let tLat = ai.laneT ? ai.laneTarget : P.line[i];
+    let tLat = (ai.laneT ? ai.laneTarget : P.line[i]) + ai.wob;
     for (const o of others) {
       if (o === ai) continue;
-      const d = wrapD(o.dist - ai.dist, L), dl = ai.lat - o.lat, room = o.isPlayer ? 3.0 : 2.6;
+      const d = wrapD(o.dist - ai.dist, L), dl = ai.lat - o.lat, room = (o.isPlayer ? 3.0 : 2.6) + (lv.agg ? -0.3 : 0.6);
       if (Math.abs(d) < 7 && Math.abs(dl) < room) tLat = clamp(o.lat + (dl >= 0 ? room : -room), -6, 6);
     }
     ai.tLat = ai.tLat == null ? tLat : ai.tLat + clamp(tLat - ai.tLat, -2.5 * dt, 2.5 * dt); // drift across, never snap
@@ -284,7 +318,7 @@ function makeSim(THREE) {
     return { corners: cs, spots: out };
   }
 
-  return { PH, HW, LIMIT, clamp, wrapA, wrapD, trackY, poseAt, buildProfile, profIdx, newCar, stepCar, stepAI, collide, autoSteer, findCorners, boardSpots };
+  return { AI_LV, PH, HW, LIMIT, clamp, wrapA, wrapD, trackY, poseAt, buildProfile, profIdx, newCar, stepCar, stepAI, collide, autoSteer, findCorners, boardSpots };
 }
 window.KBDriveSim = makeSim;
 if (!window.KB) return; // loaded for testing only
@@ -308,7 +342,7 @@ const AI_COLORS = ['#2E6FD9', '#F28A1E', '#2BB5A0', '#C9CED3', '#2F8F4E', '#E66B
 const cfg = Object.assign({
   type: 'tt', laps: 3, pace: 85, rivals: 9, skill: 88, gridPos: 'back', view: 'chase',
   touch: 'tilt', tiltInv: false, quest: 'wheel', autoThrottle: false, brakeAssist: false, steerAssist: false, handsAuto: true,
-  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'manual'
+  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'manual', slip: false, aiLevel: 'amateur'
 }, store.get('drive:cfg', {}));
 const SEAT0 = { y: 0, z: 0 }; // your seat adjustment, from the car's own driver position
 const saveCfg = () => store.set('drive:cfg', cfg);
@@ -455,9 +489,35 @@ const GEAR_V = [0, 20, 30, 40, 50, 60, 70, 80, 200];
 function rpmIn(g, v) { const lo = GEAR_V[g - 1], hi = GEAR_V[g] === 200 ? 95 : GEAR_V[g]; return 5500 + 6500 * (Math.abs(v) - lo) / (hi - lo); }
 const manual = () => cfg.gears === 'manual' && !D.handsDriving;
 function playerGear(p) {
-  if (!manual()) return gearRpm(p.v);
-  D.gear = D.gear || 1; return { gear: D.gear, rpm: clamp(rpmIn(D.gear, p.v), 3000, 12400) };
+  const g = manual() ? (D.gear = D.gear || 1, { gear: D.gear, rpm: clamp(rpmIn(D.gear, p.v), 3000, 12400) }) : gearRpm(p.v);
+  if (p.spin > 0.05) g.rpm = Math.min(12400, g.rpm + p.spin * 3000); // spinning wheels: the revs flare
+  return g;
 }
+/* Tyre feedback for Wheelspin and lock-ups: a squeal, and a buzz in the controller doing it (right: throttle, left: brake). */
+const Tyre = {
+  t: 0,
+  update(c, dt) {
+    const s = c && cfg.slip && D.state === 'race' ? Math.max(c.spin || 0, c.lock || 0) : 0;
+    try {
+      const E = window.KBEngine, ctx = E && E.ctx && E.ctx();
+      if (ctx && !this.g && cfg.sound) {
+        const len = ctx.sampleRate, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        this.f = ctx.createBiquadFilter(); this.f.type = 'bandpass'; this.f.frequency.value = 1500; this.f.Q.value = 6;
+        this.g = ctx.createGain(); this.g.gain.value = 0; src.connect(this.f); this.f.connect(this.g); this.g.connect(ctx.destination); src.start();
+      }
+      if (this.g) { const t = this.g.context.currentTime; this.g.gain.setTargetAtTime(cfg.sound ? s * 0.22 : 0, t, 0.05); this.f.frequency.setTargetAtTime(1200 + Math.abs(c ? c.v : 0) * 8, t, 0.1); }
+    } catch (e) { /* sound must never stop the race */ }
+    this.t -= dt; if (this.t > 0 || s < 0.1) return; this.t = 0.07;
+    const ses = renderer.xr.getSession && renderer.xr.getSession(); if (!ses) return;
+    for (const src of ses.inputSources) {
+      const h = src.gamepad && src.gamepad.hapticActuators && src.gamepad.hapticActuators[0]; if (!h || !h.pulse) continue;
+      const v = src.handedness === 'right' ? c.spin : c.lock;
+      if (v > 0.1) try { h.pulse(Math.min(1, 0.25 + v * 0.6), 80); } catch (e) { /* no rumble on this device */ }
+    }
+  }
+};
 function shift(d) {
   if (!manual() || !D.player) return;
   const g = clamp((D.gear || 1) + d, 1, 8);
@@ -578,7 +638,7 @@ function xrInput(frame) {
     const sq = gp.buttons[1] && gp.buttons[1].pressed;
     if (sq && !D.xrButtons[side + 'g']) shift(side === 'r' ? 1 : -1); D.xrButtons[side + 'g'] = sq;
     if (by && !D.xrButtons[side + 'b']) togglePause();
-    if (st && !D.xrButtons[side + 's']) recenter();
+    if (st && !D.xrButtons[side + 's']) { if (D.boarding) board(); else recenter(); }
     D.xrButtons[side + 'b'] = by; D.xrButtons[side + 's'] = st;
   }
   D.handsDriving = res.hands; // hand tracking has no grip buttons: gears stay automatic
@@ -683,7 +743,9 @@ const Net = {
     }
     else if (m.t === 'pong') { const now = Date.now(), rtt = now - m.c; if (rtt < this.rttBest * 1.5) { this.rttBest = Math.min(this.rttBest, rtt); this.offset = m.s - (m.c + rtt / 2); } }
     else if (m.t === 'setup') { this.applySetup(m.setup); UI.lobby(); }
-    else if (m.t === 'start') { this.startAt = m.at; this.grid = m.grid || []; const R = raceBets(); if (R) R.close(); startRace('online'); }
+    else if (m.t === 'start') { this.startAt = m.at || null; this.grid = m.grid || []; const R = raceBets(); if (R) R.close(); startRace('online'); }
+    else if (m.t === 'seated') { if (D.kind === 'online' && !this.startAt && m.n < m.of) toast(`${m.n} of ${m.of} drivers in their cars…`, 2500); }
+    else if (m.t === 'go') { this.startAt = m.at; D.goHold = 0.6 + (m.at % 1000) / 1000 * 1.6; if (D.boarding) board(true); toast('Everyone’s in. Lights!', 2500); }
     else if (m.t === 'lobby') { this.startAt = null; if (D.state !== 'menu') { endRace(); openMenu(); } UI.lobby(); }
     else if (m.t === 'state') {
       if (m.id === this.id) return;
@@ -791,7 +853,7 @@ function startRace(kind) {
       if (n === slot) continue;
       const g = gridSlot(n), i = k++;
       const ai = Object.assign(Sim.newCar(tr, g.s, g.lat, 0), { wait: 0.15 + Math.random() * 0.35,
-        skill: (cfg.skill / 100) * (0.965 + Math.random() * 0.05) * (1 - n * 0.0025), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 });
+        lv: Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur, skill: (Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur).pace * (0.975 + Math.random() * 0.025) * (1 - n * 0.002), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 });
       addMeshes(ai, AI_COLORS[i % AI_COLORS.length], ai.tla, 1);
       D.ais.push(ai);
     }
@@ -802,7 +864,7 @@ function startRace(kind) {
       if (typeof bid !== 'string' || bid[0] !== 'b') return;
       const g = gridSlot(n), i = k++;
       const ai = Object.assign(Sim.newCar(tr, g.s, g.lat, 0), { botId: bid, wait: 0.15 + Math.random() * 0.35,
-        skill: (cfg.skill / 100) * (0.965 + Math.random() * 0.05) * (1 - n * 0.0025), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 });
+        lv: Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur, skill: (Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur).pace * (0.975 + Math.random() * 0.025) * (1 - n * 0.002), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 });
       addMeshes(ai, AI_COLORS[i % AI_COLORS.length], ai.tla, 1); D.ais.push(ai);
     });
   }
@@ -816,8 +878,19 @@ function startRace(kind) {
   D.lapStarted = !rolling; // rolling starts begin timing at the line
   if (!rolling) D.lap.start = 0;
   closeMenu();
-  if (renderer.xr.isPresenting) recenter();
+  // In the headset you start standing beside your car and get in yourself; the lights wait for you (and, with friends,
+  // for everyone). The seat is measured half a second later, once the garage has let go of where it put you.
+  D.boarding = renderer.xr.isPresenting && fullSizeXR() && D.view === 'cockpit' && !D.inCar; D.boardT = performance.now();
+  if (renderer.xr.isPresenting) { D.seat = null; D.seatWait = 0.5; }
+  if (D.boarding) setTimeout(() => toast('Get in your car: step into the cockpit, or pull a trigger (pinch) or press a thumbstick.', 7000), 600);
+  else if (D.kind === 'online' && !Net.startAt) Net.send({ t: 'seated' });
   UI.hud(true);
+}
+function board(force) {
+  if (!D.boarding || (!force && performance.now() - (D.boardT || 0) < 900)) return; // not the same click that pressed Start
+  D.boarding = false; D.inCar = true; recenter();
+  if (window.KBSfx) KBSfx('click');
+  if (D.kind === 'online' && !Net.startAt) { Net.send({ t: 'seated' }); toast('You’re in. Waiting for the others…', 3000); }
 }
 function endRace() { D.state = 'menu'; Snd.stop(); clearField(); UI.hud(false); UI.lights(-1); }
 function togglePause() {
@@ -862,9 +935,11 @@ function smooth(ents, a) {
 function unsmooth(ents) { for (const e of ents) if (e._t) { if (e.x !== e._s) { e._t = null; continue; } /* moved by something else (a reset): keep that */ e.x = e._t[0]; e.y = e._t[1]; e.z = e._t[2]; e.h = e._t[3]; e._t = null; } }
 function simStep(dt, inp) {
   const tr = D.track, L = tr.length, P = D.prof, c = D.player;
+  if (D.boarding) { if (D.state === 'lights') UI.lights(0); return; } // everything waits while you get in
   if (D.state === 'lights') {
     let lt;
     if (D.kind === 'online' && Net.startAt) lt = (Net.now() - Net.startAt) / 1000;
+    else if (D.kind === 'online') { UI.lights(0); c.v = 0; return; } // held until every driver is in their car
     else lt = (D.lightsT += dt);
     UI.lights(lt < 0 ? 0 : Math.min(5, Math.floor(lt) + 1));
     if (lt >= 5 + D.goHold) { D.state = 'race'; D.raceT = 0; UI.lights(-1); UI.flash('Go!'); }
@@ -872,6 +947,7 @@ function simStep(dt, inp) {
   }
   const racing = D.state === 'race' || D.state === 'finished';
   if (racing) D.raceT += dt;
+  c.slip = !!cfg.slip && D.state !== 'finished';
   Sim.stepCar(c, D.state === 'finished' ? { steer: inp.steer, throttle: 0, brake: 0.25 } : inp, dt, tr);
   // timing
   const lapsDone = Math.floor(c.dist / L);
@@ -972,6 +1048,7 @@ function placeWorldXR(dt) {
   const c = D.player; if (!c || !D.seat) return;
   if (D.view === 'cockpit') xrYaw = c.h; else xrYaw += wrapA(c.h - xrYaw) * Math.min(1, dt * 4);
   const E = eyeFor(D.view, c, xrYaw, new THREE.Vector3());
+  if (D.boarding) E.set(c.x + Math.cos(c.h) * 1.5 - Math.sin(c.h) * 0.3, c.y + 1.55, c.z - Math.sin(c.h) * 1.5 - Math.cos(c.h) * 0.3); // standing beside the cockpit, on the car's left
   const th = D.seat.yaw - xrYaw, g = KB.modelGroup;
   g.scale.setScalar(1); g.rotation.set(0, th, 0);
   const cs = Math.cos(th), sn = Math.sin(th);
@@ -1305,7 +1382,7 @@ function drawXrMenu() {
     y += 108; c.fillStyle = '#94A1A8'; c.font = '600 26px "Barlow Condensed"'; c.fillText('Gears', 32, y - 8);
     btn(32, y, 220, 'Automatic', cfg.gears !== 'manual', () => { cfg.gears = 'auto'; saveCfg(); });
     btn(266, y, 300, 'Manual (grip buttons)', cfg.gears === 'manual', () => { cfg.gears = 'manual'; D.gear = D.player ? gearRpm(D.player.v).gear : 1; saveCfg(); });
-    c.fillStyle = '#94A1A8'; c.font = '500 22px Barlow, sans-serif'; c.fillText('Right grip: up · left grip: down', 590, y + 40);
+    btn(580, y, 330, cfg.slip ? 'Wheelspin & lock-ups: on' : 'Wheelspin & lock-ups: off', cfg.slip, () => { cfg.slip = !cfg.slip; saveCfg(); });
     if (D.view === 'cockpit') { // where you sit in the car: 3 cm a press
       y += 108; c.fillStyle = '#94A1A8'; c.font = '600 26px "Barlow Condensed"'; c.fillText('Seat', 32, y - 8);
       const seat = (dy, dz) => { cfg.seatDy = clamp(cfg.seatDy + dy, -0.25, 0.15); cfg.seatDz = clamp(cfg.seatDz + dz, -0.25, 0.2); saveCfg(); };
@@ -1393,6 +1470,7 @@ function xrPointerTick() {
   if (k !== D.hoverKey) { D.hoverKey = k; if (D.xrMenu) drawXrMenu(); }
 }
 function onSelectXR(e) {
+  if (D.boarding && !D.xrMenu) { board(); return; }
   if (!D.xrMenu && fullSizeXR()) return; // driving: the triggers (and pinches) are throttle and brake, never clicks. B / Y or the wrist button open the menu
   const ctl = e.target;
   rm.identity().extractRotation(ctl.matrixWorld);
@@ -1578,7 +1656,7 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
       }
       if (cfg.type === 'ai') {
         h += `<label>Rivals: <b id="dRivV">${cfg.rivals}</b><input type="range" id="dRiv" min="1" max="19" value="${cfg.rivals}"></label>`;
-        h += `<label>Difficulty: <b id="dSkillV">${cfg.skill}</b><input type="range" id="dSkill" min="70" max="100" value="${cfg.skill}"></label>`;
+        h += `<h4>Rivals' level</h4>` + seg('aiLevel', [['beginner', 'Beginner'], ['amateur', 'Amateur'], ['pro', 'Pro']], cfg.aiLevel);
         h += `<h4>Start from</h4>` + seg('gridPos', [['back', 'Back'], ['middle', 'Middle'], ['front', 'Pole']], cfg.gridPos);
       }
       if (cfg.type === 'online') {
@@ -1606,6 +1684,7 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
     h += `<label class="chk"><input type="checkbox" id="dAuto" ${cfg.autoThrottle ? 'checked' : ''}> Auto throttle</label>`;
     h += `<label class="chk"><input type="checkbox" id="dBrk" ${cfg.brakeAssist ? 'checked' : ''}> Braking assist</label>`;
     h += `<label class="chk"><input type="checkbox" id="dSteer" ${cfg.steerAssist ? 'checked' : ''}> Steering assist</label>`;
+    h += `<label class="chk"><input type="checkbox" id="dSlip" ${cfg.slip ? 'checked' : ''}> Wheelspin and lock-ups (too much throttle spins the rear, too much brake locks the fronts)</label>`;
     h += `<label class="chk"><input type="checkbox" id="dSound" ${cfg.sound ? 'checked' : ''}> Engine sound</label>`;
     h += `<h4>Circuit display</h4><label class="chk"><input type="checkbox" id="dTrack" ${cfg.drawTrack ? 'checked' : ''}> Draw the track</label>`;
     h += `<label class="chk"><input type="checkbox" id="dBoards" ${cfg.boards ? 'checked' : ''}> Braking boards (200, 100, 50 m)</label>`;
@@ -1640,11 +1719,11 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
     on('dOwnGhost', 'onchange', e => { cfg.ownGhost = e.target.checked; saveCfg(); });
     on('dPace', 'oninput', e => { cfg.pace = +e.target.value; $('#dPaceV').textContent = cfg.pace + '%'; saveCfg(); });
     on('dRiv', 'oninput', e => { cfg.rivals = +e.target.value; $('#dRivV').textContent = cfg.rivals; saveCfg(); });
-    on('dSkill', 'oninput', e => { cfg.skill = +e.target.value; $('#dSkillV').textContent = cfg.skill; saveCfg(); });
     on('dName', 'onchange', e => { cfg.name = e.target.value.trim(); saveCfg(); if (Net.ws) Net.send({ t: 'hello', name: playerName(), color: cfg.color }); });
     on('dTiltInv', 'onchange', e => { cfg.tiltInv = e.target.checked; saveCfg(); });
     on('dAuto', 'onchange', e => { cfg.autoThrottle = e.target.checked; saveCfg(); });
     on('dBrk', 'onchange', e => { cfg.brakeAssist = e.target.checked; saveCfg(); });
+    on('dSlip', 'onchange', e => { cfg.slip = e.target.checked; saveCfg(); });
     on('dSteer', 'onchange', e => { cfg.steerAssist = e.target.checked; saveCfg(); });
     on('dSound', 'onchange', e => { cfg.sound = e.target.checked; saveCfg(); if (!cfg.sound) Snd.stop(); });
     on('dTrack', 'onchange', e => setDrawTrack(e.target.checked));
@@ -1697,17 +1776,21 @@ function frame(dt, xrFrame) {
   const tr = D.track, xr = renderer.xr.isPresenting;
   if (xr) {
     if (D.wasXR !== true) {
-      D.wasXR = true; D.seat = null; applyViewMode(); UI.touchControls();
+      D.wasXR = true; D.seat = null; D.inCar = false; applyViewMode(); UI.touchControls();
       App.placing = D.view === 'rc' && !App.placed; // only the table view needs a table
       if (D.menuOpen) { xrMenuMesh.visible = true; placeXrMenu(); drawXrMenu(); }
       setTimeout(() => toast(D.view === 'rc' ? 'Point at a table and pull the trigger (or pinch) to place the circuit.' : 'Sit comfortably, then press Start. Press a thumbstick in to recentre.', 7000), 50);
     }
-    if (!D.seat) { const h = KB.xrHead(); if (h.lengthSq() > 0) recenter(); }
+    if (!D.seat && (D.seatWait = (D.seatWait || 0) - dt) <= 0) { const h = KB.xrHead(); if (h.lengthSq() > 0) recenter(); }
+    if (D.boarding && D.seat && D.player) { // walked into the cockpit
+      const ce = KB.modelGroup.localToWorld(eyeFor('cockpit', D.player, D.player.h, new THREE.Vector3())), h = KB.xrHead();
+      if (Math.hypot(ce.x - h.x, ce.z - h.z) < 0.35) board();
+    }
     KB.placementTick(xrFrame);
     xrPointerTick();
     const showRays = !fullSizeXR() || D.xrMenu; // hide pointer lines while driving full size
     for (const c of KB.controllers) c.userData.line.visible = showRays;
-  } else if (D.wasXR) { D.wasXR = false; D.seat = null; xrMenuMesh.visible = hudMesh.visible = vig.visible = false; applyViewMode(); UI.touchControls(); }
+  } else if (D.wasXR) { D.wasXR = false; D.seat = null; D.inCar = false; D.boarding = false; xrMenuMesh.visible = hudMesh.visible = vig.visible = false; applyViewMode(); UI.touchControls(); }
   const xin = xr ? xrInput(xrFrame) : null;
   const running = tr && D.player && (D.state === 'race' || D.state === 'lights' || D.state === 'finished') && !D.paused;
   if (running) {
@@ -1718,9 +1801,10 @@ function frame(dt, xrFrame) {
     const STEP = 1 / 120;
     while (D.accum >= STEP) { for (const e of ents) snapPrev(e); simStep(STEP, inp); D.accum -= STEP; }
     smooth(ents, D.accum / STEP); // everything you see sits between the last two physics steps
+    Tyre.update(D.player, dt);
     const { rpm } = playerGear(D.player);
     Snd.update(rpm, D.state === 'race' ? inp.throttle : 0.2, true);
-  }
+  } else Tyre.update(null, dt);
   // others
   if (tr && D.player) {
     if (D.kind === 'ghosts' && D.lapStarted) {
@@ -1811,7 +1895,8 @@ async function carRace(o) {
   Net.publishSetup();
   await new Promise(r => setTimeout(r, 600)); // friends build the circuit first
   closeMenu();
-  Net.send({ t: 'start', bots: o.bots ? Math.max(0, 10 - Net.peers.length) : 0 });
+  Net.send({ t: 'start', hold: true, bots: o.bots ? Math.max(0, 10 - Net.peers.length) : 0 }); // lights wait until everyone is in their car
+  setTimeout(() => { if (D.kind === 'online' && !Net.startAt && Net.isHost()) { Net.send({ t: 'go' }); toast('Starting without the drivers still outside their cars.', 4000); } }, 90000);
 }
 
 /* Car setup from the garage car (garage.js): the same settings as the race menu, with your wheel shown in the show car
@@ -1865,7 +1950,7 @@ const Drive = {
     if (KB.Replay) KB.Replay.playing = false;
     KB.uiMesh.visible = false; KB.chaseMesh.visible = false;
     if (App.track && App.track !== D.track) setDriveTrack(App.track, (App.modeLabel || '').replace(/^(Replay|Live):\s*/, '').split(',')[0]);
-    D.state = 'menu'; D.view = cfg.view; camInit = false;
+    D.state = 'menu'; D.view = cfg.view; camInit = false; D.inCar = false; D.boarding = false;
     App.trackOverride = cfg.drawTrack; KB.applyTrackVis(); // the viewer's own track setting is left alone
     applyViewMode(); layoutBoards(true);
     openMenu();

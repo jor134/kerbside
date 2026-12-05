@@ -614,9 +614,18 @@ export class RaceRoom extends DurableObject {
   leave(id) {
     if (!this.peers.delete(id)) return;
     if (this.host === id) this.host = this.peers.size ? this.peers.keys().next().value : null;
-    if (!this.peers.size) { this.setup = null; return; }
+    if (!this.peers.size) { this.setup = null; this.seated = null; return; }
     this.broadcast(this.roster());
+    if (this.seated) { this.seated.delete(id); this.checkSeated(); }
   }
+  // Held starts: everyone spawns beside their car and the lights only begin once all of them have got in.
+  checkSeated() {
+    if (!this.seated) return;
+    const n = [...this.peers.keys()].filter(k => this.seated.has(k)).length;
+    this.broadcast({ t: 'seated', n, of: this.peers.size });
+    if (n >= this.peers.size) this.go();
+  }
+  go() { this.seated = null; this.broadcast({ t: 'go', at: Date.now() + 4000 }); }
   onMsg(id, raw) {
     if (typeof raw !== 'string' || raw.length > 900000) return;
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
@@ -638,9 +647,16 @@ export class RaceRoom extends DurableObject {
       case 'start': {
         if (id !== this.host) return;
         const nb = Math.max(0, Math.min(10 - this.peers.size, Math.floor(+m.bots || 0))); // bots fill the grid behind the drivers
-        this.broadcast({ t: 'start', at: Date.now() + 4000, grid: [...this.peers.keys(), ...Array.from({ length: nb }, (_, i) => 'b' + (i + 1))] });
+        this.seated = m.hold ? new Set() : null;
+        this.broadcast({ t: 'start', at: m.hold ? 0 : Date.now() + 4000, grid: [...this.peers.keys(), ...Array.from({ length: nb }, (_, i) => 'b' + (i + 1))] });
         break;
       }
+      case 'seated': // this driver has got into their car
+        if (this.seated) { this.seated.add(id); this.checkSeated(); }
+        break;
+      case 'go': // the host starts the lights without waiting for the rest
+        if (id === this.host && this.seated) this.go();
+        break;
       case 'bots': // the host's bots: where they are, passed to everyone else
         if (id !== this.host || !Array.isArray(m.b) || m.b.length > 12) return;
         this.broadcast({ t: 'bots', ts: +m.ts || 0, b: m.b }, id);
