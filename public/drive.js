@@ -116,7 +116,9 @@ function makeSim(THREE) {
   // change lanes to pass slower cars and back off when boxed in.
   function stepAI(ai, dt, tr, P, others) {
     const L = tr.length, i = profIdx(P, tr, ai.dist);
-    let vt = P.vmax[i] * ai.skill;
+    // Target speed blended between profile points (it used to step every ~16 m, and the car braked or floored it at each step)
+    const sa = ai.dist + Math.max(0, ai.v) * 0.3, ia = profIdx(P, tr, sa), sw = (((sa % L) + L) % L) / P.seg, fr = sw - Math.floor(sw), j = (ia + 1) % tr.N; // a third of a second ahead, so easing in doesn't brake late
+    let vt = (P.vmax[ia] + (P.vmax[j] - P.vmax[ia]) * fr) * ai.skill;
     if (ai.wait > 0) { ai.wait -= dt; vt = 0; }
     let lead = null, gap = 30;
     for (const o of others) {
@@ -131,10 +133,14 @@ function makeSim(THREE) {
         const free = others.every(o => o === ai || Math.abs(wrapD(o.dist - ai.dist, L)) > 9 || Math.abs(o.lat - want) > 2.4);
         if (free) { ai.laneTarget = want; ai.laneT = 3; }
       }
-      if (gap < 14 && Math.abs((ai.laneTarget ?? P.line[i]) - lead.lat) < 2.6) vt = Math.min(vt, Math.max(0, lead.v - 0.5));
+      // following: hold a steady gap (about 0.45 s, at least 7 m) by matching the leader's speed and closing the gap gently,
+      // instead of braking hard inside 14 m and flooring it again outside (that on-off surging made the cars lurch back and forth)
+      if (Math.abs((ai.laneTarget ?? P.line[i]) - lead.lat) < 2.6) { const want = Math.max(7, ai.v * 0.45); vt = Math.min(vt, Math.max(0, lead.v + (gap - want) * 0.8)); }
     }
-    if (ai.v < vt) ai.v = Math.min(vt, ai.v + Math.max(0.3, PH.eng(ai.v) - PH.drag(ai.v)) * ai.skill * dt);
-    else ai.v = Math.max(vt, ai.v - PH.brk(ai.v) * dt);
+    // Speed: eases towards the target (proportional, like a driver feeding throttle and brake), within what the car can do
+    ai.vtF = ai.vtF == null ? vt : ai.vtF + (vt - ai.vtF) * Math.min(1, dt * 5);
+    const acc = clamp((ai.vtF - ai.v) * 2.5, -PH.brk(ai.v) * 0.9, Math.max(0.3, PH.eng(ai.v) - PH.drag(ai.v)) * ai.skill);
+    ai.v = Math.max(0, ai.v + acc * dt); if (ai.wait > 0) ai.v = 0;
     // Sideways like a real car: it eases into a lane change and out of it (a sideways speed that builds up and settles,
     // slower at low speed), instead of sliding at a fixed rate and stopping dead.
     const target = ai.laneT ? ai.laneTarget : P.line[i];
