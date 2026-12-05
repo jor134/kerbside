@@ -145,10 +145,10 @@ function makeSim(THREE) {
     // slower at low speed), instead of sliding at a fixed rate and stopping dead.
     const target = ai.laneT ? ai.laneTarget : P.line[i];
     let want = clamp((target - ai.lat) * 1.2, -1, 1) * Math.min(2.6, 0.6 + ai.v * 0.03);
-    for (const o of others) { // keep a car's width apart when side by side
-      if (o === ai || !o.kinematic) continue;
-      const d = wrapD(o.dist - ai.dist, L), dlat = ai.lat - o.lat;
-      if (Math.abs(d) < 6 && Math.abs(dlat) < 2.3) want += (dlat >= 0 ? 1 : -1) * (2.3 - Math.abs(dlat)) * 1.5;
+    for (const o of others) { // keep a car's width apart when side by side: from other bots, and from you (a bit more room)
+      if (o === ai || o.lat == null) continue;
+      const room = o.kinematic ? 2.3 : 2.8, d = wrapD(o.dist - ai.dist, L), dlat = ai.lat - o.lat;
+      if (Math.abs(d) < 6.5 && Math.abs(dlat) < room) want += (dlat >= 0 ? 1 : -1) * (room - Math.abs(dlat)) * 1.5;
     }
     ai.latV = (ai.latV || 0) + clamp(want - (ai.latV || 0), -4 * dt, 4 * dt);
     ai.lat = clamp(ai.lat + ai.latV * dt, -6.5, 6.5); if (Math.abs(ai.lat) >= 6.5) ai.latV = 0;
@@ -178,7 +178,10 @@ function makeSim(THREE) {
       else if (!b.remote) { b.x -= nx * ov * (1 - aWeight); b.z -= nz * ov * (1 - aWeight); }
       const vax = Math.sin(a.h) * a.v, vaz = Math.cos(a.h) * a.v, vbx = Math.sin(b.h) * b.v, vbz = Math.cos(b.h) * b.v;
       const vrel = (vax - vbx) * nx + (vaz - vbz) * nz;
-      if (vrel < 0) {
+      // Speed only trades in a real nose-to-tail hit. A side brush (the push mostly sideways) just separates the cars: trading
+      // speed there made a car beside you drop back and surge forward again, over and over.
+      const along = Math.abs(Math.sin(a.h) * nx + Math.cos(a.h) * nz);
+      if (vrel < 0 && along > 0.5) {
         a.v += (Math.sin(a.h) * nx + Math.cos(a.h) * nz) * -vrel * 0.6;
         if (!b.remote) b.v = Math.max(0, b.v - (Math.sin(b.h) * nx + Math.cos(b.h) * nz) * -vrel * 0.4);
       }
