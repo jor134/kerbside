@@ -3280,7 +3280,7 @@ const TUT_VER = '3', SCREEN_VER = '17';
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
 })();
-const DRIVE_VER = '34'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '35'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

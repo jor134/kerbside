@@ -40,9 +40,15 @@ function makeSim(THREE) {
   // follows every wobble of the GPS outline, so on a 'straight' it dips and recovers every few hundred metres and the
   // cars followed it, surging back and forth. This keeps only the real corners: smooth out the wobble, ignore any dip of
   // less than about 20 km/h, then brake steadily into each corner's slowest point (the apex) and accelerate out of it.
-  function planSpeeds(vmax, N, seg) {
+  function planSpeeds(vmax, N, seg, kap) {
+    // also slow enough for the front wheels to make the turn (they turn less at speed): a hairpin is steering-limited
+    const vs = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      let lo = 5, hi = VTOP; for (let n = 0; n < 18; n++) { const mid = (lo + hi) / 2; if (kap[i] * WHEELBASE / Math.tan(PH.steerMax(mid) * 0.8) <= 1) lo = mid; else hi = mid; }
+      vs[i] = Math.min(vmax[i], lo);
+    }
     const r = Math.max(2, Math.round(32 / seg)), m = new Float32Array(N), v = new Float32Array(N);
-    for (let i = 0; i < N; i++) { let a = Infinity; for (let k = -r; k <= r; k++) a = Math.min(a, vmax[(i + k + N) % N]); m[i] = a; }
+    for (let i = 0; i < N; i++) { let a = Infinity; for (let k = -r; k <= r; k++) a = Math.min(a, vs[(i + k + N) % N]); m[i] = a; }
     const w = Math.max(3, Math.round(48 / seg));
     for (let i = 0; i < N; i++) { let a = 0; for (let k = -w; k <= w; k++) a += m[(i + k + N) % N]; v[i] = a / (2 * w + 1); }
     // apexes: slowest point within 120 m either side, and at least 5.5 m/s slower than the fastest point 300 m before and after
@@ -87,7 +93,7 @@ function makeSim(THREE) {
     const lineRaw = new Float32Array(N), line = new Float32Array(N);
     for (let i = 0; i < N; i++) lineRaw[i] = Math.sign(tr.curv[i]) * Math.min(4.5, kap[i] * 300);
     for (let i = 0; i < N; i++) { let s = 0; for (let k = -12; k <= 12; k++) s += lineRaw[(i + k + N) % N]; line[i] = s / 25; }
-    return { vmax, line, seg, kap, vplan: planSpeeds(vmax, N, seg) };
+    return { vmax, line, seg, kap, vplan: planSpeeds(vmax, N, seg, kap) };
   }
   const profIdx = (P, tr, s) => Math.floor((((s % tr.length) + tr.length) % tr.length) / P.seg) % tr.N;
 
@@ -142,58 +148,66 @@ function makeSim(THREE) {
     c.y = trackY(tr, pr.s);
   }
 
-  // Computer rivals: they follow the racing line at the speed the circuit allows, scaled by skill,
-  // change lanes to pass slower cars and back off when boxed in.
+  // Computer rivals, the way a racing game does it: each one is a real car on the same physics as yours (engine, brakes,
+  // grip, drag), driven by a simple driver. The driver looks ahead, steers towards its line, and works the throttle and
+  // brake to hit the speed it planned for each corner. Speed comes only from the physics, so it can't jump or surge.
+  const aimT = new THREE.Vector3();
   function stepAI(ai, dt, tr, P, others) {
-    const L = tr.length, i = profIdx(P, tr, ai.dist);
-    // Target speed blended between profile points (it used to step every ~16 m, and the car braked or floored it at each step)
-    const sa = ai.dist + Math.max(0, ai.v) * 0.3, ia = profIdx(P, tr, sa), sw = (((sa % L) + L) % L) / P.seg, fr = sw - Math.floor(sw), j = (ia + 1) % tr.N; // a third of a second ahead, so easing in doesn't brake late
-    const VP = P.vplan || P.vmax; let vt = (VP[ia] + (VP[j] - VP[ia]) * fr) * ai.skill;
-    if (ai.wait > 0) { ai.wait -= dt; vt = 0; }
-    let lead = null, gap = 30;
+    const L = tr.length, i = profIdx(P, tr, ai.dist), VP = P.vplan || P.vmax;
+    // speed it wants: the plan a little ahead (so it brakes in time), scaled by skill
+    const sa = ai.dist + Math.max(0, ai.v) * 0.35, ia = profIdx(P, tr, sa), sw = (((sa % L) + L) % L) / P.seg, fr = sw - Math.floor(sw), j = (ia + 1) % tr.N;
+    let vt = (VP[ia] + (VP[j] - VP[ia]) * fr) * ai.skill;
+    let lead = null, gap = 40;
     for (const o of others) {
       if (o === ai) continue;
       const d = wrapD(o.dist - ai.dist, L);
-      if (d > 0 && d < gap && Math.abs(o.lat - ai.lat) < 2.6) { gap = d; lead = o; }
+      if (d > 0 && d < gap && Math.abs(o.lat - ai.lat) < 3.2) { gap = d; lead = o; }
     }
     ai.laneT = Math.max(0, (ai.laneT || 0) - dt);
-    if (lead && lead.v < ai.v + 1) {
-      if (!ai.laneT) {
+    if (lead && lead.v < ai.v + 2) {
+      if (!ai.laneT) { // look for a gap beside the car ahead and move over
         const want = clamp(lead.lat + (lead.lat >= P.line[i] ? -3.4 : 3.4), -5.5, 5.5);
-        const free = others.every(o => o === ai || Math.abs(wrapD(o.dist - ai.dist, L)) > 9 || Math.abs(o.lat - want) > 2.4);
-        if (free) { ai.laneTarget = want; ai.laneT = 3; }
+        const free = others.every(o => o === ai || Math.abs(wrapD(o.dist - ai.dist, L)) > 10 || Math.abs(o.lat - want) > 2.4);
+        if (free) { ai.laneTarget = want; ai.laneT = 3.5; }
       }
-      // following: hold a steady gap (about 0.45 s, at least 7 m) by matching the leader's speed and closing the gap gently,
-      // instead of braking hard inside 14 m and flooring it again outside (that on-off surging made the cars lurch back and forth)
-      if (Math.abs((ai.laneTarget ?? P.line[i]) - lead.lat) < 2.6) { const want = Math.max(7, ai.v * 0.45); vt = Math.min(vt, Math.max(0, lead.v + (gap - want) * 0.8)); }
+      // tuck in behind at a steady gap, fading in as the cars overlap sideways (an on/off switch made it twitch)
+      const ov = clamp((3.2 - Math.abs((ai.laneT ? ai.laneTarget : ai.lat) - lead.lat)) / 1.2, 0, 1);
+      const vf = lead.v + (gap - Math.max(8, ai.v * 0.5)) * 0.35;
+      if (vf < vt) vt += (vf - vt) * ov;
     }
-    // Speed: eases towards the target (proportional, like a driver feeding throttle and brake), within what the car can do
-    ai.vtF = ai.vtF == null ? vt : ai.vtF + (vt - ai.vtF) * Math.min(1, dt * 5);
-    const acc = clamp((ai.vtF - ai.v) * 2.5, -PH.brk(ai.v) * 0.9, Math.max(0.3, PH.eng(ai.v) - PH.drag(ai.v)) * ai.skill);
-    // Momentum: the car can't switch from full throttle to full brake instantly. The applied acceleration ramps towards the
-    // target (brakes bite a bit faster than the throttle builds), so speed changes look weighted rather than twitchy.
-    const ramp = (acc < (ai.acc || 0) ? 45 : 22) * dt;
-    ai.acc = (ai.acc || 0) + clamp(acc - (ai.acc || 0), -ramp, ramp);
-    ai.v = Math.max(0, ai.v + ai.acc * dt); if (ai.wait > 0) { ai.v = 0; ai.acc = 0; }
-    // Sideways like a real car: it eases into a lane change and out of it (a sideways speed that builds up and settles,
-    // slower at low speed), instead of sliding at a fixed rate and stopping dead.
-    const target = ai.laneT ? ai.laneTarget : P.line[i];
-    let want = clamp((target - ai.lat) * 1.2, -1, 1) * Math.min(2.6, 0.6 + ai.v * 0.03);
-    for (const o of others) { // keep a car's width apart when side by side: from other bots, and from you (a bit more room)
-      if (o === ai || o.lat == null) continue;
-      const room = o.kinematic ? 2.3 : 2.8, d = wrapD(o.dist - ai.dist, L), dlat = ai.lat - o.lat;
-      if (Math.abs(d) < 6.5 && Math.abs(dlat) < room) want += (dlat >= 0 ? 1 : -1) * (room - Math.abs(dlat)) * 1.5;
+    ai.vtF = ai.vtF == null ? vt : ai.vtF + (vt - ai.vtF) * Math.min(1, dt * 3); vt = ai.vtF;
+    if (ai.wait > 0) { ai.wait -= dt; vt = 0; }
+    // where to steer: the racing line, or the lane it is passing in, pushed over if a car is alongside
+    let tLat = ai.laneT ? ai.laneTarget : P.line[i];
+    for (const o of others) {
+      if (o === ai) continue;
+      const d = wrapD(o.dist - ai.dist, L), dl = ai.lat - o.lat, room = o.isPlayer ? 3.0 : 2.6;
+      if (Math.abs(d) < 7 && Math.abs(dl) < room) tLat = clamp(o.lat + (dl >= 0 ? room : -room), -6, 6);
     }
-    ai.latV = (ai.latV || 0) + clamp(want - (ai.latV || 0), -4 * dt, 4 * dt);
-    ai.lat = clamp(ai.lat + ai.latV * dt, -6.5, 6.5); if (Math.abs(ai.lat) >= 6.5) ai.latV = 0;
-    ai.dist += ai.v * dt;
-    const p = tmp2, pose = poseAt(tr, ai.dist, ai.lat, p);
-    // Heading: the track's direction at this point jumps at each corner of its outline, so steer the nose towards the
-    // direction the car is really travelling and turn it at a car's natural rate, never snap.
-    const mx = p.x - (ai.x ?? p.x), mz = p.z - (ai.z ?? p.z), moved = Math.hypot(mx, mz);
-    const goal = moved > 0.02 ? Math.atan2(mx, mz) : wrapA(pose.yaw - Math.atan2(ai.latV, Math.max(ai.v, 3)));
-    ai.x = p.x; ai.z = p.z; ai.y = (ai.y == null ? p.y : ai.y + (p.y - ai.y) * Math.min(1, dt * 12));
-    ai.h = ai.h == null ? goal : wrapA(ai.h + wrapA(goal - ai.h) * Math.min(1, dt * 9));
+    ai.tLat = ai.tLat == null ? tLat : ai.tLat + clamp(tLat - ai.tLat, -2.5 * dt, 2.5 * dt); // drift across, never snap
+    const Ld = Math.max(10, ai.v * 0.6), sAim = ai.dist + Ld;
+    poseAt(tr, sAim, ai.tLat, aimT);
+    const dx = aimT.x - ai.x, dz = aimT.z - ai.z;
+    const fwd = dx * Math.sin(ai.h) + dz * Math.cos(ai.h), left = dx * Math.cos(ai.h) - dz * Math.sin(ai.h);
+    const alpha = Math.atan2(left, Math.max(0.5, fwd)), delta = Math.atan(2 * WHEELBASE * Math.sin(alpha) / Math.max(1, Math.hypot(dx, dz)));
+    const steer = clamp(-delta / PH.steerMax(Math.abs(ai.v)), -1, 1);
+    // pedals: hold speed with part throttle, feed in more or brake in proportion to the gap; the pedals move at a
+    // human rate, so there is a real delay into braking and into acceleration
+    const err = vt - ai.v, hold = clamp((PH.drag(ai.v)) / PH.eng(Math.max(ai.v, 4)), 0, 1);
+    let thr = 0, brk = 0;
+    if (err > 0) thr = clamp(hold + err / 4, 0, 1);
+    else if (err > -3) thr = clamp(hold * (1 + err / 3), 0, 1); // a little too fast: lift and let drag do it
+    else brk = clamp((-err - 3) / 6, 0, 1);
+    if (ai.wait > 0) { thr = 0; brk = 1; }
+    ai.thr = (ai.thr || 0) + clamp(thr - (ai.thr || 0), -dt * 6, dt * 4);
+    ai.brk = (ai.brk || 0) + clamp(brk - (ai.brk || 0), -dt * 6, dt * 5);
+    stepCar(ai, { steer, throttle: ai.thr, brake: ai.brk }, dt, tr);
+    // stuck (spun or beached) for a few seconds: put it back on the track, like a racing game does
+    if (ai.wait <= 0 && ai.v < 3) ai.stuckT = (ai.stuckT || 0) + dt; else ai.stuckT = 0;
+    if (ai.stuckT > 4 || Math.abs(ai.lat) > 30) {
+      const p = new THREE.Vector3(), pose = poseAt(tr, ai.dist, P.line[i], p);
+      ai.x = p.x; ai.z = p.z; ai.h = pose.yaw; ai.v = 12; ai.stuckT = 0; ai.tLat = P.line[i]; ai.hint = pose.i;
+    }
   }
 
   // Two circles per car (front and rear). Pushes cars apart and trades speed.
@@ -776,23 +790,21 @@ function startRace(kind) {
     for (let n = 0; n < field; n++) {
       if (n === slot) continue;
       const g = gridSlot(n), i = k++;
-      const ai = { kinematic: true, dist: g.s, lat: g.lat, v: 0, x: 0, z: 0, y: 0, h: 0, wait: 0.15 + Math.random() * 0.35,
-        skill: (cfg.skill / 100) * (0.965 + Math.random() * 0.05) * (1 - n * 0.0025), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 };
+      const ai = Object.assign(Sim.newCar(tr, g.s, g.lat, 0), { wait: 0.15 + Math.random() * 0.35,
+        skill: (cfg.skill / 100) * (0.965 + Math.random() * 0.05) * (1 - n * 0.0025), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 });
       addMeshes(ai, AI_COLORS[i % AI_COLORS.length], ai.tla, 1);
       D.ais.push(ai);
     }
-    for (const ai of D.ais) { const p = new THREE.Vector3(), pose = Sim.poseAt(tr, ai.dist, ai.lat, p); ai.x = p.x; ai.z = p.z; ai.y = p.y; ai.h = pose.yaw; }
   }
   if (D.kind === 'online' && Net.isHost()) { // bots on a friends' grid: the host drives them and sends where they are
     const ids = Net.grid || []; let k = 0;
     ids.forEach((bid, n) => {
       if (typeof bid !== 'string' || bid[0] !== 'b') return;
       const g = gridSlot(n), i = k++;
-      const ai = { kinematic: true, botId: bid, dist: g.s, lat: g.lat, v: 0, x: 0, z: 0, y: 0, h: 0, wait: 0.15 + Math.random() * 0.35,
-        skill: (cfg.skill / 100) * (0.965 + Math.random() * 0.05) * (1 - n * 0.0025), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 };
+      const ai = Object.assign(Sim.newCar(tr, g.s, g.lat, 0), { botId: bid, wait: 0.15 + Math.random() * 0.35,
+        skill: (cfg.skill / 100) * (0.965 + Math.random() * 0.05) * (1 - n * 0.0025), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 });
       addMeshes(ai, AI_COLORS[i % AI_COLORS.length], ai.tla, 1); D.ais.push(ai);
     });
-    for (const ai of D.ais) { const p = new THREE.Vector3(), pose = Sim.poseAt(tr, ai.dist, ai.lat, p); ai.x = p.x; ai.z = p.z; ai.y = p.y; ai.h = pose.yaw; }
   }
   if (D.kind === 'ghosts') {
     for (const g of D.fieldGhosts || []) { const e = { g, dist: -1e9, lat: 0, v: 0 }; addMeshes(e, g.color, g.tla, 0.55); D.ghosts.push(e); }
@@ -897,12 +909,12 @@ function simStep(dt, inp) {
     const field = D.ais.concat([c]);
     if (D.state === 'race' || D.state === 'finished') {
       for (const a of D.ais) {
-        const pose = Sim.poseAt(tr, a.dist, 0, tmpV); a.nx = tr.nrm[pose.i].x; a.nz = tr.nrm[pose.i].z;
         Sim.stepAI(a, dt, tr, P, field);
         if (a.fin == null && a.dist >= cfg.laps * L) { a.fin = D.raceT * 1000; if (a.botId && D.kind === 'online') Net.send({ t: 'finish', bot: a.botId, time: a.fin }); }
       }
     }
     for (const a of D.ais) Sim.collide(c, a, 0.75);
+    for (let x = 0; x < D.ais.length; x++) for (let y = x + 1; y < D.ais.length; y++) Sim.collide(D.ais[x], D.ais[y], 0.5);
   }
   if (D.kind === 'online') {
     for (const r of D.remotes.values()) if (r.live) Sim.collide(c, r, 1);
