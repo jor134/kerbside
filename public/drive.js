@@ -140,7 +140,11 @@ function makeSim(THREE) {
     // Speed: eases towards the target (proportional, like a driver feeding throttle and brake), within what the car can do
     ai.vtF = ai.vtF == null ? vt : ai.vtF + (vt - ai.vtF) * Math.min(1, dt * 5);
     const acc = clamp((ai.vtF - ai.v) * 2.5, -PH.brk(ai.v) * 0.9, Math.max(0.3, PH.eng(ai.v) - PH.drag(ai.v)) * ai.skill);
-    ai.v = Math.max(0, ai.v + acc * dt); if (ai.wait > 0) ai.v = 0;
+    // Momentum: the car can't switch from full throttle to full brake instantly. The applied acceleration ramps towards the
+    // target (brakes bite a bit faster than the throttle builds), so speed changes look weighted rather than twitchy.
+    const ramp = (acc < (ai.acc || 0) ? 45 : 22) * dt;
+    ai.acc = (ai.acc || 0) + clamp(acc - (ai.acc || 0), -ramp, ramp);
+    ai.v = Math.max(0, ai.v + ai.acc * dt); if (ai.wait > 0) { ai.v = 0; ai.acc = 0; }
     // Sideways like a real car: it eases into a lane change and out of it (a sideways speed that builds up and settles,
     // slower at low speed), instead of sliding at a fixed rate and stopping dead.
     const target = ai.laneT ? ai.laneTarget : P.line[i];
