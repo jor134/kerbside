@@ -780,7 +780,7 @@ const Net = {
   },
   publishSetup() {
     if (!D.track || !this.isHost()) return;
-    this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, outline: KB.packTrack(D.track) } });
+    this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, aiLevel: cfg.aiLevel, outline: KB.packTrack(D.track) } }); // the host's bot level (and its rules) apply to everyone
   },
   sendBots() {
     const now = performance.now(); if (now - (this.lastBots || 0) < 95) return; this.lastBots = now;
@@ -833,7 +833,7 @@ function gridSlot(k) { return { s: -14 - 8 * k, lat: k % 2 ? -2.6 : 2.6 }; }
 function startRace(kind) {
   const tr = D.track; if (!tr) { toast('Load a circuit first.'); return; }
   clearField(); Snd.start();
-  D.gear = 1; D.wheelFitted = false; D.kind = kind || cfg.type; D.pro = cfg.aiLevel === 'pro' && (D.kind === 'ai' || (D.kind === 'online' && (Net.grid || []).some(g => typeof g === 'string' && g[0] === 'b'))); D.raceT = 0; D.lightsT = 0; D.accum = 0; D.results = null; D.finishT = null; D.fieldT = 0;
+  D.gear = 1; D.wheelFitted = false; D.kind = kind || cfg.type; D.pro = D.kind === 'ai' ? cfg.aiLevel === 'pro' : D.kind === 'online' && (Net.grid || []).some(g => typeof g === 'string' && g[0] === 'b') && (Net.isHost() ? cfg.aiLevel : Net.setup && Net.setup.aiLevel) === 'pro'; D.raceT = 0; D.lightsT = 0; D.accum = 0; D.results = null; D.finishT = null; D.fieldT = 0;
   D.lap = { n: 0, start: 0, best: D.kind === 'tt' ? D.ttBest : null, last: null, sectors: [], invalid: false, sectorStart: 0, lastSectors: [] };
   D.ghostRec = [];
   let slot = 0, field = 1;
