@@ -249,7 +249,7 @@ const AI_COLORS = ['#2E6FD9', '#F28A1E', '#2BB5A0', '#C9CED3', '#2F8F4E', '#E66B
 
 const cfg = Object.assign({
   type: 'tt', laps: 3, pace: 85, rivals: 9, skill: 88, gridPos: 'back', view: 'chase',
-  touch: 'tilt', tiltInv: false, quest: 'wheel', autoThrottle: false, brakeAssist: false, steerAssist: false,
+  touch: 'tilt', tiltInv: false, quest: 'wheel', autoThrottle: false, brakeAssist: false, steerAssist: false, handsAuto: true,
   color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'auto'
 }, store.get('drive:cfg', {}));
 const SEAT0 = { y: 0, z: 0 }; // your seat adjustment, from the car's own driver position
@@ -470,10 +470,12 @@ function gatherInput(dt, xrIn) {
   return out;
 }
 function applyAssists(inp, c) {
-  if (cfg.autoThrottle) inp.throttle = inp.brake > 0.1 ? 0 : 1;
+  const handsAuto = D.handsDriving && cfg.handsAuto; // hand tracking: the car does the throttle and brakes, your hands only steer
+  if (handsAuto) { inp.throttle = 1; inp.brake = 0; }
+  else if (cfg.autoThrottle) inp.throttle = inp.brake > 0.1 ? 0 : 1;
   const tr = D.track, P = D.prof;
   const i = Sim.profIdx(P, tr, c.dist), look = Sim.profIdx(P, tr, c.dist + Math.max(0, c.v) * 0.35);
-  if (cfg.brakeAssist) {
+  if (cfg.brakeAssist || handsAuto) {
     const vt = Math.min(P.vmax[i], P.vmax[look]) * 0.97;
     if (c.v > vt + 0.5) { inp.brake = Math.max(inp.brake, clamp((c.v - vt) / 5, 0.2, 1)); inp.throttle = 0; }
   }
@@ -501,7 +503,7 @@ function xrInput(frame) {
       if (pt && pi) {
         const a = pt.transform.position, b = pi.transform.position, d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
         const pinch = clamp((0.05 - d) / 0.03, 0, 1);
-        if (side === 'r') res.throttle = pinch; else res.brake = pinch;
+        if (!cfg.handsAuto) { if (side === 'r') res.throttle = pinch; else res.brake = pinch; } // with auto pedals (the default) your fingers do nothing: gripping the wheel used to brake
       }
       res.hands = true;
       continue;

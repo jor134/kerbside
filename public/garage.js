@@ -598,7 +598,8 @@ function drawCarPanel() {
       btn(24, 406, 110, '▼ Down', false, () => S.wheel(-0.03, 0)); btn(142, 406, 100, '▲ Up', false, () => S.wheel(0.03, 0));
       btn(250, 406, 120, '◀ Closer', false, () => S.wheel(0, -0.03)); btn(378, 406, 124, 'Further ▶', false, () => S.wheel(0, 0.03));
       btn(510, 406, 136, 'Fit to hands', false, () => S.fit()); btn(654, 406, 90, 'Reset', false, () => S.resetWheel());
-      c.font = '500 19px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Saved on this headset: every race uses it.', 24, 500);
+      btn(24, 476, 300, 'Hands: auto pedals ' + (f.handsAuto !== false ? 'on' : 'off'), false, () => S.toggle('handsAuto'), f.handsAuto !== false, 48);
+      c.font = '500 19px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Hand tracking: the car brakes and accelerates', 340, 496); c.fillText('for you, your hands only steer. Saved here.', 340, 518);
     }
   }
   U.ptex.needsUpdate = true;
