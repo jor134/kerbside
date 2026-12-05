@@ -250,7 +250,7 @@ const AI_COLORS = ['#2E6FD9', '#F28A1E', '#2BB5A0', '#C9CED3', '#2F8F4E', '#E66B
 const cfg = Object.assign({
   type: 'tt', laps: 3, pace: 85, rivals: 9, skill: 88, gridPos: 'back', view: 'chase',
   touch: 'tilt', tiltInv: false, quest: 'wheel', autoThrottle: false, brakeAssist: false, steerAssist: false, handsAuto: true,
-  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'auto'
+  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'manual'
 }, store.get('drive:cfg', {}));
 const SEAT0 = { y: 0, z: 0 }; // your seat adjustment, from the car's own driver position
 const saveCfg = () => store.set('drive:cfg', cfg);
@@ -1072,6 +1072,7 @@ const _gBq = new THREE.Quaternion().setFromRotationMatrix(_gB);
 // The wheel goes where your hands are: by itself during the start lights (if you hold your hands up like on a wheel),
 // or 2 s after you press Fit to my hands. Moving it with the buttons turns the automatic fit off; Reset turns it back on.
 const WR = { dy: [-0.4, 0.4], dz: [-0.3, 0.5] };
+if (cfg.ctlV !== 1) { cfg.ctlV = 1; cfg.gears = 'manual'; cfg.autoThrottle = false; cfg.brakeAssist = false; } // once: controllers drive manual with no pedal assists (hand tracking keeps auto pedals and gears)
 if (cfg.wheelV !== 3) { cfg.wheelV = 3; cfg.wheelDy = 0; cfg.wheelDz = 0; cfg.wheelAuto = false; } // the wheel's home moved: drop old fits
 function fitNow(quiet) {
   if (!cockpit.rig.parent || !D.bothHands) { if (!quiet) toast('Both hands need to be in view to fit the wheel.'); return false; }

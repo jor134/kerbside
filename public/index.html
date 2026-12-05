@@ -880,6 +880,7 @@ function setTrack(tr) {
   scenery = buildScenery(tr);
   clearSatellite(); loadSatellite(tr);
   modelGroup.add(scenery.model); realWorld.add(onLayer(scenery.real, REAL)); applyScenery();
+  if (scenery.model.userData.setTable) scenery.model.userData.setTable(modelTrackMode !== 'real');
   for (const car of Cars.values()) { car.idx = -1; car.estP = null; car.procDirty = true; }
   layoutModel(); if (renderer.xr.isPresenting) positionPanels();
 }
@@ -888,6 +889,7 @@ function rebuildModelTrack() {
   const mode = (App.view === 'trackside' || App.forceRealModel) ? 'real' : 'model';
   if (mode === modelTrackMode) return;
   modelTrackMode = mode;
+  if (scenery && scenery.model.userData.setTable) scenery.model.userData.setTable(mode === 'model');
   App.latK = mode === 'real' ? 1 : Math.max(7, tr.extent * 0.0034) / 7;
   if (modelTrack) modelGroup.remove(modelTrack);
   if (slab) modelGroup.remove(slab);
@@ -950,7 +952,12 @@ window.KBKit = (() => {
       wall(side, m, x1, z0, x1, z1, y0, y1, tu, tv); wall(side, m, x0, z1, x0, z0, y0, y1, tu, tv);
       if (top) flat(top, m, x0, x1, z0, z1, y1, tt || 4);
     };
-    const meshes = table => { const g = new THREE.Group(); for (const key of Object.keys(L)) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(L[key].p, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(L[key].uv, 2)); geo.computeVertexNormals(); g.add(new THREE.Mesh(geo, table ? flatMat(key) : mat(key))); } return g; };
+    const meshes = table => {
+      const g = new THREE.Group();
+      for (const key of Object.keys(L)) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(L[key].p, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(L[key].uv, 2)); geo.computeVertexNormals(); const m = new THREE.Mesh(geo, table ? flatMat(key) : mat(key)); m.userData.key = key; g.add(m); }
+      g.userData.setTable = t => { for (const m of g.children) m.material = t ? flatMat(m.userData.key) : mat(m.userData.key); }; // racing shows the table's copy at full size: textures there
+      return g;
+    };
     return { quad, wall, flat, block, meshes };
   }
   return { tex: t, mat, panels };
@@ -3273,7 +3280,7 @@ const TUT_VER = '3', SCREEN_VER = '17';
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
 })();
-const DRIVE_VER = '29'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '30'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
