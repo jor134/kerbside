@@ -36,6 +36,36 @@ function makeSim(THREE) {
     return { i, yaw: Math.atan2(tan.x, tan.z) };
   }
 
+  // The speed a driver would actually plan, for the computer cars and the corner boards. The point-by-point limit above
+  // follows every wobble of the GPS outline, so on a 'straight' it dips and recovers every few hundred metres and the
+  // cars followed it, surging back and forth. This keeps only the real corners: smooth out the wobble, ignore any dip of
+  // less than about 20 km/h, then brake steadily into each corner's slowest point (the apex) and accelerate out of it.
+  function planSpeeds(vmax, N, seg) {
+    const r = Math.max(2, Math.round(32 / seg)), m = new Float32Array(N), v = new Float32Array(N);
+    for (let i = 0; i < N; i++) { let a = Infinity; for (let k = -r; k <= r; k++) a = Math.min(a, vmax[(i + k + N) % N]); m[i] = a; }
+    const w = Math.max(3, Math.round(48 / seg));
+    for (let i = 0; i < N; i++) { let a = 0; for (let k = -w; k <= w; k++) a += m[(i + k + N) % N]; v[i] = a / (2 * w + 1); }
+    // apexes: slowest point within 120 m either side, and at least 5.5 m/s slower than the fastest point 300 m before and after
+    const win = Math.round(120 / seg), far = Math.round(300 / seg), apex = [];
+    for (let i = 0; i < N; i++) {
+      let isMin = true; for (let k = 1; k <= win && isMin; k++) if (v[(i + k) % N] < v[i] || v[(i - k + N) % N] < v[i] - 1e-6) isMin = false;
+      if (!isMin) continue;
+      let before = 0, after = 0; for (let k = 1; k <= far; k++) { before = Math.max(before, v[(i - k + N) % N]); after = Math.max(after, v[(i + k) % N]); }
+      if (Math.min(before, after) - v[i] >= 5.5) apex.push(i);
+    }
+    const out = new Float32Array(N).fill(VTOP);
+    for (const i of apex) out[i] = v[i];
+    for (let k = 2 * N; k > 0; k--) { // brake into each apex a little under the car's best, so it looks committed but smooth
+      const i = k % N, j = (k + 1) % N, lim = Math.sqrt(out[j] * out[j] + 2 * PH.brk(out[j]) * 0.7 * seg);
+      if (out[i] > lim) out[i] = lim;
+    }
+    for (let k = 0; k < 2 * N; k++) { // and power out of it
+      const i = k % N, j = (k + 1) % N, lim = Math.sqrt(out[i] * out[i] + 2 * Math.max(0.4, PH.eng(out[i]) - PH.drag(out[i])) * 0.9 * seg);
+      if (out[j] > lim) out[j] = lim;
+    }
+    return out;
+  }
+
   // Speed the circuit allows at each point, and a racing line that cuts to the inside of corners.
   function buildProfile(tr) {
     const N = tr.N, seg = tr.length / N, raw = new Float32Array(N), kap = new Float32Array(N);
@@ -57,7 +87,7 @@ function makeSim(THREE) {
     const lineRaw = new Float32Array(N), line = new Float32Array(N);
     for (let i = 0; i < N; i++) lineRaw[i] = Math.sign(tr.curv[i]) * Math.min(4.5, kap[i] * 300);
     for (let i = 0; i < N; i++) { let s = 0; for (let k = -12; k <= 12; k++) s += lineRaw[(i + k + N) % N]; line[i] = s / 25; }
-    return { vmax, line, seg, kap };
+    return { vmax, line, seg, kap, vplan: planSpeeds(vmax, N, seg) };
   }
   const profIdx = (P, tr, s) => Math.floor((((s % tr.length) + tr.length) % tr.length) / P.seg) % tr.N;
 
@@ -118,7 +148,7 @@ function makeSim(THREE) {
     const L = tr.length, i = profIdx(P, tr, ai.dist);
     // Target speed blended between profile points (it used to step every ~16 m, and the car braked or floored it at each step)
     const sa = ai.dist + Math.max(0, ai.v) * 0.3, ia = profIdx(P, tr, sa), sw = (((sa % L) + L) % L) / P.seg, fr = sw - Math.floor(sw), j = (ia + 1) % tr.N; // a third of a second ahead, so easing in doesn't brake late
-    let vt = (P.vmax[ia] + (P.vmax[j] - P.vmax[ia]) * fr) * ai.skill;
+    const VP = P.vplan || P.vmax; let vt = (VP[ia] + (VP[j] - VP[ia]) * fr) * ai.skill;
     if (ai.wait > 0) { ai.wait -= dt; vt = 0; }
     let lead = null, gap = 30;
     for (const o of others) {
@@ -210,13 +240,13 @@ function makeSim(THREE) {
   // Turn-in is where the corner starts to bend; distance boards count down to it.
   function findCorners(tr, P) {
     const N = tr.N, seg = P.seg, L = tr.length, win = Math.max(2, Math.round(80 / seg)), back = Math.round(400 / seg);
-    const found = [];
+    const found = [], V = P.vplan || V; // the planned speeds, so wobbles in the outline don't count as corners
     for (let i = 0; i < N; i++) {
-      const v = P.vmax[i];
+      const v = V[i];
       let isMin = true;
-      for (let k = 1; k <= win && isMin; k++) if (P.vmax[(i + k) % N] < v || P.vmax[(i - k + N) % N] < v) isMin = false;
+      for (let k = 1; k <= win && isMin; k++) if (V[(i + k) % N] < v || V[(i - k + N) % N] < v) isMin = false;
       if (!isMin) continue;
-      let entry = 0; for (let k = 1; k <= back; k++) entry = Math.max(entry, P.vmax[(i - k + N) % N]);
+      let entry = 0; for (let k = 1; k <= back; k++) entry = Math.max(entry, V[(i - k + N) % N]);
       if (entry - v < 12) continue; // under about 45 km/h of braking: a lift, not a braking zone
       const prev = found[found.length - 1];
       if (prev && (i - prev.i) * seg < 120) { if (v < prev.v) found[found.length - 1] = { i, v, entry }; continue; }
@@ -234,6 +264,7 @@ function makeSim(THREE) {
     cs.forEach((c, k) => {
       const prev = cs[(k - 1 + cs.length) % cs.length];
       const room = cs.length > 1 ? ((c.turnS - prev.apexS) % L + L) % L : L;
+      if (room < 250) return; // boards only before a real braking zone at the end of a straight, not between the bends of a sequence
       for (const d of [200, 100, 50]) if (d + 40 < room) out.push({ s: c.turnS - d, side: c.side, n: d });
     });
     return { corners: cs, spots: out };
