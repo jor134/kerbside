@@ -487,7 +487,10 @@ const GEAR_V = [0, 20, 30, 40, 50, 60, 70, 80, 200];
 /* Manual gears (headset controllers: right grip up, left grip down; keyboard E / Q; game controller bumpers).
    Too high a gear bogs down; at the top of a gear the rev limiter cuts the power. */
 function rpmIn(g, v) { const lo = GEAR_V[g - 1], hi = GEAR_V[g] === 200 ? 95 : GEAR_V[g]; return 5500 + 6500 * (Math.abs(v) - lo) / (hi - lo); }
-const manual = () => cfg.gears === 'manual' && !D.handsDriving;
+// Pro bots mean pro rules: manual gears, no assists, wheelspin and lock-ups on (your own settings are kept for other races).
+// Hand tracking is the exception: no grip buttons to shift with and no real pedals, so it keeps its auto pedals and gears.
+const proRules = () => !!D.pro && !D.handsDriving;
+const manual = () => (cfg.gears === 'manual' || proRules()) && !D.handsDriving;
 function playerGear(p) {
   const g = manual() ? (D.gear = D.gear || 1, { gear: D.gear, rpm: clamp(rpmIn(D.gear, p.v), 3000, 12400) }) : gearRpm(p.v);
   if (p.spin > 0.05) g.rpm = Math.min(12400, g.rpm + p.spin * 3000); // spinning wheels: the revs flare
@@ -497,7 +500,7 @@ function playerGear(p) {
 const Tyre = {
   t: 0,
   update(c, dt) {
-    const s = c && cfg.slip && D.state === 'race' ? Math.max(c.spin || 0, c.lock || 0) : 0;
+    const s = c && (cfg.slip || proRules()) && D.state === 'race' ? Math.max(c.spin || 0, c.lock || 0) : 0;
     try {
       const E = window.KBEngine, ctx = E && E.ctx && E.ctx();
       if (ctx && !this.g && cfg.sound) {
@@ -590,14 +593,14 @@ function gatherInput(dt, xrIn) {
 function applyAssists(inp, c) {
   const handsAuto = D.handsDriving && cfg.handsAuto; // hand tracking: the car does the throttle and brakes, your hands only steer
   if (handsAuto) { inp.throttle = 1; inp.brake = 0; }
-  else if (cfg.autoThrottle) inp.throttle = inp.brake > 0.1 ? 0 : 1;
+  else if (cfg.autoThrottle && !proRules()) inp.throttle = inp.brake > 0.1 ? 0 : 1;
   const tr = D.track, P = D.prof;
   const i = Sim.profIdx(P, tr, c.dist), look = Sim.profIdx(P, tr, c.dist + Math.max(0, c.v) * 0.35);
-  if (cfg.brakeAssist || handsAuto) {
+  if ((cfg.brakeAssist && !proRules()) || handsAuto) {
     const vt = Math.min(P.vmax[i], P.vmax[look]) * 0.97;
     if (c.v > vt + 0.5) { inp.brake = Math.max(inp.brake, clamp((c.v - vt) / 5, 0.2, 1)); inp.throttle = 0; }
   }
-  if (cfg.steerAssist) { // blends towards the racing line; your own steering still wins when you push harder
+  if (cfg.steerAssist && !proRules()) { // blends towards the racing line; your own steering still wins when you push harder
     const auto = Sim.autoSteer(c, tr, P), w = 1 - Math.min(1, Math.abs(inp.steer)) * 0.6;
     inp.steer = clamp(inp.steer * (1 - w * 0.7) + auto * w, -1, 1);
   }
@@ -830,7 +833,7 @@ function gridSlot(k) { return { s: -14 - 8 * k, lat: k % 2 ? -2.6 : 2.6 }; }
 function startRace(kind) {
   const tr = D.track; if (!tr) { toast('Load a circuit first.'); return; }
   clearField(); Snd.start();
-  D.gear = 1; D.wheelFitted = false; D.kind = kind || cfg.type; D.raceT = 0; D.lightsT = 0; D.accum = 0; D.results = null; D.finishT = null; D.fieldT = 0;
+  D.gear = 1; D.wheelFitted = false; D.kind = kind || cfg.type; D.pro = cfg.aiLevel === 'pro' && (D.kind === 'ai' || (D.kind === 'online' && (Net.grid || []).some(g => typeof g === 'string' && g[0] === 'b'))); D.raceT = 0; D.lightsT = 0; D.accum = 0; D.results = null; D.finishT = null; D.fieldT = 0;
   D.lap = { n: 0, start: 0, best: D.kind === 'tt' ? D.ttBest : null, last: null, sectors: [], invalid: false, sectorStart: 0, lastSectors: [] };
   D.ghostRec = [];
   let slot = 0, field = 1;
@@ -882,6 +885,7 @@ function startRace(kind) {
   // for everyone). The seat is measured half a second later, once the garage has let go of where it put you.
   D.boarding = renderer.xr.isPresenting && fullSizeXR() && D.view === 'cockpit' && !D.inCar; D.boardT = performance.now();
   if (renderer.xr.isPresenting) { D.seat = null; D.seatWait = 0.5; }
+  if (D.pro) setTimeout(() => toast(D.handsDriving ? 'Pro bots. Hand tracking keeps auto pedals and gears.' : 'Pro bots, pro rules: manual gears, no assists, wheelspin and lock-ups on.', 5000), D.boarding ? 8000 : 400);
   if (D.boarding) setTimeout(() => toast('Get in your car: step into the cockpit, or pull a trigger (pinch) or press a thumbstick.', 7000), 600);
   else if (D.kind === 'online' && !Net.startAt) Net.send({ t: 'seated' });
   UI.hud(true);
@@ -947,7 +951,7 @@ function simStep(dt, inp) {
   }
   const racing = D.state === 'race' || D.state === 'finished';
   if (racing) D.raceT += dt;
-  c.slip = !!cfg.slip && D.state !== 'finished';
+  c.slip = (!!cfg.slip || proRules()) && D.state !== 'finished';
   Sim.stepCar(c, D.state === 'finished' ? { steer: inp.steer, throttle: 0, brake: 0.25 } : inp, dt, tr);
   // timing
   const lapsDone = Math.floor(c.dist / L);

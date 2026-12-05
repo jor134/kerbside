@@ -576,7 +576,7 @@ function drawCarPanel() {
       lab('BOTS', 326);
       [['beginner', 'Beginner'], ['amateur', 'Amateur'], ['pro', 'Pro']].forEach(([v, l], k) => btn(24 + k * 242, 334, 232, l, false, () => { if (S2) { S2.cfg.aiLevel = v; S2.save(); } }, lvl === v, 56));
       btn(24, 410, 720, 'Start race', true, startCarRace, false, 70);
-      c.font = '500 20px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Set your seat, wheel and assists under Car setup first.', 24, 512);
+      c.font = '500 20px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText(lvl === 'pro' && car.bots ? 'Pro: manual gears, no assists, wheelspin and lock-ups on.' : 'Set your seat, wheel and assists under Car setup first.', 24, 512);
     }
   } else {
     const S = window.KBDrive && KBDrive.setup;
