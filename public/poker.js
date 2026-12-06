@@ -5,7 +5,7 @@
 (function () {
 'use strict';
 const KB = window.KB, THREE = KB.THREE, App = KB.App, toast = KB.toast, renderer = KB.renderer;
-const POKER_BUILD = 19;
+const POKER_BUILD = 20;
 const SEATS = 6;
 const P = {
   state: null, bets: [], hole: null, hand: 0, mySeat: -1, bal: 0, rebuys: 0, top: null,
@@ -345,12 +345,29 @@ const chipMat = d => {
   const m = [rim, top, top]; chipMats.set(d, m); return m;
 };
 function chipsFor(amount) { const out = []; let left = Math.round(amount); for (const [d] of DENOMS) { let n = Math.floor(left / d); left -= n * d; if (n) out.push([d, n]); } if (left > 0) out.push([25, 1]); return out; }
+// A tower of n chips drawn as two meshes (the edge as one tall band with a line at every chip, and the top face),
+// not one mesh per chip: each chip was three draw calls, so a full table ran to hundreds per frame and the headset
+// dropped below its frame rate in the casino.
+const towerSide = new THREE.CylinderGeometry(0.019, 0.019, 1, 18, 1, true), towerTop = new THREE.CircleGeometry(0.019, 18).rotateX(-Math.PI / 2), towerMats = new Map();
+const towerMat = (d, n) => { // the rim colour with a darker line between chips, repeated n times up the band
+  const key = d + ':' + n; if (towerMats.has(key)) return towerMats.get(key);
+  const col = DENOMS.find(x => x[0] === d)[1], cv = document.createElement('canvas'); cv.width = 32; cv.height = 16; const c = cv.getContext('2d');
+  c.fillStyle = '#' + col.toString(16).padStart(6, '0'); c.fillRect(0, 0, 32, 16);
+  c.fillStyle = '#f4f1ea'; for (let k = 0; k < 4; k++) c.fillRect(k * 8 + 2, 4, 3, 8); // edge spots
+  c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(0, 0, 32, 2);
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, n);
+  const m = KBMat({ map: t }, 'plastic'); towerMats.set(key, m); return m;
+};
+function tower(d, n) {
+  const g = new THREE.Group(), h = n * 0.0035;
+  const side = new THREE.Mesh(towerSide, towerMat(d, n)); side.scale.y = h; side.position.y = h / 2; g.add(side);
+  const top = new THREE.Mesh(towerTop, chipMat(d)[1]); top.position.y = h + 0.0001; g.add(top);
+  return g;
+}
 function buildStack(group, amount) { // chip towers, one per colour, capped so a big stack still looks tidy
   if (group.userData.amount === amount) return; group.userData.amount = amount;
   while (group.children.length) group.remove(group.children[0]);
-  chipsFor(amount).slice(0, 4).forEach(([d, n], k) => {
-    for (let j = 0; j < Math.min(n, 16); j++) { const m = new THREE.Mesh(chipGeo, chipMat(d)); m.position.set((k % 2) * 0.042, 0.0017 + j * 0.0035, Math.floor(k / 2) * 0.042); group.add(m); }
-  });
+  chipsFor(amount).slice(0, 4).forEach(([d, n], k) => { const t = tower(d, Math.min(n, 16)); t.position.set((k % 2) * 0.042, 0, Math.floor(k / 2) * 0.042); group.add(t); });
 }
 function plate(w = 256, h = 96) { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const tex = new THREE.CanvasTexture(cv); const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: true, transparent: true })); sp.userData = { cv, tex, sig: '' }; return sp; }
 function drawPlate(sp, sig, draw) { if (sp.userData.sig === sig) return; sp.userData.sig = sig; const c = sp.userData.cv.getContext('2d'); c.clearRect(0, 0, sp.userData.cv.width, sp.userData.cv.height); draw(c, sp.userData.cv.width, sp.userData.cv.height); sp.userData.tex.needsUpdate = true; }
@@ -375,7 +392,7 @@ function build3D(anchor) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.075, 0.085, 32), new THREE.MeshBasicMaterial({ color: 0xc9a13b, transparent: true, opacity: 0.55 }));
     ring.rotation.x = -Math.PI / 2; ring.position.copy(s.pendAt); ring.position.y = 0.0015; g.add(ring); s.ring = ring;
     // chip trays at your place: pick a chip up from here
-    s.trays = [100, 500, 1000].map((d, k) => { const t = new THREE.Group(); t.position.copy(at(0.9)).addScaledVector(side, -0.1 - k * 0.07); for (let j = 0; j < 6; j++) { const m = new THREE.Mesh(chipGeo, chipMat(d)); m.position.y = 0.0017 + j * 0.0035; t.add(m); } t.userData.denom = d; g.add(t); return t; });
+    s.trays = [100, 500, 1000].map((d, k) => { const t = new THREE.Group(); t.position.copy(at(0.9)).addScaledVector(side, -0.1 - k * 0.07); t.add(tower(d, 6)); t.userData.denom = d; g.add(t); return t; });
     seats.push(s);
   }
   // the five shared cards are a third bigger than the ones in your hand (jumbo cards, like a card room uses for the board)

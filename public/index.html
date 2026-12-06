@@ -768,8 +768,23 @@ async function readCarModel(url) {
     swap(CarGeo.miniBody, mini.paint); swap(CarGeo.miniDark, mini.dark);
   } catch (e) { console.warn('car model not loaded, keeping the built-in car', e); }
 })();
+// Level of detail for cars: any car further than about 22 m away (or small on the table) draws the 20k-triangle model
+// instead of the 80k one. Swapped each frame by distance; the car you're sitting in (open cockpit body) is never touched.
+const carLODs = new Set(), lodP = new THREE.Vector3(), lodC = new THREE.Vector3(), lodS = new THREE.Vector3();
+function carLOD(g) { carLODs.add(g); return g; }
+function updateCarLODs(cam) {
+  cam.getWorldPosition(lodC);
+  for (const g of carLODs) {
+    if (!g.parent) { if (g.userData.lodSeen) carLODs.delete(g); continue; }
+    g.userData.lodSeen = true; if (!g.visible) continue;
+    g.getWorldPosition(lodP); g.getWorldScale(lodS);
+    const far = lodP.distanceTo(lodC) / Math.max(1e-4, lodS.x) > 22, b = g.children[0], d = g.children[1];
+    if (b && (b.geometry === CarGeo.body || b.geometry === CarGeo.miniBody)) b.geometry = far ? CarGeo.miniBody : CarGeo.body;
+    if (d && (d.geometry === CarGeo.dark || d.geometry === CarGeo.miniDark)) d.geometry = far ? CarGeo.miniDark : CarGeo.dark;
+  }
+}
 function carMesh(color, mini) { // mini: the lighter model, for the small cars on the table
-  const g = new THREE.Group();
+  const g = mini ? new THREE.Group() : carLOD(new THREE.Group());
   g.add(new THREE.Mesh(mini ? CarGeo.miniBody : CarGeo.body, KBMat({ color, side: THREE.DoubleSide }, 'paint')));
   g.add(new THREE.Mesh(mini ? CarGeo.miniDark : CarGeo.dark, darkMat));
   const post = new THREE.Mesh(CarGeo.post, darkMat); g.add(post); g.userData.post = post;
@@ -1079,7 +1094,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; }
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '44';
+const GARAGE_VER = '45';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -2967,6 +2982,9 @@ async function enterXR() {
     const mode = ready ? B.mode : App.arOK ? 'immersive-ar' : 'immersive-vr';
     const session = ready ? B.take() : await navigator.xr.requestSession(mode, { requiredFeatures: ['local-floor'], optionalFeatures: ['hit-test', 'hand-tracking'] });
     await renderer.xr.setSession(session);
+    // Fixed foveated rendering: the edges of each lens are drawn at lower resolution, where the optics blur them anyway.
+    // Frees a large share of the GPU for the middle of the view (Meta's own recommendation for hitting frame rate).
+    try { if (renderer.xr.setFoveation) renderer.xr.setFoveation(1); const bl = session.renderState.baseLayer; if (bl && 'fixedFoveation' in bl) bl.fixedFoveation = 1; } catch (e) { /* not supported here */ }
     App.xrMode = mode;
     scene.background = mode === 'immersive-ar' ? null : BG;
     renderer.setClearAlpha(0);
@@ -3088,7 +3106,7 @@ function drawBoard() {
 /* ================= Main loop ================= */
 let frameNo = 0;
 let frameErrShown = false;
-renderer.setAnimationLoop((time, frame) => { try { frameBody(time, frame); } catch (err) { if (!frameErrShown) { frameErrShown = true; window.__kbErr(err.message + ' (in the render loop)'); console.error(err); } } });
+renderer.setAnimationLoop((time, frame) => { try { frameBody(time, frame); updateCarLODs(renderer.xr.isPresenting ? renderer.xr.getCamera(camera) : camera); } catch (err) { if (!frameErrShown) { frameErrShown = true; window.__kbErr(err.message + ' (in the render loop)'); console.error(err); } } });
 function setDepthRange() {
   const xr = renderer.xr.isPresenting, drive = window.KBDrive && KBDrive.active;
   const fullDrive = drive && (xr ? KBDrive._D.view !== 'rc' : false);
@@ -3256,7 +3274,7 @@ setPanels(true, !narrow()); // menu open on every screen size; on phones the ord
 
 /* ---- Drive mode (separate file, loaded on first use) ---- */
 window.KB = {
-  joinDriveRace,
+  joinDriveRace, carLOD,
   _vr: () => ({ wristBtn, resetBtn, handRigs, xtMesh, setMenuHidden, resetView }),
   THREE, App, $, store, toast, OF1, isoMs, iso, hexColor, lastLE, rr,
   scene, renderer, camera, modelGroup, realWorld, REAL, onLayer, sky, modelGround, FOG, BG,
@@ -3280,7 +3298,7 @@ const TUT_VER = '3', SCREEN_VER = '17';
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
 })();
-const DRIVE_VER = '38'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '39'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
@@ -3298,7 +3316,7 @@ $('#ptWinChk').onchange = e => setPtWindow(e.target.checked);
 refreshEnvUI();
 if (App.env === 'garage') loadGarage().catch(() => {});
 const HANG_VER = '32';
-const POKER_VER = '24';
+const POKER_VER = '25';
 let pokerLoading = null;
 window.KBLoadPoker = function loadPoker() { // poker and race bets, for people in a hangout
   if (window.KBPoker) return Promise.resolve();

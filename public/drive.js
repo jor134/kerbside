@@ -356,7 +356,7 @@ const D = {
 
 /* ---------------- Car meshes ---------------- */
 function carGroup(color, opacity) {
-  const g = new THREE.Group(), t = opacity < 1;
+  const g = KB.carLOD(new THREE.Group()), t = opacity < 1; // drawn lighter when far away (index.html updateCarLODs)
   g.add(new THREE.Mesh(KB.CarGeo.body, KBMat({ color, transparent: t, opacity, depthWrite: !t, side: THREE.DoubleSide }, t ? 'matte' : 'paint')));
   const darkM = t ? KBMat({ color: 0x1c1f22, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }, 'matte') : KB.darkMat;
   g.add(new THREE.Mesh(KB.CarGeo.dark, darkM));

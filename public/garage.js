@@ -336,11 +336,11 @@ function buildCasino() {
     c.putImageData(img, 0, 0);
   }, [W / 1.8, (Dback - Dfront) / 1.8]);
   carpet.anisotropy = 8; // stays crisp looking across the floor at a low angle
-  const cm = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.2, Dback - Dfront - 0.5), KBMat({ map: carpet }, 'polished')); // polished: a soft sheen and a hint of reflection
+  const cm = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.2, Dback - Dfront - 0.5), KBMat({ map: carpet }, 'matte')); // matte: a reflective floor this big cost too much in the headset
   cm.rotation.x = -Math.PI / 2; cm.position.set(0, 0.012, (Dback + Dfront) / 2 + 0.2); g.add(cm);
   // neon: sign on the back wall, tubes along the walls, sign over the entrance outside
   const sign = (tex, w, h, x, y, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })); m.position.set(x, y, z); if (ry) m.rotation.y = ry; g.add(m); return m; };
-  sign(neonText('KERBSIDE CASINO', '#ff3fa4', 1024, 160), 4.6, 0.72, 0, 3.35, Dback - 0.13);
+  sign(neonText('PITSIDE CASINO', '#ff3fa4', 1024, 160), 4.6, 0.72, 0, 3.35, Dback - 0.13);
   sign(neonText('POKER', '#3ff4ff', 512, 128), 1.5, 0.38, POKER.x, 2.75, Dback - 0.13);
   sign(neonText('CASINO', '#ffd23f', 768, 160), 3.6, 0.75, 0, Ht - 0.45, Dfront - 0.2, Math.PI);
   const pink = new THREE.MeshBasicMaterial({ color: 0xff3fa4 }), cyan = new THREE.MeshBasicMaterial({ color: 0x3ff4ff });
@@ -390,7 +390,7 @@ function buildCasino() {
     while (ch.children.length) ch.remove(ch.children[0]);
     ch.add(new THREE.Mesh(m.geo, m.mat));
     const [x0, x1, z0, z1, h] = m.plinth; box(ch, x1 - x0 + 0.04, h, z1 - z0 + 0.04, (x0 + x1) / 2, h / 2, (z0 + z1) / 2, gold);
-  } }).catch(() => {});
+  } bakeInto(g, chairs); }).catch(() => {});
   const anchor = new THREE.Group(); anchor.position.set(POKER.x, POKER.top + 0.0065, POKER.z); g.add(anchor); // poker.js puts cards and chips here, 1.5 mm above the felt's surface so nothing lying on it fights with it
   // glowing seats: point at one and click (or pinch) to sit there. Shown in the headset while you're standing.
   const markers = [];
@@ -398,13 +398,33 @@ function buildCasino() {
     const s = seatSpot(i, POKER.rx + CHAIR_R, POKER.rz + CHAIR_R), m = new THREE.Group(); m.position.set(s.x, 0, s.z); g.add(m);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.55, depthWrite: false });
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.36, 40), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; m.add(ring);
-    const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.9, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide })); glow.position.y = 0.45; m.add(glow);
-    const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 1.3, 12), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false })); hit.position.y = 0.65; m.add(hit);
+    const glow = null; // (a see-through glow column per seat was drawn over most of the view: dropped for frame rate)
+    const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 1.3, 12), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false })); hit.position.y = 0.65; hit.visible = false; m.add(hit); // still picked by the pointer, never drawn
     const cv = document.createElement('canvas'); cv.width = 320; cv.height = 96; const tex = new THREE.CanvasTexture(cv);
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })); label.scale.set(0.5, 0.15, 1); label.position.y = 1.35; m.add(label);
     markers.push({ g: m, ring, glow, hit, label, cv, tex, sig: '' });
   }
+  bakeInto(g, g.children.filter(o => o !== anchor && !chairs.includes(o) && !markers.some(mk => mk.g === o)));
   return { group: g, anchor, markers };
+}
+// Merge the casino's fixed, untextured pieces (about a hundred) into one mesh per material, like the garage's bake.
+function bakeInto(g, roots) {
+  try {
+    g.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), byKey = new Map(), drop = [];
+    for (const r of roots) r.traverse(m => {
+      if (!m.isMesh || !m.geometry || Array.isArray(m.material) || m.material.map || !m.visible) return;
+      const geo = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()); geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+      const k = m.material.uuid + (geo.attributes.color ? ':c' : ''); if (!byKey.has(k)) byKey.set(k, { mat: m.material, list: [] }); byKey.get(k).list.push(geo); drop.push(m);
+    });
+    for (const { mat, list } of byKey.values()) {
+      let n = 0; for (const x of list) n += x.attributes.position.count; if (!n) return;
+      const col = !!list[0].attributes.color, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), cc = col ? new Float32Array(n * 3) : null; let o = 0;
+      for (const x of list) { pos.set(x.attributes.position.array, o * 3); nor.set(x.attributes.normal.array, o * 3); if (cc) { const a = x.attributes.color; for (let i = 0; i < a.count; i++) { cc[(o + i) * 3] = a.getX(i); cc[(o + i) * 3 + 1] = a.getY(i); cc[(o + i) * 3 + 2] = a.getZ(i); } } o += x.attributes.position.count; }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); if (cc) geo.setAttribute('color', new THREE.BufferAttribute(cc, 3));
+      geo.computeBoundingSphere(); g.add(new THREE.Mesh(geo, mat));
+    }
+    for (const m of drop) m.parent && m.parent.remove(m);
+  } catch (e) { window.KBLog && KBLog('casino bake: ' + e.message); }
 }
 // Seat i around the poker table (0 nearest the circuit table, then clockwise seen from above), at
 // distance (rx, rz) from the centre, facing the middle of the table.
@@ -429,7 +449,7 @@ function updateSeats(dt) {
   const P = window.KBPoker, tick = (seatT += dt) > 0.4; if (tick) seatT = 0;
   built.casino.markers.forEach((m, i) => {
     const taken = P && P.seatName ? P.seatName(i) : null, hot = i === hv && !taken;
-    m.ring.material.opacity = taken ? 0.15 : hot ? 1 : 0.4 + 0.3 * pulse; m.glow.material.opacity = taken ? 0 : hot ? 0.28 : 0.06 + 0.06 * pulse;
+    m.ring.material.opacity = taken ? 0.15 : hot ? 1 : 0.4 + 0.3 * pulse; if (m.glow) m.glow.material.opacity = taken ? 0 : hot ? 0.28 : 0.06 + 0.06 * pulse;
     m.ring.scale.setScalar(hot ? 1.12 : 1);
     if (!tick && m.sig) return;
     const sig = `${taken}|${hot}`; if (sig === m.sig) return; m.sig = sig; if (hot) window.KBLog && KBLog(`pointing at seat ${i}`);
@@ -777,7 +797,7 @@ function aimCam(sc, dt) {
 let camTurn = 0, camT = [0, 0];
 function renderCams(dt, both) {
   camT[0] += dt; camT[1] += dt;
-  if ((camTurn = (camTurn + 1) % 3) !== 0) return; // one camera every third frame
+  if ((camTurn = (camTurn + 1) % (look_ === 'casino' ? 6 : 3)) !== 0) return; // one camera every third frame (sixth in the casino, where they're behind you)
   const k = both ? (camT[0] >= camT[1] ? 0 : 1) : 0, sc = SCR.cam[k], cdt = camT[k]; camT[k] = 0;
   if (!aimCam(sc, cdt)) return;
   const xrOn = renderer.xr.enabled, fog = scene.fog, bg = scene.background;
