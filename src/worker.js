@@ -62,6 +62,11 @@ export default {
     // headset. The fingerprint is the public SHA-256 of the app's signing certificate (not a secret).
     if (url.pathname === '/.well-known/assetlinks.json') return new Response(JSON.stringify(ASSET_LINKS), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=300' } });
     if (url.pathname === '/admin/reports') return reportsPage(env, url); // the studio's report inbox (needs the creator code)
+    if (url.pathname === '/api/admin/stats' && request.method === 'POST') { // play stats for /stats.html (any device, e.g. your phone): the creator code first
+      let b = {}; try { b = await request.json(); } catch (e) {}
+      if (!env.CREATOR_CODE || String(b.code || '') !== String(env.CREATOR_CODE)) return new Response(JSON.stringify({ error: 'Wrong code' }), { status: 403, headers: { 'content-type': 'application/json' } });
+      return env.SOCIAL.get(env.SOCIAL.idFromName('social')).fetch(new Request('https://social/internal/stats', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ days: b.days }) }));
+    }
     // VR only (VR_ONLY in wrangler.toml): rooms, live data and the unlock answer Meta Quest headsets only
     if (String(env.VR_ONLY || '') === '1' && !/OculusBrowser|Quest|Oculus|Horizon/i.test(request.headers.get('User-Agent') || ''))
       return new Response(JSON.stringify({ error: 'PitSide runs on Meta Quest headsets only.' }), { status: 403, headers: { ...CORS, 'content-type': 'application/json' } });
@@ -83,11 +88,6 @@ export default {
     }
     if (url.pathname === '/api/screen-pass' && request.method === 'POST') return passRequest(request, env); // the room screen unlock (src/unlock.js)
     if (url.pathname === '/api/unlock' && request.method === 'POST') return devUnlock(request, env);
-    if (url.pathname === '/api/admin/stats' && request.method === 'POST') { // play stats for /stats.html: the creator code first
-      let b = {}; try { b = await request.json(); } catch (e) {}
-      if (!env.CREATOR_CODE || String(b.code || '') !== String(env.CREATOR_CODE)) return new Response(JSON.stringify({ error: 'Wrong code' }), { status: 403, headers: { 'content-type': 'application/json' } });
-      return env.SOCIAL.get(env.SOCIAL.idFromName('social')).fetch(new Request('https://social/internal/stats', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ days: b.days }) }));
-    }
     if (url.pathname === '/vproxy') return videoProxy(request, url); // the room screen's stream links, for sites that don't allow other pages to play them
     if (url.pathname === '/ice') {
       return new Response(JSON.stringify(await iceServers(env)), { headers: { ...CORS, 'content-type': 'application/json', 'cache-control': 'no-store' } });
