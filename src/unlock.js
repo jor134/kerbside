@@ -75,9 +75,19 @@ export async function ledgerRequest(storage, request) {
 }
 
 // POST /api/screen-pass { uid } -> { gate, owned, pass, id, trial: 'available' | 'on' | 'used', trialLeft (s), capMin, usedMin, check }
+// play stats: tell the friends server this player opened the app today and whether they own the add-on (never holds anything up)
+async function seen(env, q, full, plat) {
+  if (!env.SOCIAL || typeof q.k !== 'string') return;
+  try { await env.SOCIAL.get(env.SOCIAL.idFromName('social')).fetch(new Request('https://social/internal/seen', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ k: q.k, full, plat }) })); } catch (e) { /* stats are best effort */ }
+}
 export async function passRequest(request, env) {
   if (!gated(env)) return json({ gate: false, owned: true });
   let q; try { q = await request.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
+  const res = await passAnswer(q, env);
+  try { const j = await res.clone().json(); if (!j.error) await seen(env, q, !!j.owned, j.dev ? 'dev' : q.plat === 'quest' ? 'quest' : 'web'); } catch (e) { }
+  return res;
+}
+async function passAnswer(q, env) {
   if (await readTag(env, 'dev', q.dev) === 'dev') return json({ gate: true, owned: true, dev: true, pass: q.dev });
   const uid = String(q.uid || ''), token = typeof q.token === 'string' && q.token.length >= 8 && q.token.length <= 1024 ? q.token : '';
   if (!/^\d{5,25}$/.test(uid)) {

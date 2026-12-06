@@ -25,7 +25,31 @@ export class Social extends DurableObject {
       CREATE TABLE IF NOT EXISTS friend (a TEXT, b TEXT, PRIMARY KEY (a, b));
       CREATE TABLE IF NOT EXISTS req (src TEXT, dst TEXT, at INTEGER, PRIMARY KEY (src, dst));
       CREATE TABLE IF NOT EXISTS block (a TEXT, b TEXT, PRIMARY KEY (a, b));
-      CREATE TABLE IF NOT EXISTS invite (src TEXT, dst TEXT, room TEXT, at INTEGER, PRIMARY KEY (src, dst));`);
+      CREATE TABLE IF NOT EXISTS invite (src TEXT, dst TEXT, room TEXT, at INTEGER, PRIMARY KEY (src, dst));
+      CREATE TABLE IF NOT EXISTS pstat (acct TEXT PRIMARY KEY, first INTEGER, full INTEGER, bought INTEGER, plat TEXT);
+      CREATE TABLE IF NOT EXISTS pday (acct TEXT, d INTEGER, PRIMARY KEY (acct, d));`);
+    // play stats (6 Dec 2026; /stats.html behind the creator code): per account (the same account ID as friends), the first day
+    // it opened the app, whether it owns the Room Screen add-on (and the day it was first seen owning it, if after its first day),
+    // the platform, and each day it opened the app. Days are whole days in Toronto standard time.
+  }
+  stats(b, now) {
+    const today = statDay(now), days = Math.min(90, Math.max(7, +b.days || 30));
+    const ps = this.all("SELECT * FROM pstat WHERE plat != 'dev'"), real = new Set(ps.map(r => r.acct)), byAcct = new Map();
+    for (const r of this.all('SELECT acct, d FROM pday')) { if (!real.has(r.acct)) continue; (byAcct.get(r.acct) || byAcct.set(r.acct, new Set()).get(r.acct)).add(r.d); }
+    const back = (r, from, to) => { const st = byAcct.get(r.acct); if (!st) return false; for (let d = r.first + from; d <= r.first + to; d++) if (st.has(d)) return true; return false; };
+    const rate = (rows, from, to) => ({ n: rows.length, back: rows.filter(r => back(r, from, to)).length });
+    const daily = [];
+    for (let d = today - days + 1; d <= today; d++) {
+      let active = 0; for (const st of byAcct.values()) if (st.has(d)) active++;
+      const cohort = ps.filter(r => r.first === d);
+      daily.push({ day: dayName(d), active, new: cohort.length, bought: ps.filter(r => r.bought === d).length,
+        backNextDay: d < today ? rate(cohort, 1, 1).back : null, backIn7: d <= today - 7 ? rate(cohort, 1, 7).back : null });
+    }
+    const plats = {}; for (const r of ps) plats[r.plat] = (plats[r.plat] || 0) + 1;
+    let played = 0; for (const st of byAcct.values()) played += st.size;
+    return { since: ps.length ? dayName(Math.min(...ps.map(r => r.first))) : null, today: dayName(today), players: ps.length, owners: ps.filter(r => r.full).length,
+      boughtLater: ps.filter(r => r.bought != null).length, day1: rate(ps.filter(r => r.first <= today - 1), 1, 1), day7: rate(ps.filter(r => r.first <= today - 7), 1, 7),
+      avgDays: ps.length ? +(played / ps.length).toFixed(2) : 0, plats, daily };
   }
   all(q, ...a) { return [...this.sql.exec(q, ...a)]; }
   one(q, ...a) { return this.all(q, ...a)[0] || null; }
@@ -38,7 +62,16 @@ export class Social extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url), op = url.pathname.replace(/^\/api\/social\//, ''), now = Date.now();
     let b = {}; try { b = await request.json(); } catch (e) {}
+    if (url.pathname === '/internal/stats') return json(this.stats(b, now)); // only the Worker reaches /internal (after the creator code)
     const me = await acctOf(b.k); if (!me) return json({ error: 'No account' }, 401);
+    if (url.pathname === '/internal/seen') { // play stats: this account opened the app today
+      const d = statDay(now), full = b.full ? 1 : 0, plat = ['quest', 'web', 'dev'].includes(b.plat) ? b.plat : 'web';
+      this.sql.exec('INSERT OR IGNORE INTO pday (acct, d) VALUES (?, ?)', me, d);
+      const o = this.one('SELECT * FROM pstat WHERE acct = ?', me);
+      if (!o) this.sql.exec('INSERT INTO pstat (acct, first, full, bought, plat) VALUES (?, ?, ?, NULL, ?)', me, d, full, plat);
+      else this.sql.exec('UPDATE pstat SET full = ?, bought = ?, plat = ? WHERE acct = ?', full || o.full, full && !o.full && o.bought == null && d > o.first ? d : o.bought, plat, me);
+      return json({ ok: true });
+    }
     const other = typeof b.id === 'string' && ID_RE.test(b.id) && b.id !== me ? b.id : '';
     const name = n => (n && n.name) || 'Friend';
     switch (op) {
@@ -87,9 +120,13 @@ export class Social extends DurableObject {
       }
       case 'dismiss': this.sql.exec('DELETE FROM invite WHERE src = ? AND dst = ?', other, me); return json({ ok: true });
       case 'forget': // privacy: delete everything about this account
-        for (const q of ['DELETE FROM acct WHERE id = ?1', 'DELETE FROM friend WHERE a = ?1 OR b = ?1', 'DELETE FROM req WHERE src = ?1 OR dst = ?1', 'DELETE FROM block WHERE a = ?1 OR b = ?1', 'DELETE FROM invite WHERE src = ?1 OR dst = ?1']) this.sql.exec(q, me);
+        for (const q of ['DELETE FROM acct WHERE id = ?1', 'DELETE FROM friend WHERE a = ?1 OR b = ?1', 'DELETE FROM req WHERE src = ?1 OR dst = ?1', 'DELETE FROM block WHERE a = ?1 OR b = ?1', 'DELETE FROM invite WHERE src = ?1 OR dst = ?1', 'DELETE FROM pstat WHERE acct = ?1', 'DELETE FROM pday WHERE acct = ?1']) this.sql.exec(q, me);
         return json({ ok: true });
     }
     return json({ error: 'Unknown' }, 404);
   }
 }
+
+// play stats count whole days in Toronto standard time (UTC-5 all year, so a day never splits in two)
+export const statDay = t => Math.floor((t - 5 * 3600e3) / 86400e3);
+const dayName = d => new Date(d * 86400e3).toISOString().slice(0, 10);

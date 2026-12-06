@@ -13,7 +13,9 @@ window.KBUnlock = (() => {
   const api = (path, body) => fetch(location.origin + path + '?key=' + encodeURIComponent(key()), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.ok ? r.json() : r.json().catch(() => ({})).then(j => { throw new Error(j.error || 'HTTP ' + r.status); }));
   async function refresh() { // ask the Worker what this player may do with the screen
     try {
-      const j = await api('/api/screen-pass', { uid: U.uid, dev: U.dev, token: U.token || '' }); // token: the headset's purchase record, used when Meta gives no user id
+      let k = ''; try { k = JSON.parse(localStorage.getItem('kerbside:kb:skey') || '""'); } catch (e) { }
+      if (!/^[0-9a-f]{32}$/.test(k)) { k = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('kerbside:kb:skey', JSON.stringify(k)); } catch (e) { } } // the same key Rooms & friends uses
+      const j = await api('/api/screen-pass', { uid: U.uid, dev: U.dev, token: U.token || '', k, plat: U.store ? 'quest' : 'web' }); // token: the headset's purchase record, used when Meta gives no user id
       U.gate = !!j.gate; U.owned = !!j.owned; U.claim = !!j.claim; U.check = j.check || ''; U.trial = j.trial || ''; U.trialLeft = j.trialLeft || 0;
       if (j.pass) { U.pass = j.pass; put('ps_pass', j.pass); } else if (!j.owned) { U.pass = ''; put('ps_pass', ''); }
       if (j.id) { U.id = j.id; put('ps_id', j.id); }

@@ -83,6 +83,11 @@ export default {
     }
     if (url.pathname === '/api/screen-pass' && request.method === 'POST') return passRequest(request, env); // the room screen unlock (src/unlock.js)
     if (url.pathname === '/api/unlock' && request.method === 'POST') return devUnlock(request, env);
+    if (url.pathname === '/api/admin/stats' && request.method === 'POST') { // play stats for /stats.html: the creator code first
+      let b = {}; try { b = await request.json(); } catch (e) {}
+      if (!env.CREATOR_CODE || String(b.code || '') !== String(env.CREATOR_CODE)) return new Response(JSON.stringify({ error: 'Wrong code' }), { status: 403, headers: { 'content-type': 'application/json' } });
+      return env.SOCIAL.get(env.SOCIAL.idFromName('social')).fetch(new Request('https://social/internal/stats', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ days: b.days }) }));
+    }
     if (url.pathname === '/vproxy') return videoProxy(request, url); // the room screen's stream links, for sites that don't allow other pages to play them
     if (url.pathname === '/ice') {
       return new Response(JSON.stringify(await iceServers(env)), { headers: { ...CORS, 'content-type': 'application/json', 'cache-control': 'no-store' } });

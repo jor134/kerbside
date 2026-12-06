@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PitSide - play stats</title>
+<style>
+html,body{margin:0;background:#0f1316;color:#E9E6DF;font:15px/1.5 system-ui,sans-serif}main{max-width:980px;margin:0 auto;padding:20px}
+input,button,select{font:inherit;padding:8px 12px;border-radius:6px;border:1px solid #3a6ea5;background:#101a2c;color:#dfe7f0}button{cursor:pointer;background:#1f4a8a}
+h1{letter-spacing:.1em;font-size:22px}h2{font-size:17px;margin:26px 0 8px;letter-spacing:.05em}.small{color:#8fb4dc;font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:14px 0}
+.tile{border:1px solid #2a3a55;border-radius:8px;padding:12px}.tile b{display:block;font-size:26px;color:#7fe0a0}.tile span{color:#8fb4dc;font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:5px 8px;border-bottom:1px solid #1d2b42;text-align:right}th:first-child,td:first-child{text-align:left}
+th{color:#8fb4dc;font-weight:600}.bar{display:inline-block;height:10px;background:#3fae6a;border-radius:2px;vertical-align:middle}.err{color:#ff9a8a}
+</style>
+</head>
+<body><main>
+<h1>PLAY STATS</h1>
+<p class="small">Counted by PitSide's server from the day this page was added (6 Dec 2026), for everyone who opens the Quest app. Days are Toronto days.
+Your own developer headsets (unlocked with the creator code) are left out. Needs the creator code: the server checks it, and this page does not save it.</p>
+<p><input id="code" type="password" placeholder="Creator code" autocomplete="off">
+<select id="days"><option value="14">Last 14 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select>
+<button id="load">Show stats</button></p>
+<div id="out"></div>
+<script>
+const $ = id => document.getElementById(id), pct = (a, n) => n ? Math.round(100 * a / n) + '%' : '-';
+const tile = (big, small) => '<div class="tile"><b>' + big + '</b><span>' + small + '</span></div>';
+async function load() {
+  const out = $('out'); out.textContent = 'Loading...';
+  try {
+    const r = await fetch('api/admin/stats', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: $('code').value, days: +$('days').value }) });
+    const j = await r.json(); if (!r.ok) { out.innerHTML = '<p class="err">' + (j.error || 'Could not load') + '</p>'; return; }
+    if (!j.players) { out.innerHTML = '<p>No players counted yet. The numbers start with the next player who opens the app.</p>'; return; }
+    const pl = Object.entries(j.plats).map(([k, v]) => ({ quest: 'Quest app', web: 'Browser / other' }[k] || k) + ' ' + v).join(' · ');
+    let h = '<div class="tiles">'
+      + tile(j.players, 'players since ' + j.since)
+      + tile(j.owners + ' <small style="font-size:15px">(' + pct(j.owners, j.players) + ')</small>', 'own the Room Screen add-on')
+      + tile(j.boughtLater, 'bought it after their first day')
+      + tile(pct(j.day1.back, j.day1.n), 'came back the next day (of ' + j.day1.n + ')')
+      + tile(pct(j.day7.back, j.day7.n), 'came back within 7 days (of ' + j.day7.n + ')')
+      + tile(j.avgDays, 'days played per player')
+      + '</div><p class="small">' + pl + '</p>';
+    const max = Math.max(1, ...j.daily.map(d => d.active));
+    h += '<h2>DAY BY DAY</h2><table><tr><th>Day</th><th>Players</th><th></th><th>New</th><th>Back next day</th><th>Back within 7 days</th><th>Bought</th></tr>';
+    for (const d of j.daily.slice().reverse()) h += '<tr><td>' + d.day + '</td><td>' + d.active + '</td><td style="width:30%;text-align:left"><span class="bar" style="width:' + (100 * d.active / max) + '%"></span></td><td>' + d.new
+      + '</td><td>' + (d.backNextDay == null ? '<span class="small">too soon</span>' : d.backNextDay + (d.new ? ' (' + pct(d.backNextDay, d.new) + ')' : '')) + '</td><td>'
+      + (d.backIn7 == null ? '<span class="small">too soon</span>' : d.backIn7 + (d.new ? ' (' + pct(d.backIn7, d.new) + ')' : '')) + '</td><td>' + (d.bought || '') + '</td></tr>';
+    out.innerHTML = h + '</table><p class="small">New: first day playing. Back next day / within 7 days: how many of that day\'s new players played again. Bought: players first seen owning the Room Screen add-on that day, after a first day without it (people who bought it on their first day are in "own the Room Screen add-on" only).</p>';
+  } catch (e) { out.innerHTML = '<p class="err">Could not reach the server.</p>'; }
+}
+$('load').onclick = load; $('code').onkeydown = e => { if (e.key === 'Enter') load(); };
+</script>
+</main></body>
+</html>
