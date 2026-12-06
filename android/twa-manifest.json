@@ -22,8 +22,8 @@
     "path": "./android.keystore",
     "alias": "pitside"
   },
-  "appVersionCode": 3,
-  "appVersion": "1.0.2",
+  "appVersionCode": 4,
+  "appVersion": "1.0.3",
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
   "webManifestUrl": "https://pitside.jor134.workers.dev/manifest.webmanifest",

@@ -222,14 +222,14 @@ body:not(.board-open) #board{display:none}
       <summary>Watch your race stream in the headset</summary>
       <ol>
         <li>Enter mixed reality or VR here and place the table.</li>
-        <li>Press <b>Open a browser window</b> on the headset panel (or the link below). It opens in its own window, so PitSide keeps running.</li>
-        <li>Go to the streaming service you subscribe to and sign in.</li>
-        <li>Start the live session and make the player full screen.</li>
+        <li>Press <b>Open a browser window</b> (the link below). It opens in its own window, so PitSide keeps running.</li>
+        <li>Open the video you want to watch.</li>
+        <li>Play it and make the player full screen.</li>
         <li>Move that window to the <b>left window slot</b>: grab the bar under the window and drag it left.</li>
         <li>Minimize the PitSide browser window. The table, garage and friends stay around you.</li>
         <li>Back in PitSide, raise <b>Broadcast delay</b> (Live tab) until the cars match the stream.</li>
       </ol>
-      <p><a id="f1tvLink" href="https://www.google.com" target="_blank" rel="noopener">Open a browser window</a></p>
+      <p><a id="browserLink" href="https://www.google.com" target="_blank" rel="noopener">Open a browser window</a></p>
     </details>
   </section>
 
@@ -2148,11 +2148,6 @@ function drawChaseLabel() {
 const reticle = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.08, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xd2342b }));
 reticle.matrixAutoUpdate = false; reticle.visible = false; scene.add(reticle);
 
-function openF1TV() { // a separate window, so PitSide keeps running
-  try { window.open('https://f1tv.formula1.com', '_blank', 'noopener'); }
-  catch (e) { toast('The window didn’t open from here. Exit the headset view, use the link under Surroundings, then come back.', 7000); return; }
-  toast('A browser window is opening. Go to your stream there. If nothing appears, exit the headset view and use the link under Surroundings.', 7000);
-}
 function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 function drawXRPanel() {
   const c = uctx, hits = [];
@@ -2240,7 +2235,6 @@ function drawXRPanel() {
   }
   if (window.KBWeather) { c.font = '600 24px "Barlow Condensed", sans-serif'; c.fillStyle = '#4F9FD9'; const t = KBWeather.headline(); c.fillText(t.length > 80 ? t.slice(0, 79) + '…' : t, 32, 900); }
   const y5 = 926;
-  btn(32, y5, 190, 'Stream window', false, openF1TV);
   const inGarage = App.env === 'garage' && window.KBGarage && KBGarage.setAway;
   if (inGarage) {
     const aw = KBGarage.atPitwall(); btn(UIW - 232, y5, 200, aw ? '‹ Back to garage' : 'Pitwall ›', aw, () => setSpot(!aw));
