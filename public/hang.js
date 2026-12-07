@@ -871,6 +871,19 @@ async function api(op, body) {
   try { const res = await fetch(`${r.base}/api/social/${op}?key=${encodeURIComponent(r.key)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ k: SO.key }, body || {})) }); return await res.json(); }
   catch (e) { return { error: 'Offline' }; }
 }
+// Delete my data (Rooms & friends page): the server deletes this headset's friends account, play stats, poker chip record and
+// free-session record; then everything PitSide keeps on the headset is cleared and the app restarts as new.
+SO.deleteAll = async () => {
+  const r = KB.relayInfo(); if (!r) { toast('Can’t reach the server. Try again when you’re online.', 5000); return; }
+  try {
+    if (H.joined) leave(true);
+    try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) { await fetch(`${r.base}/push/unsubscribe?key=${encodeURIComponent(r.key)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {}); await sub.unsubscribe(); } } catch (e) { }
+    const U = window.KBUnlock || {}, res = await fetch(`${r.base}/api/delete-my-data?key=${encodeURIComponent(r.key)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ k: SO.key, pid, uid: U.uid || '', token: U.token || '' }) });
+    const j = await res.json(); if (!j.ok) throw new Error('not ok');
+    try { localStorage.clear(); } catch (e) { }
+    toast('Your PitSide data is deleted. Restarting…', 4000); setTimeout(() => location.reload(), 2500);
+  } catch (e) { toast('Couldn’t delete right now. Try again, or email brecciastudiogames@gmail.com.', 7000); }
+};
 H.roomOpen = false;
 async function socialHello() {
   if (SO.busy) return; SO.busy = true; SO.last = performance.now();
@@ -890,7 +903,7 @@ async function createRoom(open) { UI.build(); H.roomOpen = !!open; await join(ra
 async function joinRoom(code) { UI.build(); H.roomOpen = false; await join(code); setTimeout(socialHello, 1500); }
 function setRoomOpen(open) { H.roomOpen = !!open; socialHello(); }
 const social = {
-  state: SO, hello: socialHello, createRoom, joinRoom, setRoomOpen, isOpen: () => H.roomOpen,
+  state: SO, hello: socialHello, createRoom, joinRoom, setRoomOpen, isOpen: () => H.roomOpen, deleteAll: () => SO.deleteAll(),
   async search(name) { SO.found = null; const j = await api('search', { name }); SO.found = j.found || []; if (j.error) SO.err = j.error; App.uiDirty = true; },
   async request(id) { SO.asked.add(id); const j = await api('request', { id }); toast(j.error || (j.friends ? 'You’re friends now.' : 'Friend request sent.'), 4000); socialHello(); },
   async accept(id) { await api('accept', { id }); socialHello(); },

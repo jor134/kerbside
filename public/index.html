@@ -2366,6 +2366,10 @@ function drawRoomsPage(c, hits) {
     if (f.room && f.room !== Hg.code()) sb(R + 330, y, 138, 'Join', true, () => So.joinRoom(f.room));
     y += 48;
   }
+  // privacy: delete everything PitSide holds about this headset (asks twice)
+  const sure = App.delAsk && performance.now() - App.delAsk < 6000;
+  sb(L, 572, 470, sure ? 'Tap again to delete all your PitSide data' : 'Delete my data', sure, () => { if (sure) { App.delAsk = 0; So.deleteAll(); } else { App.delAsk = performance.now(); setTimeout(() => { App.uiDirty = true; }, 6100); } }, 44);
+  c.fillStyle = '#6E7A80'; c.font = '500 19px Barlow'; c.fillText('Friends, rooms, chips, stats: on our server and this headset.', R, 600, 470);
 }
 
 /* ================= XR session ================= */
@@ -3337,7 +3341,7 @@ document.querySelectorAll('#lookSeg button').forEach(b => b.onclick = () => setL
 $('#ptWinChk').onchange = e => setPtWindow(e.target.checked);
 refreshEnvUI();
 if (App.env === 'garage') loadGarage().catch(() => {});
-const HANG_VER = '32';
+const HANG_VER = '33';
 const POKER_VER = '25';
 let pokerLoading = null;
 window.KBLoadPoker = function loadPoker() { // poker and race bets, for people in a hangout

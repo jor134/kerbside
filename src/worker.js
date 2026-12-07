@@ -3,7 +3,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { weatherRequest, weatherRun } from './forecast-worker.js';
 import { PokerTable, SideBets, START, BLINDS, BOT_NAMES, isBot, botAction } from './poker.js';
-import { STORE, gated, readTag, ledger, ledgerRequest, passRequest, devUnlock } from './unlock.js';
+import { STORE, gated, readTag, ledger, ledgerRequest, passRequest, devUnlock, forgetScreen } from './unlock.js';
 import { Social } from './social.js';
 export { Social };
 
@@ -88,6 +88,15 @@ export default {
     }
     if (url.pathname === '/api/screen-pass' && request.method === 'POST') return passRequest(request, env); // the room screen unlock (src/unlock.js)
     if (url.pathname === '/api/unlock' && request.method === 'POST') return devUnlock(request, env);
+    if (url.pathname === '/api/delete-my-data' && request.method === 'POST') { // the in-app Delete my data button (Rooms & friends page)
+      let b = {}; try { b = await request.json(); } catch (e) {}
+      const post = (stub, path, body) => stub.fetch(new Request('https://do' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+      const done = [];
+      try { if (typeof b.k === 'string') { await post(env.SOCIAL.get(env.SOCIAL.idFromName('social')), '/api/social/forget', { k: b.k }); done.push('friends, rooms and play stats'); } } catch (e) {}
+      try { if (typeof b.pid === 'string') { await post(env.RELAY.get(env.RELAY.idFromName('live')), '/chips', { del: [b.pid] }); done.push('poker chips'); } } catch (e) {}
+      try { await forgetScreen(env, b); done.push('free-session record'); } catch (e) {}
+      return new Response(JSON.stringify({ ok: true, done }), { headers: { ...CORS, 'content-type': 'application/json' } });
+    }
     if (url.pathname === '/vproxy') return videoProxy(request, url); // the room screen's stream links, for sites that don't allow other pages to play them
     if (url.pathname === '/ice') {
       return new Response(JSON.stringify(await iceServers(env)), { headers: { ...CORS, 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -393,6 +402,7 @@ export class F1Relay extends DurableObject {
         await st.put('chip:' + pid, { pid, bal, name: String(r.name || old.name || 'Friend').slice(0, 16), rebuys: Math.max(0, Math.floor(r.rebuys != null ? +r.rebuys : old.rebuys || 0)), best: Math.max(old.best || 0, bal), at: Date.now() });
       }
     }
+    if (Array.isArray(q.del)) for (const pid of q.del.slice(0, 5)) if (/^[\w-]{8,40}$/.test(pid)) await st.delete('chip:' + pid); // Delete my data
     if (Array.isArray(q.get)) {
       out.get = {};
       for (const pid of q.get.slice(0, 20)) if (/^[\w-]{8,40}$/.test(pid)) out.get[pid] = (await st.get('chip:' + pid)) || null;

@@ -66,7 +66,9 @@ export async function ledger(env, q) {
 export async function ledgerRequest(storage, request) {
   let q; try { q = await request.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
   if (!/^([0-9a-f]{24}|claims)$/.test(String(q.acct || ''))) return json({ error: 'bad account' }, 400); // 'claims': the shared pool
-  const k = 'scr:' + q.acct, rec = (await storage.get(k)) || { trialAt: 0, day: '', min: 0 }, day = today();
+  const k = 'scr:' + q.acct;
+  if (q.op === 'del') { await storage.delete(k); return json({ ok: true }); } // Delete my data
+  const rec = (await storage.get(k)) || { trialAt: 0, day: '', min: 0 }, day = today();
   if (rec.day !== day) { rec.day = day; rec.min = 0; }
   if (q.op === 'trial' && !rec.trialAt) rec.trialAt = Date.now();
   if (q.op === 'use') rec.min += Math.max(0, Math.min(24 * 60, +q.min || 0));
@@ -111,4 +113,11 @@ export async function devUnlock(request, env) {
   let q; try { q = await request.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
   if (!env.CREATOR_CODE || String(q.code || '') !== String(env.CREATOR_CODE)) return json({ error: 'wrong code' }, 403);
   return json({ dev: await makeTag(env, 'dev', 'dev', 365) });
+}
+
+// Delete my data: this headset's free-session record (kept against its Meta user id, or its purchase record)
+export async function forgetScreen(env, q) {
+  const uid = String(q.uid || ''), token = typeof q.token === 'string' && q.token.length >= 8 && q.token.length <= 1024 ? q.token : '';
+  if (/^\d{5,25}$/.test(uid)) await ledger(env, { op: 'del', acct: (await sha('pitside-acct:' + uid)).slice(0, 24) });
+  if (token) await ledger(env, { op: 'del', acct: (await sha('pitside-tok:' + token)).slice(0, 24) });
 }
