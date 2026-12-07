@@ -419,7 +419,7 @@ function bakeInto(g, roots) {
     for (const { mat, list } of byKey.values()) {
       let n = 0; for (const x of list) n += x.attributes.position.count; if (!n) return;
       const col = !!list[0].attributes.color, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), cc = col ? new Float32Array(n * 3) : null; let o = 0;
-      for (const x of list) { pos.set(x.attributes.position.array, o * 3); nor.set(x.attributes.normal.array, o * 3); if (cc) { const a = x.attributes.color; for (let i = 0; i < a.count; i++) { cc[(o + i) * 3] = a.getX(i); cc[(o + i) * 3 + 1] = a.getY(i); cc[(o + i) * 3 + 2] = a.getZ(i); } } o += x.attributes.position.count; }
+      for (const x of list) { pos.set(x.attributes.position.array, o * 3); nor.set(x.attributes.normal.array, o * 3); if (cc) { const a = x.attributes.color, k = !a.normalized ? 1 : a.array instanceof Uint8Array ? 1 / 255 : a.array instanceof Uint16Array ? 1 / 65535 : 1; for (let i = 0; i < a.count; i++) { cc[(o + i) * 3] = a.getX(i) * k; cc[(o + i) * 3 + 1] = a.getY(i) * k; cc[(o + i) * 3 + 2] = a.getZ(i) * k; } } o += x.attributes.position.count; }
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); if (cc) geo.setAttribute('color', new THREE.BufferAttribute(cc, 3));
       geo.computeBoundingSphere(); g.add(new THREE.Mesh(geo, mat));
     }
