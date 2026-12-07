@@ -2517,6 +2517,33 @@ const xtTex = new THREE.CanvasTexture(xtCv);
 const xtMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56 * 200 / 1024), new THREE.MeshBasicMaterial({ map: xtTex, transparent: true, depthTest: false }));
 xtMesh.visible = false; xtMesh.renderOrder = 30; scene.add(xtMesh);
 let xtUntil = 0, xtFresh = false;
+/* ================= Dynamic resolution =================
+   In the headset, when frames start coming late (the GPU can't finish one in time), each eye is drawn at a slightly lower
+   resolution until it keeps up, then eased back up to full once it has had headroom for a while. Uses WebXR viewport
+   scaling (the headset scales the smaller image back up), so nothing is rebuilt and it can change every frame. Floor 70%. */
+const DynRes = {
+  scale: 1, min: 0.7, last: 0, avg: 0, good: 0, hold: 0, ok: false,
+  init() {
+    if (this.ok || typeof XRWebGLLayer === 'undefined' || !XRWebGLLayer.prototype.getViewport) return;
+    this.ok = true; const orig = XRWebGLLayer.prototype.getViewport, D = this;
+    XRWebGLLayer.prototype.getViewport = function (view) { // ask for the scale just before three.js reads each eye's viewport
+      try { if (view && view.requestViewportScale) view.requestViewportScale(D.scale); } catch (e) { /* not supported: stays full size */ }
+      return orig.call(this, view);
+    };
+  },
+  tick(t) {
+    this.init();
+    if (!renderer.xr.isPresenting) { this.last = 0; this.avg = 0; return; }
+    const dt = this.last ? t - this.last : 0; this.last = t;
+    if (!dt || dt > 250) return; // first frame, or the app was paused
+    const target = 1000 / 72; this.avg = this.avg ? this.avg + (dt - this.avg) * 0.1 : dt; this.hold -= dt;
+    if (this.avg > target * 1.12 && this.hold <= 0 && this.scale > this.min) { // missing frames: step down now
+      this.scale = Math.max(this.min, +(this.scale - 0.06).toFixed(2)); this.hold = 600; this.good = 0;
+    } else if (this.avg < target * 1.04) { // keeping up: after 4 s of that, try a little more
+      if ((this.good += dt) > 4000 && this.scale < 1) { this.scale = Math.min(1, +(this.scale + 0.03).toFixed(2)); this.good = 0; this.hold = 1500; }
+    } else this.good = 0;
+  }
+};
 /* ================= Debug info ================= */
 // A running log of what the app did (clicks, connections, poker), plus a live summary, shown on a panel
 // beside the headset menu (Debug button) so a screenshot from the headset tells me what went wrong.
@@ -2531,6 +2558,7 @@ dbgMesh.visible = false; dbgMesh.renderOrder = 29; scene.add(dbgMesh);
 const v3s = v => v ? `${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)}` : '-';
 function debugLines() {
   const L = [], H = window.KBHang && KBHang._H, P = window.KBPoker && KBPoker._P, T = window.KBPoker && KBPoker._T && KBPoker._T(), G = window.KBGarage;
+  L.push('Resolution ' + Math.round(DynRes.scale * 100) + '% (dynamic' + (DynRes.ok ? '' : ', unsupported') + ') · frame ' + (DynRes.avg ? DynRes.avg.toFixed(1) : '-') + ' ms of ' + (1000 / 72).toFixed(1));
   const eye = renderer.xr.isPresenting ? xrHead() : camera.position.clone();
   if (T) { // the poker table first: it's what we're chasing
     const w = new THREE.Vector3(); T.anchor.getWorldPosition(w); let o = T.g, chain = []; for (let k = 0; o && o !== scene && k < 12; k++) { chain.push(o.visible ? 1 : 0); o = o.parent; }
@@ -3100,7 +3128,7 @@ function drawBoard() {
 /* ================= Main loop ================= */
 let frameNo = 0;
 let frameErrShown = false;
-renderer.setAnimationLoop((time, frame) => { try { frameBody(time, frame); updateCarLODs(renderer.xr.isPresenting ? renderer.xr.getCamera(camera) : camera); } catch (err) { if (!frameErrShown) { frameErrShown = true; window.__kbErr(err.message + ' (in the render loop)'); console.error(err); } } });
+renderer.setAnimationLoop((time, frame) => { try { DynRes.tick(time); frameBody(time, frame); updateCarLODs(renderer.xr.isPresenting ? renderer.xr.getCamera(camera) : camera); } catch (err) { if (!frameErrShown) { frameErrShown = true; window.__kbErr(err.message + ' (in the render loop)'); console.error(err); } } });
 function setDepthRange() {
   const xr = renderer.xr.isPresenting, drive = window.KBDrive && KBDrive.active;
   const fullDrive = drive && (xr ? KBDrive._D.view !== 'rc' : false);
