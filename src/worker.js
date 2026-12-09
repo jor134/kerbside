@@ -54,6 +54,20 @@ async function reportsPage(env, url) {
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
+
+// Quest only, checked on the server: the app's front door (/ and /index.html) and its rooms and data answer Meta Quest headsets,
+// plus any browser that has turned on dev mode at /dev with the creator code (a cookie, 30 days). Everything else sees
+// quest-only.html. The privacy policy, terms, stats page and store files stay open to everyone.
+const QUEST_UA = /OculusBrowser|Quest|Oculus|Horizon/i;
+async function devToken(env) { if (!env.CREATOR_CODE) return ''; const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pitside-dev-web:' + env.CREATOR_CODE)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+async function isDev(request, env) { const m = /(?:^|;\s*)ps_devweb_k=([0-9a-f]{64})/.exec(request.headers.get('Cookie') || ''); return !!m && m[1] === await devToken(env); }
+async function allowed(request, env) { return QUEST_UA.test(request.headers.get('User-Agent') || '') || await isDev(request, env); }
+function devPage(msg, on) {
+  return new Response(`<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>PitSide dev mode</title>
+<style>body{font:16px system-ui;background:#14181b;color:#e9e6df;max-width:520px;margin:12vh auto;padding:0 20px}input,button{font:inherit;padding:12px;border-radius:8px;border:1px solid #3a444a;background:#1d2327;color:#e9e6df}button{background:#d2342b;border:0;cursor:pointer}a{color:#7fb7ff}p{color:#94a1a8}</style>
+<h1>PitSide dev mode</h1><p>${msg}</p>${on ? '<p><a href="/">Open PitSide</a> · <a href="/dev/off">Turn dev mode off on this browser</a></p>' : '<form method="post"><input type="password" name="code" placeholder="Creator code" autofocus> <button>Turn on</button></form>'}`,
+    { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+}
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -61,6 +75,20 @@ export default {
     // Digital Asset Links: lets the Quest app (a Trusted Web Activity, com.jordanbreccia.pitside) open this site full screen in the
     // headset. The fingerprint is the public SHA-256 of the app's signing certificate (not a secret).
     if (url.pathname === '/.well-known/assetlinks.json') return new Response(JSON.stringify(ASSET_LINKS), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=300' } });
+    if (url.pathname === '/dev' && request.method === 'GET') return devPage((await isDev(request, env)) ? 'Dev mode is on for this browser: PitSide opens here as if it were a headset (no VR on a phone or desktop, but menus, rooms and data work).' : 'Enter the creator code to open PitSide in this browser.', await isDev(request, env));
+    if (url.pathname === '/dev' && request.method === 'POST') {
+      const f = await request.formData().catch(() => null), got = f ? String(f.get('code') || '') : '';
+      await new Promise(r => setTimeout(r, 400)); // slows guessing
+      if (!env.CREATOR_CODE || got !== String(env.CREATOR_CODE)) return devPage('That code isn’t right.', false);
+      const tok = await devToken(env), age = 30 * 86400;
+      const h = new Headers({ location: '/dev' }); h.append('set-cookie', `ps_devweb_k=${tok}; Path=/; Max-Age=${age}; Secure; HttpOnly; SameSite=Lax`); h.append('set-cookie', `ps_devweb=1; Path=/; Max-Age=${age}; Secure; SameSite=Lax`);
+      return new Response(null, { status: 303, headers: h });
+    }
+    if (url.pathname === '/dev/off') { const h = new Headers({ location: '/dev' }); h.append('set-cookie', 'ps_devweb_k=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax'); h.append('set-cookie', 'ps_devweb=; Path=/; Max-Age=0; Secure; SameSite=Lax'); return new Response(null, { status: 303, headers: h }); }
+    if ((url.pathname === '/' || url.pathname === '/index.html') && env.ASSETS) { // the app itself: Quest (or dev mode) only
+      if (String(env.VR_ONLY || '') === '1' && !(await allowed(request, env))) return env.ASSETS.fetch(new Request(new URL('/quest-only.html', url), request));
+      return env.ASSETS.fetch(request);
+    }
     if (url.pathname === '/admin/reports') return reportsPage(env, url); // the studio's report inbox (needs the creator code)
     if (url.pathname === '/api/admin/stats' && request.method === 'POST') { // play stats for /stats.html (any device, e.g. your phone): the creator code first
       let b = {}; try { b = await request.json(); } catch (e) {}
@@ -68,7 +96,7 @@ export default {
       return env.SOCIAL.get(env.SOCIAL.idFromName('social')).fetch(new Request('https://social/internal/stats', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ days: b.days }) }));
     }
     // VR only (VR_ONLY in wrangler.toml): rooms, live data and the unlock answer Meta Quest headsets only
-    if (String(env.VR_ONLY || '') === '1' && !/OculusBrowser|Quest|Oculus|Horizon/i.test(request.headers.get('User-Agent') || ''))
+    if (String(env.VR_ONLY || '') === '1' && !(await allowed(request, env)))
       return new Response(JSON.stringify({ error: 'PitSide runs on Meta Quest headsets only.' }), { status: 403, headers: { ...CORS, 'content-type': 'application/json' } });
     const keys = String(env.RELAY_KEY || '').split(',').map(k => k.trim()).filter(Boolean);
     // Circuit outlines aren't secret: anyone using the app can read them, so Replay works without a key.

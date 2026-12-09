@@ -7,6 +7,9 @@ keep_vars = true
 # Anything that isn't a file there (/ws, /status, /track, /room, /hang, /ice) goes to the Worker.
 [assets]
 directory = "./public"
+binding = "ASSETS"
+# the app's front door goes through the Worker first, so only Meta Quest (or a dev-mode browser) gets the app (src/worker.js)
+run_worker_first = ["/", "/index.html"]
 
 [[durable_objects.bindings]]
 name = "RELAY"

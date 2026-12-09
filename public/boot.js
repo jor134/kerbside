@@ -7,7 +7,7 @@
 // (Adapted from You Can't Hide's js/store/boot.js.)
 (function () {
   // PitSide runs on Meta Quest headsets only: anything else gets a page saying so (the Worker refuses its rooms and data too)
-  if (!/OculusBrowser|Quest|Oculus|Horizon/i.test(navigator.userAgent)) { location.replace('/quest-only.html'); return; }
+  if (!/OculusBrowser|Quest|Oculus|Horizon/i.test(navigator.userAgent) && !/(?:^|; )ps_devweb=1/.test(document.cookie)) { location.replace('/quest-only.html'); return; } // dev mode (/dev) lets a phone or desktop in
   var Q = new URLSearchParams(location.search), store = Q.get('app') === '1';
   var B = window.__boot = { store: store, session: null, taken: false, failed: '', listeners: [], mode: 'immersive-ar' }; // mixed reality (passthrough): My room and the TV window need it
   if (store) document.documentElement.classList.add('store');
