@@ -1,0 +1,20 @@
+# Diagnostic: the Quest-only front door. Desktop browsers should get the "Meta Quest app" page, Quest the app.
+name: Check Quest gate
+on:
+  workflow_dispatch:
+  push:
+    branches: [quest-store]
+    paths: ['.github/workflows/check-gate.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Front door
+        run: |
+          U=https://pitside.jor134.workers.dev
+          D="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36"; Q="Mozilla/5.0 (X11; Linux x86_64; Quest 3) OculusBrowser/38.0"
+          for p in "/" "/?app=1" "/index.html" "/privacy.html" "/stats.html" "/dev"; do
+            echo "== desktop $p: $(curl -sSL -A "$D" -o /tmp/b -w '%{http_code} %{url_effective}' "$U$p") $(grep -o '<title>[^<]*' /tmp/b | head -1)"
+            echo "== quest   $p: $(curl -sSL -A "$Q" -o /tmp/b -w '%{http_code} %{url_effective}' "$U$p") $(grep -o '<title>[^<]*' /tmp/b | head -1)"
+          done
+          echo "== desktop api: $(curl -sS -A "$D" "$U/api/screen-pass" -X POST -d '{}' | head -c 120)"
