@@ -1442,7 +1442,18 @@ function raceFriends() {
   UI.refresh();
 }
 // A friend in your hangout set up a race: join it, unless you're in the middle of a race of your own.
+// PitSide Pass (the add-on, SKU room_screen): when window.KB_RACE_PAID is on (index.html), every race needs it: solo against
+// bots, time trials and races with friends, as host or guest. Checked at each way in, while the tap that asked is still live,
+// so Meta's purchase window can open straight away.
+function needRacePass() {
+  if (!window.KB_RACE_PAID) return false;
+  const U = window.KBUnlock; if (!U || (U.unlocked && U.unlocked())) return false;
+  toast('Racing is part of PitSide Pass' + (U.price ? ' (' + U.price + ')' : '') + ', with the room screen. Opening the store…', 6000);
+  if (U.buy) U.buy().then(ok => { if (ok) toast('Thanks! PitSide Pass is unlocked: racing and the room screen are yours.', 6000); }).catch(() => {});
+  return true;
+}
 function joinFriends(code, from) {
+  if (needRacePass()) return;
   if (Net.ws && Net.code === code) return;
   if (D.active && (D.state === 'race' || D.state === 'lights')) { toast(`${from} set up a race with friends. Finish this one, then choose Race friends to join.`, 8000); return; }
   if (!D.active) KBDrive.open();
@@ -1749,6 +1760,7 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
   }
 };
 async function startFromMenu() {
+  if (needRacePass()) return;
   if (!D.track) { toast('Load a circuit first.'); return; }
   Snd.start();
   if (isTouch() && cfg.touch === 'tilt' && !renderer.xr.isPresenting) {
@@ -1877,6 +1889,7 @@ function frame(dt, xrFrame) {
    or a time trial with no bots. */
 async function carRace(o) {
   o = o || {};
+  if (needRacePass()) return;
   if (!D.active) Drive.open();
   if (o.sess && !(D.track && String(D.track.circuitKey) === String(o.sess.circuit_key))) {
     try { await loadCircuitFor(o.sess); D.fieldGhosts = null; } catch (e) { toast(e.message, 7000); return; }
