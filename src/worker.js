@@ -88,6 +88,23 @@ export default {
     }
     if (url.pathname === '/api/screen-pass' && request.method === 'POST') return passRequest(request, env); // the room screen unlock (src/unlock.js)
     if (url.pathname === '/api/unlock' && request.method === 'POST') return devUnlock(request, env);
+    // In-game feedback (the garage news board): posted to the studio's Discord channel through the webhook in the Worker secret
+    // DISCORD_FEEDBACK_WEBHOOK (set in Cloudflare, never in the code). Nobody else sees it; mentions are off; 3 in 10 minutes and
+    // 12 a day from one address. Not stored anywhere else.
+    if (url.pathname === '/api/feedback' && request.method === 'POST') {
+      const J = (o) => new Response(JSON.stringify(o), { headers: { ...CORS, 'content-type': 'application/json' } });
+      const b = await request.json().catch(() => ({})), TOPICS = { bug: 'Bug', idea: 'Idea', request: 'Request', other: 'Other' };
+      const text = String(b.text || '').replace(/\s+/g, ' ').trim().slice(0, 500), topic = TOPICS[b.topic] || 'Other';
+      if (text.length < 3) return J({ ok: false, why: 'empty' });
+      if (!env.DISCORD_FEEDBACK_WEBHOOK) return J({ ok: false, why: 'off' });
+      const r = await env.SOCIAL.get(env.SOCIAL.idFromName('social')).fetch(new Request('https://social/internal/fb', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ip: request.headers.get('cf-connecting-ip') || '' }) })).then(x => x.json()).catch(() => ({ ok: true }));
+      if (!r.ok) return J({ ok: false, why: 'slow' });
+      const clip = (v, n) => String(v || '').replace(/[\r\n`@]/g, ' ').slice(0, n);
+      const meta = [clip(b.name, 16) && 'From: ' + clip(b.name, 16), clip(b.where, 12) && 'In: ' + clip(b.where, 12), b.full != null && (b.full ? 'Owns Room Screen' : 'Free'), clip(b.plat, 12) && 'On: ' + clip(b.plat, 12)].filter(Boolean).join('  ·  ');
+      const res = await fetch(env.DISCORD_FEEDBACK_WEBHOOK, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'PitSide feedback', allowed_mentions: { parse: [] },
+        embeds: [{ title: topic, description: text, footer: { text: meta.slice(0, 2000) }, color: { Bug: 0xe05050, Idea: 0x50c878, Request: 0x5090e0, Other: 0xb0b0b0 }[topic], timestamp: new Date().toISOString() }] }) }).catch(() => null);
+      return J({ ok: !!(res && res.ok) });
+    }
     if (url.pathname === '/api/delete-my-data' && request.method === 'POST') { // the in-app Delete my data button (Rooms & friends page)
       let b = {}; try { b = await request.json(); } catch (e) {}
       const post = (stub, path, body) => stub.fetch(new Request('https://do' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));

@@ -193,9 +193,10 @@ function build() {
   const casino = buildCasino(); G.add(casino.group); // added after baking: it's switched on and off
   const carUI = buildCarUI(); G.add(carUI.group);
   const raceBar = buildRaceBar(); G.add(raceBar.mesh);
+  const newsBoard = buildNewsBoard(); G.add(newsBoard.mesh);
   G.traverse(o => { if (o.material) [].concat(o.material).forEach(outsideWindow); });
   loadSpa(G, plain);
-  return { G, plinth, top, edge, traffic, casino, carUI, raceBar, car };
+  return { G, plinth, top, edge, traffic, casino, carUI, raceBar, newsBoard, car };
 }
 
 // Merge the garage's ~130 fixed pieces into one mesh per material: a handful of draw calls per eye
@@ -533,6 +534,88 @@ function updateRaceBar() {
   let hv = null; for (const c of KB.controllers) { const p = raceBarHit(c); if (p) { hv = p; break; } } rb.hover = hv;
   drawRaceBar();
 }
+/* News board and feedback, under the right-hand garage screens (the race buttons are under the left ones).
+   NEWS: each item shows from `from` until `to` (Toronto time), newest first; the board fits four. `head` is the bold first line,
+   `text` one or two short lines. "Send feedback" turns the board into a form (topic, keyboard, Send) that posts to /api/feedback,
+   which forwards it to the studio's Discord channel (src/worker.js). */
+const NT = s => Date.parse(s);
+const NEWS = [
+  { to: NT('2027-01-15T00:00:00-05:00'), head: 'PITSIDE IS OUT NOW', text: 'Thanks for playing! It’s launch week: fixes and improvements are already on the way.' },
+  { to: NT('2027-03-31T00:00:00-04:00'), head: 'PLEASE LEAVE A REVIEW', text: 'A review in the Meta Horizon Store helps more than you’d think. Every one gets read.' },
+  { to: NT('2027-01-31T00:00:00-05:00'), head: 'JUST ADDED', text: 'Bot levels (Beginner, Amateur, Pro), optional wheelspin and lock-ups, and get-in-your-car race starts.' },
+  { to: NT('2027-02-28T00:00:00-05:00'), head: 'ON THE WAY', text: 'Smoother racing, better performance and more for the garage. Tell us what you want next.' }
+];
+const NBW = 1600, NBH = 400, NB_ROWS = ['QWERTYUIOP', 'ASDFGHJKL\'', 'ZXCVBNM,.?'];
+const nb = { mode: 'news', topic: 'idea', text: '', hover: null, sending: false, note: '' };
+function buildNewsBoard() {
+  const cv = document.createElement('canvas'); cv.width = NBW; cv.height = NBH; const tex = new THREE.CanvasTexture(cv);
+  const w = 3.9, mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * NBH / NBW), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+  mesh.position.set(2.0, 2.0, -3.1); mesh.rotation.x = 0.12; // under the camera and weather screens, tipped towards you
+  return { mesh, cv, tex, hits: [], sig: '' };
+}
+function sendFeedback() {
+  const text = nb.text.trim(); if (text.length < 3 || nb.sending) return;
+  nb.sending = true; nb.note = 'Sending…';
+  const U = window.KBUnlock || {}, H = window.KBHang;
+  const ri = KB.relayInfo && KB.relayInfo(), url = ri ? `${ri.base}/api/feedback?key=${encodeURIComponent(ri.key)}` : '/api/feedback';
+  fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ topic: nb.topic, text, plat: 'Quest', full: !!U.owned, where: look_ === 'casino' ? 'casino' : 'garage', name: H && H.name ? H.name() : '' }) })
+    .then(r => r.json()).then(j => {
+      nb.sending = false;
+      if (j.ok) { nb.text = ''; nb.mode = 'news'; KB.toast('Thanks! Your message went straight to the studio.', 5000); }
+      else nb.note = j.why === 'slow' ? 'That’s a lot of messages: try again in a few minutes.' : 'Couldn’t send right now. You can email brecciastudiogames@gmail.com.';
+    }).catch(() => { nb.sending = false; nb.note = 'Couldn’t send right now. Check your connection.'; });
+}
+function drawNewsBoard(force) {
+  const B = built.newsBoard, now = Date.now();
+  const items = NEWS.filter(n => !(n.from && now < n.from) && !(n.to && now >= n.to)).slice(0, 4);
+  const sig = [nb.mode, nb.topic, nb.text, nb.sending, nb.note, items.length, nb.hover && Math.round(nb.hover.x / 20), nb.hover && Math.round(nb.hover.y / 20)].join('|'); if (!force && sig === B.sig) return; B.sig = sig;
+  const c = B.cv.getContext('2d'), hits = B.hits = [];
+  c.clearRect(0, 0, NBW, NBH); KB.rr(c, 0, 0, NBW, NBH, 20); c.fillStyle = 'rgba(14,18,21,.92)'; c.fill();
+  const btn = (x, y, w, h, label, hot, fn, size = 40) => {
+    const hv = nb.hover && nb.hover.x >= x && nb.hover.x <= x + w && nb.hover.y >= y && nb.hover.y <= y + h;
+    KB.rr(c, x, y, w, h, 12); c.fillStyle = hot ? '#D2342B' : hv ? '#46525A' : '#2F383E'; c.fill(); if (hv) { c.strokeStyle = '#E9E6DF'; c.lineWidth = 3; c.stroke(); }
+    c.fillStyle = '#E9E6DF'; c.font = `700 ${size}px "Barlow Condensed", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, x + w / 2, y + h / 2 + 1, w - 14);
+    c.textAlign = 'left'; c.textBaseline = 'alphabetic'; hits.push({ x, y, w, h, fn });
+  };
+  if (nb.mode === 'news') {
+    c.fillStyle = '#D2342B'; c.fillRect(28, 26, 8, 40); c.fillStyle = '#E9E6DF'; c.font = '700 44px "Barlow Condensed", sans-serif'; c.fillText('NEWS', 48, 62);
+    items.forEach((n, i) => {
+      const x = 28 + (i % 2) * 580, y = 104 + Math.floor(i / 2) * 146;
+      c.fillStyle = '#F2B233'; c.font = '700 32px "Barlow Condensed", sans-serif'; c.fillText(n.head, x, y + 26, 550);
+      c.fillStyle = '#C9D0D4'; c.font = '500 25px Barlow, sans-serif';
+      let line = '', ly = y + 62; for (const word of n.text.split(' ')) { const t = line ? line + ' ' + word : word; if (c.measureText(t).width > 550 && line) { c.fillText(line, x, ly); line = word; ly += 32; if (ly > y + 126) break; } else line = t; }
+      if (ly <= y + 126) c.fillText(line, x, ly);
+    });
+    btn(1200, 40, 372, 150, 'Send feedback', true, () => { nb.mode = 'form'; nb.note = ''; }, 46);
+    c.fillStyle = '#94A1A8'; c.font = '500 24px Barlow, sans-serif'; c.textAlign = 'center';
+    c.fillText('Bugs, ideas, requests:', 1386, 236); c.fillText('they go straight to the studio.', 1386, 268);
+    c.fillText('Enjoying PitSide? Please leave', 1386, 324); c.fillText('a review in the Meta Horizon Store.', 1386, 356); c.textAlign = 'left';
+  } else {
+    [['bug', 'Bug'], ['idea', 'Idea'], ['request', 'Request'], ['other', 'Other']].forEach(([k, l], i) => btn(24 + i * 170, 20, 158, 62, l, nb.topic === k, () => { nb.topic = k; }, 34));
+    btn(1196, 20, 186, 62, nb.sending ? 'Sending…' : 'Send', nb.text.trim().length >= 3, sendFeedback, 36);
+    btn(1394, 20, 182, 62, 'Cancel', false, () => { nb.mode = 'news'; nb.note = ''; }, 34);
+    KB.rr(c, 24, 96, 1552, 64, 10); c.fillStyle = '#0d1114'; c.fill();
+    c.font = '500 30px Barlow, sans-serif'; c.fillStyle = nb.text ? '#E9E6DF' : '#6E7A80';
+    const shown = nb.text ? nb.text + '▏' : 'Type your message (up to 500 characters)…'; let t = shown; while (c.measureText(t).width > 1520 && t.length > 1) t = t.slice(1);
+    c.fillText(t, 40, 138);
+    if (nb.note) { c.fillStyle = '#F2B233'; c.font = '500 24px Barlow'; c.fillText(nb.note, 720, 62, 460); }
+    const key = (ch) => () => { if (nb.text.length >= 500) return; const cap = !nb.text || /[.?!]\s$/.test(nb.text); nb.text += /[A-Z]/.test(ch) && !cap ? ch.toLowerCase() : ch; };
+    NB_ROWS.forEach((row, r) => [...row].forEach((ch, i) => btn(24 + r * 40 + i * 112, 172 + r * 56, 104, 50, ch, false, key(ch), 30)));
+    btn(24, 340, 220, 50, '⌫', false, () => { nb.text = nb.text.slice(0, -1); }, 30);
+    btn(256, 340, 900, 50, 'space', false, () => { if (nb.text && !/ $/.test(nb.text) && nb.text.length < 500) nb.text += ' '; }, 28);
+    '1234567890'.split('').forEach((d, i) => btn(1196 + (i % 5) * 76, 172 + Math.floor(i / 5) * 56, 68, 50, d, false, key(d), 28));
+    btn(1196, 284, 372, 50, 'Clear', false, () => { nb.text = ''; }, 28);
+    c.fillStyle = '#94A1A8'; c.font = '500 22px Barlow'; c.fillText('Sent with your player name. Nobody else sees it.', 1170, 375, 400);
+  }
+  B.tex.needsUpdate = true;
+}
+function newsHit(c) { const B = built.newsBoard; if (!B.mesh.visible) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(B.mesh, false)[0]; return h && h.uv ? { x: h.uv.x * NBW, y: (1 - h.uv.y) * NBH } : null; }
+function updateNewsBoard() {
+  const B = built.newsBoard; B.mesh.visible = App.env === 'garage' && renderer.xr.isPresenting && !(window.KBDrive && KBDrive.active);
+  if (!B.mesh.visible) return;
+  let hv = null; for (const c of KB.controllers) { const p = newsHit(c); if (p) { hv = p; break; } } nb.hover = hv;
+  drawNewsBoard();
+}
 const inCar = () => !!(spot && spot.car);
 const isGuest = () => { const H = window.KBHang; return !!(H && H.active && H.active() && H.isHost && !H.isHost()); };
 function carShown() { return !!built && App.env === 'garage' && renderer.xr.isPresenting && !(window.KBDrive && KBDrive.active) && !(spot && spot.seat != null) && !App.placing; }
@@ -629,6 +712,7 @@ function drawCarPanel() {
 }
 function carPanelHit(c) { const U = built.carUI; if (!U.panel.visible) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(U.panel, false)[0]; return h && h.uv ? { x: h.uv.x * CPW, y: (1 - h.uv.y) * CPH } : null; }
 function uiSelect(c) { // clicks on the garage's own controls: the race buttons, the car's panel, the car
+  if (built && built.newsBoard.mesh.visible) { const p = newsHit(c); if (p) { const b = built.newsBoard.hits.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h); if (b) { b.fn(); drawNewsBoard(true); } return true; } }
   if (built && built.raceBar.mesh.visible) { const p = raceBarHit(c); if (p) { const b = built.raceBar.hits.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h); if (b) { b.fn(); drawRaceBar(true); } return true; } }
   return carSelect(c);
 }
@@ -1088,7 +1172,7 @@ function frame(dt) {
     teleportAim();
     updateSeats(dt);
     updateCar(dt);
-    updateRaceBar();
+    updateRaceBar(); updateNewsBoard();
     syncTeleport(show);
   }
   // passthrough window

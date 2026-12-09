@@ -27,7 +27,8 @@ export class Social extends DurableObject {
       CREATE TABLE IF NOT EXISTS block (a TEXT, b TEXT, PRIMARY KEY (a, b));
       CREATE TABLE IF NOT EXISTS invite (src TEXT, dst TEXT, room TEXT, at INTEGER, PRIMARY KEY (src, dst));
       CREATE TABLE IF NOT EXISTS pstat (acct TEXT PRIMARY KEY, first INTEGER, full INTEGER, bought INTEGER, plat TEXT);
-      CREATE TABLE IF NOT EXISTS pday (acct TEXT, d INTEGER, PRIMARY KEY (acct, d));`);
+      CREATE TABLE IF NOT EXISTS pday (acct TEXT, d INTEGER, PRIMARY KEY (acct, d));
+      CREATE TABLE IF NOT EXISTS fb (ip TEXT, at INTEGER);`);
     // play stats (6 Dec 2026; /stats.html behind the creator code): per account (the same account ID as friends), the first day
     // it opened the app, whether it owns the Room Screen add-on (and the day it was first seen owning it, if after its first day),
     // the platform, and each day it opened the app. Days are whole days in Toronto standard time.
@@ -62,7 +63,13 @@ export class Social extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url), op = url.pathname.replace(/^\/api\/social\//, ''), now = Date.now();
     let b = {}; try { b = await request.json(); } catch (e) {}
-    if (url.pathname === '/internal/stats') return json(this.stats(b, now)); // only the Worker reaches /internal (after the creator code)
+    if (url.pathname === '/internal/stats') return json(this.stats(b, now));
+    if (url.pathname === '/internal/fb') { // feedback rate limit per address: 3 in 10 minutes, 12 a day (the address is kept a day, then dropped)
+      this.sql.exec('DELETE FROM fb WHERE at < ?', now - 86400e3);
+      const ip = String(b.ip || '').slice(0, 64), day = this.one('SELECT COUNT(*) AS n FROM fb WHERE ip = ?', ip).n, ten = this.one('SELECT COUNT(*) AS n FROM fb WHERE ip = ? AND at > ?', ip, now - 600e3).n;
+      if (day >= 12 || ten >= 3) return json({ ok: false });
+      this.sql.exec('INSERT INTO fb (ip, at) VALUES (?, ?)', ip, now); return json({ ok: true });
+    } // only the Worker reaches /internal (after the creator code)
     const me = await acctOf(b.k); if (!me) return json({ error: 'No account' }, 401);
     if (url.pathname === '/internal/seen') { // play stats: this account opened the app today
       const d = statDay(now), full = b.full ? 1 : 0, plat = ['quest', 'web', 'dev'].includes(b.plat) ? b.plat : 'web';
