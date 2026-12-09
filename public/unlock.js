@@ -50,7 +50,7 @@ window.KBUnlock = (() => {
         const id = typeof raw === 'bigint' ? raw.toString() : String(raw); U.uid = id && id !== '0' ? id : '';
       }
     } catch (e) { U.err = 'user id: ' + (e && e.message || e); }
-    try { const it = (await U.svc.getDetails([SKU])).find(d => skuOf(d) === SKU); if (it && it.price) U.price = new Intl.NumberFormat(undefined, { style: 'currency', currency: it.price.currency }).format(+it.price.value); } catch (e) { /* price stays the default */ }
+    try { const all = await U.svc.getDetails([SKU]), it = all.find(d => skuOf(d) === SKU); window.KBLog && KBLog('store item ' + SKU + ': ' + (it ? 'found, ' + JSON.stringify(it.price || {}) : 'NOT found (' + all.length + ' item(s))')); if (it && it.price) U.price = new Intl.NumberFormat(undefined, { style: 'currency', currency: it.price.currency }).format(+it.price.value); } catch (e) { window.KBLog && KBLog('store item lookup failed: ' + (e && (e.name + ' ' + e.message) || e)); }
     // Meta requires this call on every launch for apps open to mixed ages; logged so Debug info shows if the store answers
     try { if (U.svc.getUserAccountAgeCategory) { const ac = await U.svc.getUserAccountAgeCategory(); window.KBLog && KBLog('age category: ' + JSON.stringify(ac)); } }
     catch (e) { window.KBLog && KBLog('age category failed: ' + (e && (e.name + ' ' + e.message) || e)); }
