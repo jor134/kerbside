@@ -778,25 +778,77 @@ async function readCarModel(url) {
   const j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl))), bin = 20 + jl + 8;
   const read = i => { const a = j.accessors[i], v = j.bufferViews[a.bufferView], o = bin + (v.byteOffset || 0) + (a.byteOffset || 0), n = a.count * (a.type === 'VEC3' ? 3 : 1);
     return a.componentType === 5126 ? new Float32Array(buf.slice(o, o + n * 4)) : a.componentType === 5125 ? new Uint32Array(buf.slice(o, o + n * 4)) : new Uint16Array(buf.slice(o, o + n * 2)); };
-  const groups = { paint: [], dark: [] };
+  const groups = { paint: [], dark: [], darkNF: [], wl: [], wr: [], c: null }, meshes = [];
   for (const m of j.meshes) {
     const p = m.primitives[0], P = read(p.attributes.POSITION), I = read(p.indices), out = new Float32Array(I.length * 3);
     for (let k = 0; k < I.length; k++) { out[k * 3] = P[I[k] * 3]; out[k * 3 + 1] = P[I[k] * 3 + 1]; out[k * 3 + 2] = P[I[k] * 3 + 2]; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(out, 3)); g.setAttribute('normal', new THREE.BufferAttribute(creasedNormals(out), 3));
-    (m.name === 'paint' ? groups.paint : groups.dark).push(g);
+    meshes.push({ name: m.name, out, nrm: creasedNormals(out) });
+  }
+  const geo = (pos, nrm) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); return g; };
+  // Front wheels for steering: the tyre's own size and place (front = +z) marks out each front wheel; every dark triangle
+  // wholly inside that drum (tyre, rim, brake, wheel cover) is cut out into its own piece. darkNF is the rest.
+  const tyre = meshes.find(m => m.name === 'tyre'), box = sx => {
+    const b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
+    for (let k = 0; k < tyre.out.length; k += 3) { const x = tyre.out[k], y = tyre.out[k + 1], z = tyre.out[k + 2]; if (z <= 0 || x * sx <= 0) continue;
+      b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y); b.z0 = Math.min(b.z0, z); b.z1 = Math.max(b.z1, z); }
+    return { x0: b.x0 - 0.02, x1: b.x1 + 0.02, cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, cz: (b.z0 + b.z1) / 2, r: (b.y1 - b.y0) / 2 + 0.02 };
+  };
+  const W = tyre ? [box(1), box(-1)] : null;
+  if (W && isFinite(W[0].cx) && isFinite(W[1].cx)) groups.c = { l: [W[0].cx, W[0].cz], r: [W[1].cx, W[1].cz] };
+  const inside = (w, x, y, z) => x >= w.x0 && x <= w.x1 && (y - w.cy) ** 2 + (z - w.cz) ** 2 <= w.r * w.r;
+  for (const m of meshes) {
+    if (m.name === 'paint') { groups.paint.push(geo(m.out, m.nrm)); continue; }
+    groups.dark.push(geo(m.out, m.nrm));
+    if (!groups.c) { groups.darkNF.push(geo(m.out, m.nrm)); continue; }
+    const keep = [[], []], wl = [[], []], wr = [[], []];
+    for (let t = 0; t < m.out.length; t += 9) {
+      let dst = keep;
+      for (const [w, list] of [[W[0], wl], [W[1], wr]]) {
+        let all = true; for (let q = 0; q < 9 && all; q += 3) all = inside(w, m.out[t + q], m.out[t + q + 1], m.out[t + q + 2]);
+        if (all) { dst = list; break; }
+      }
+      for (let q = 0; q < 9; q++) { dst[0].push(m.out[t + q]); dst[1].push(m.nrm[t + q]); }
+    }
+    groups.darkNF.push(geo(new Float32Array(keep[0]), new Float32Array(keep[1])));
+    if (wl[0].length) groups.wl.push(geo(new Float32Array(wl[0]), new Float32Array(wl[1])));
+    if (wr[0].length) groups.wr.push(geo(new Float32Array(wr[0]), new Float32Array(wr[1])));
   }
   return groups;
+}
+// Steering cars (racing): dark parts without the front wheels, plus the two front wheels as their own meshes, turned about
+// a vertical line through each wheel's centre. Until the model has loaded these are empty and the built-in car's dark
+// parts (wheels included) stand in, so nothing goes missing.
+const emptyGeo = () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3)); return g; };
+CarGeo.darkNF = CarGeo.dark.clone(); CarGeo.miniDarkNF = CarGeo.dark.clone();
+CarGeo.wheelL = emptyGeo(); CarGeo.wheelR = emptyGeo(); CarGeo.miniWheelL = emptyGeo(); CarGeo.miniWheelR = emptyGeo();
+CarGeo.wheelC = { l: [0.83, 1.44], r: [-0.83, 1.44] };
+function addSteerWheels(g, mat, mini) { // adds the front wheels to a car group (children 3 and 4)
+  const l = new THREE.Mesh(mini ? CarGeo.miniWheelL : CarGeo.wheelL, mat), r = new THREE.Mesh(mini ? CarGeo.miniWheelR : CarGeo.wheelR, mat);
+  g.add(l, r); g.userData.wheels = [l, r]; return g;
+}
+function steerWheels(g, a) { // turn the front wheels a radians (positive: to the left), each about its own centre
+  const w = g.userData.wheels; if (!w) return;
+  const c = Math.cos(a), sn = Math.sin(a);
+  for (let i = 0; i < 2; i++) {
+    const m = w[i], [x, z] = i ? CarGeo.wheelC.r : CarGeo.wheelC.l;
+    m.rotation.y = a; m.position.set(x - (x * c + z * sn), 0, z - (-x * sn + z * c));
+  }
 }
 (async function loadCarModel() {
   const swap = (geo, list) => { const m = mergeGeos(list); geo.dispose(); geo.setAttribute('position', m.attributes.position); geo.setAttribute('normal', m.attributes.normal); geo.computeBoundingSphere(); geo.computeBoundingBox(); };
   try {
     const full = await readCarModel('models/f1/car.glb?v=2');
     swap(CarGeo.body, full.paint); swap(CarGeo.bodyOpen, full.paint); swap(CarGeo.dark, full.dark);
+    if (full.c && full.wl.length && full.wr.length) { swap(CarGeo.darkNF, full.darkNF); swap(CarGeo.wheelL, full.wl); swap(CarGeo.wheelR, full.wr); CarGeo.wheelC = full.c; }
+    else swap(CarGeo.darkNF, full.dark);
     const none = new THREE.BufferGeometry(); none.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); none.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
     swap(CarGeo.post, [none]);   // the model has its own halo; the separate centre post is no longer needed
     CarGeo.model = true;
     const mini = await readCarModel('models/f1/car_mini.glb?v=2').catch(() => full);
     swap(CarGeo.miniBody, mini.paint); swap(CarGeo.miniDark, mini.dark);
+    if (full.c && mini.c && mini.wl.length && mini.wr.length) { swap(CarGeo.miniDarkNF, mini.darkNF); swap(CarGeo.miniWheelL, mini.wl); swap(CarGeo.miniWheelR, mini.wr); }
+    else if (full.c && full.wl.length) { swap(CarGeo.miniDarkNF, full.darkNF); swap(CarGeo.miniWheelL, full.wl); swap(CarGeo.miniWheelR, full.wr); }
+    else swap(CarGeo.miniDarkNF, mini.dark);
   } catch (e) { console.warn('car model not loaded, keeping the built-in car', e); }
 })();
 // Level of detail for cars: any car further than about 22 m away (or small on the table) draws the 20k-triangle model
@@ -812,6 +864,9 @@ function updateCarLODs(cam) {
     const far = lodP.distanceTo(lodC) / Math.max(1e-4, lodS.x) > 22, b = g.children[0], d = g.children[1];
     if (b && (b.geometry === CarGeo.body || b.geometry === CarGeo.miniBody)) b.geometry = far ? CarGeo.miniBody : CarGeo.body;
     if (d && (d.geometry === CarGeo.dark || d.geometry === CarGeo.miniDark)) d.geometry = far ? CarGeo.miniDark : CarGeo.dark;
+    else if (d && (d.geometry === CarGeo.darkNF || d.geometry === CarGeo.miniDarkNF)) d.geometry = far ? CarGeo.miniDarkNF : CarGeo.darkNF;
+    const w = g.userData.wheels;
+    if (w) { w[0].geometry = far ? CarGeo.miniWheelL : CarGeo.wheelL; w[1].geometry = far ? CarGeo.miniWheelR : CarGeo.wheelR; }
   }
 }
 function carMesh(color, mini) { // mini: the lighter model, for the small cars on the table
@@ -3410,7 +3465,7 @@ window.KB = {
   _vr: () => ({ wristBtn, resetBtn, handRigs, xtMesh, setMenuHidden, resetView }),
   THREE, App, $, store, toast, OF1, isoMs, iso, hexColor, lastLE, rr,
   scene, renderer, camera, modelGroup, realWorld, REAL, onLayer, sky, modelGround, FOG, BG,
-  CarGeo, darkMat, CAR_LEN, labelSprite, modelCarLen, Cars, Replay, Live, orbit, flatCamTick,
+  CarGeo, darkMat, CAR_LEN, addSteerWheels, steerWheels, labelSprite, modelCarLen, Cars, Replay, Live, orbit, flatCamTick,
   Track, setTrack, cacheTrack, cachedTrack, sharedTrack, packTrack, outlineFromSession, relayInfo,
   layoutModel, rebuildModelTrack, positionPanels, xrHead, xrForward, enterXR, placementTick, placeAtReticle,
   pokerFromHeadset, inviteFromHeadset, padJoints, uiMesh, chaseMesh, controllers, applyTrackVis, showSource, setEnv, setLook, setGhostPost, rayFrom, raycaster, drawXRPanel, getSessions: () => sessions, loadSessionList, togglePlay, cycleSpeed, setDelay, fmtClock, loadDriveEarly: () => loadDrive().catch(() => {})
@@ -3434,7 +3489,7 @@ const TUT_VER = '3', SCREEN_VER = '17';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = Date.parse('2026-12-11T13:00:00-05:00');
-const DRIVE_VER = '43'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '44'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

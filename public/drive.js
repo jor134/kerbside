@@ -152,6 +152,7 @@ function makeSim(THREE) {
     c.v = clamp(nv, -8, 100);
     c.steer += (clamp(inp.steer, -1, 1) - c.steer) * Math.min(1, dt * 10);
     const delta = c.steer * PH.steerMax(Math.abs(c.v)) * (1 - 0.75 * (c.lock || 0)); // locked fronts barely steer
+    c.wheelA = -delta; // shown on the car: the front wheels turn by this much (the car's heading turns the same way: h -= r)
     let r = c.v * Math.tan(delta) / WHEELBASE;
     if (c.spin > 0.05) r += (Math.sign(c.steer) || 0) * c.spin * 0.5 * Math.min(1, av / 15); // power oversteer: the rear steps out the way you're turning
     const rMax = PH.lat(Math.abs(c.v)) * c.surf / Math.max(Math.abs(c.v), 1) * (1 + (c.spin || 0) * 0.6); // a spinning rear lets the car rotate past the grip
@@ -359,9 +360,9 @@ function carGroup(color, opacity) {
   const g = KB.carLOD(new THREE.Group()), t = opacity < 1; // drawn lighter when far away (index.html updateCarLODs)
   g.add(new THREE.Mesh(KB.CarGeo.body, KBMat({ color, transparent: t, opacity, depthWrite: !t, side: THREE.DoubleSide }, t ? 'matte' : 'paint')));
   const darkM = t ? KBMat({ color: 0x1c1f22, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }, 'matte') : KB.darkMat;
-  g.add(new THREE.Mesh(KB.CarGeo.dark, darkM));
+  g.add(new THREE.Mesh(KB.CarGeo.darkNF, darkM)); // the front wheels are separate, so they can steer
   const post = new THREE.Mesh(KB.CarGeo.post, darkM); g.add(post); g.userData.post = post;
-  return g;
+  return KB.addSteerWheels(g, darkM);
 }
 function addMeshes(ent, color, tla, opacity) {
   ent.model = carGroup(color, opacity); KB.modelGroup.add(ent.model);
@@ -383,6 +384,7 @@ function placeMesh(ent, x, y, z, h, visible) {
   ent.model.scale.setScalar(rc ? k : 1);
   ent.model.position.set(x, y, z); ent.model.rotation.y = h;
   ent.real.position.set(x, y, z); ent.real.rotation.y = h;
+  const wa = visible ? ent.wheelA || 0 : 0; KB.steerWheels(ent.model, wa); KB.steerWheels(ent.real, wa);
   const showLabel = visible && D.view === 'rc' && !fullSizeXR();
   ent.label.visible = showLabel;
   if (showLabel) {
