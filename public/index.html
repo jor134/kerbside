@@ -404,6 +404,18 @@ class Track {
     // smooth noisy elevation
     const ys = this.pts.map(p => p.y);
     for (let i = 0; i < this.N; i++) { let s = 0; for (let k = -9; k <= 9; k++) s += ys[(i + k + this.N) % this.N]; this.pts[i].y = s / 19; }
+    { // no ripples: wherever the slope changes by more than VMAX degrees within 10 m, ease that point towards its neighbours,
+      // and repeat until none does. Long climbs and drops keep their height; only short humps and dips get rounded off.
+      const P = this.pts, n = this.N, seg = this.length / n, VMAX = 4, lim = Math.tan(VMAX * Math.PI / 180) * seg / 10;
+      for (let pass = 0; pass < 600; pass++) {
+        let worst = 0;
+        for (let i = 0; i < n; i++) {
+          const a = P[(i - 1 + n) % n].y, b = P[i].y, c = P[(i + 1) % n].y, bend = ((c - b) - (b - a)) / seg; // change of slope over one step
+          if (Math.abs(bend) > lim) { P[i].y += 0.5 * ((a + c) / 2 - b); worst = Math.max(worst, Math.abs(bend)); }
+        }
+        if (!worst) break;
+      }
+    }
     let my = Infinity; for (const p of this.pts) my = Math.min(my, p.y); for (const p of this.pts) p.y -= my;
     this.tan = []; this.nrm = []; this.curv = new Float32Array(this.N);
     for (let i = 0; i < this.N; i++) {
@@ -1297,19 +1309,27 @@ function shapeTerrain(tr, pos) {
   // eps: how far the ground sits under the road. It was 30 cm, which showed as the road floating above the map; with the
   // finer ground grid (SEG) it can be a few cm, and the road's depth bias (asphaltMat) covers what's left without flicker.
   const R = 40, R2 = R * R, FAR = 320, eps = 0.06, B = 40;
+  // In a dip the ground's long flat triangles (about 14 m) cut straight across, above the curved road, and poke through it
+  // in bands on hilly circuits. sag: how far a 15-20 m straight line sits above the road at each point; the ground there
+  // is lowered by that much more (up to 0.8 m), only near the road.
+  for (let i = 0; i < tr.N; i++) {
+    let sg = 0; const y = tr.pts[i].y;
+    for (let k = 1; k <= 3; k++) sg = Math.max(sg, (tr.pts[(i - k + tr.N) % tr.N].y + tr.pts[(i + k) % tr.N].y) / 2 - y);
+    tr.pts[i].sag = sg;
+  }
   const sub = [], step = Math.max(1, Math.floor(tr.N / 200));
   for (let i = 0; i < tr.N; i += step) sub.push(tr.pts[i]);
   const grid = new Map(), cell = (x, z) => Math.floor(x / B) + ',' + Math.floor(z / B); // track points by 40 m cell: only nearby ones are checked
   for (const p of tr.pts) { const k = cell(p.x, p.z); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(p); }
   for (let v = 0; v < pos.count; v++) {
     const x = pos.getX(v), z = pos.getZ(v), cx = Math.floor(x / B), cz = Math.floor(z / B);
-    let dmin2 = Infinity, hNear = 0, hLow = Infinity;
+    let dmin2 = Infinity, hNear = 0, hLow = Infinity, sagNear = 0;
     for (let r = 1; r <= 9 && dmin2 === Infinity; r += 4) { // nearby cells first; further out only if nothing was close
       for (let i = cx - r; i <= cx + r; i++) for (let j = cz - r; j <= cz + r; j++) {
         const a = grid.get(i + ',' + j); if (!a) continue;
         for (const p of a) {
           const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
-          if (d2 < dmin2) { dmin2 = d2; hNear = p.y; }
+          if (d2 < dmin2) { dmin2 = d2; hNear = p.y; sagNear = p.sag || 0; }
           if (d2 < R2 && p.y < hLow) hLow = p.y; // under crossovers, follow the lower road
         }
       }
@@ -1319,7 +1339,7 @@ function shapeTerrain(tr, pos) {
     let num = 0, den = 0;
     for (const q of sub) { const w = 1 / ((q.x - x) ** 2 + (q.z - z) ** 2 + 400); num += w * q.y; den += w; }
     const d = Math.sqrt(dmin2), t = Math.min(1, Math.max(0, (d - R) / (FAR - R))), sm = t * t * (3 - 2 * t);
-    pos.setY(v, near * (1 - sm) + (num / den) * sm - eps);
+    pos.setY(v, near * (1 - sm) + (num / den) * sm - eps - Math.min(0.8, 1.5 * sagNear) * (1 - sm));
   }
   pos.needsUpdate = true;
 }
@@ -1355,7 +1375,7 @@ async function loadSatellite(tr) {
       if (gen !== SAT.gen) return;
       const tol = Math.max(30, tr.extent * 0.012);
       if (!f || f.rms > tol || f.sc < 0.85 || f.sc > 1.15) throw new Error('This circuit’s outline didn’t line up with the timing data closely enough');
-      SAT.fits[ck] = f;
+      SAT.fits[ck] = f; KBLog('satellite fit: scale ' + f.sc.toFixed(3) + ' (1.000 = life size), off by ' + f.rms.toFixed(1) + ' m on average');
     }
     const mw = tr.w + tr.extent * 0.1, md = tr.d + tr.extent * 0.1;
     const SEG = Math.min(200, Math.max(80, Math.round(Math.max(mw, md) / 14))), geo = new THREE.PlaneGeometry(mw, md, SEG, SEG); geo.rotateX(-Math.PI / 2); // about 14 m between ground points, so it can follow the road closely
