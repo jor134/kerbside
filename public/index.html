@@ -205,7 +205,7 @@ body:not(.board-open) #board{display:none}
       <button data-scale="1">1:1</button><button data-scale="auto">Auto</button><button data-scale="10">10×</button>
     </div>
     <label class="check" style="margin-top:10px"><input type="checkbox" id="trackChk"> Draw the track</label>
-    <label class="check" style="margin-top:10px"><input type="checkbox" id="sceneryChk"> Grandstands and buildings</label>
+    <label class="check" style="margin-top:10px"><input type="checkbox" id="sceneryChk"> 3D buildings and foliage</label>
     <label class="check" style="margin-top:10px"><input type="checkbox" id="glossChk"> Shine and reflections</label>
     <label style="margin-top:10px">Satellite imagery<select id="satSel">
       <option value="off">Off</option><option value="esri">Esri World Imagery</option><option value="maptiler">MapTiler Satellite</option>
@@ -1110,7 +1110,7 @@ function setDrawTrack(on) {
   const cb = document.getElementById('trackChk'); if (cb) cb.checked = on;
   App.uiDirty = true; if (renderer.xr.isPresenting) drawXRPanel();
 }
-function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; }
+function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; placeSat(); } // placeSat shows or hides the trees
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
 const GARAGE_VER = '52';
@@ -1203,7 +1203,8 @@ function placeSat() {
   const off = real ? 0 : -tr.extent * TABLE_GAP.ground; // satellite ground sits just under the drawn track
   SAT.mesh.position.y = off;
   SAT.mesh.visible = !(App.view === 'trackside' && !App.sky);
-  for (const m of SAT.treesModel || []) m.visible = real && SAT.mesh.visible; // full size only: no trees on the tabletop
+  for (const m of SAT.treesModel || []) m.visible = App.scenery && SAT.mesh.visible; // trees go with 3D buildings and foliage, on the table and at full size
+  for (const m of SAT.trees || []) m.visible = App.scenery;
   if (slab) slab.material[2] = SAT.mesh.visible ? noTopMat : slabMat; // the map covers the table: no green top under it to flicker through
   if (SAT.skirt) {
     SAT.skirt.visible = !real;
@@ -1472,7 +1473,7 @@ function plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0) {
   });
   trunks.count = t; trunks.instanceMatrix.needsUpdate = true;
   // the headset's full-size race view is the model group at life size (layer 0); flat-screen cameras see realWorld (REAL).
-  // Each tree mesh goes in both, sharing geometry and positions; on the tabletop the model copies are hidden (placeSat).
+  // Each tree mesh goes in both, sharing geometry and positions; the 3D buildings and foliage setting shows or hides them (placeSat).
   SAT.treesModel = SAT.trees.map(m => { const c = new THREE.InstancedMesh(m.geometry, m.material, m.count); c.instanceMatrix = m.instanceMatrix; c.count = m.count; c.frustumCulled = false; modelGroup.add(c); return c; });
   for (const m of SAT.trees) { m.frustumCulled = false; onLayer(m, REAL); realWorld.add(m); }
   placeSat();
@@ -2286,14 +2287,14 @@ function drawXRPanel() {
     c.font = '700 34px "Barlow Condensed"'; c.fillStyle = '#E9E6DF'; c.textAlign = 'center'; c.fillText('Delay ' + Live.delay + ' s', x + 85, y2 + 43); c.textAlign = 'left'; x += 180;
     for (const d of [1, 5]) { btn(x, y2, 90, '+' + d + ' s', false, () => setDelay(Live.delay + d)); x += 100; }
     btn(x + 20, y2, 230, App.forceEst ? 'Estimated: on' : 'Estimated: off', App.forceEst, () => { App.forceEst = !App.forceEst; $('#forceEst').checked = App.forceEst; App.uiDirty = true; });
-    btn(872, y2, 120, App.scenery ? 'Stands on' : 'Stands off', App.scenery, () => setScenery(!App.scenery));
+    btn(872, y2, 120, App.scenery ? '3D on' : '3D off', App.scenery, () => setScenery(!App.scenery)); // 3D buildings and foliage
   } else if (App.source === 'replay') {
     btn(x, y2, 120, '−30 s', false, () => Replay.seek(Replay.t - 30000)); x += 130;
     btn(x, y2, 140, Replay.playing ? 'Pause' : 'Play', Replay.playing, togglePlay); x += 150;
     btn(x, y2, 120, '+30 s', false, () => Replay.seek(Replay.t + 30000)); x += 130;
     btn(x, y2, 150, 'Speed ' + Replay.speed + '×', false, cycleSpeed); x += 160;
     c.font = '600 28px "Barlow Condensed"'; c.fillStyle = '#94A1A8'; c.fillText(fmtClock(Replay.t - Replay.start), x + 10, y2 + 42);
-    btn(872, y2, 120, App.scenery ? 'Stands on' : 'Stands off', App.scenery, () => setScenery(!App.scenery));
+    btn(872, y2, 120, App.scenery ? '3D on' : '3D off', App.scenery, () => setScenery(!App.scenery)); // 3D buildings and foliage
   }
   const y3 = 712, car = Cars.get(App.chaseNum), row = App.board.find(r => r.num === App.chaseNum);
   btn(32, y3, 200, '‹ Prev car', false, () => cycleChase(-1));
