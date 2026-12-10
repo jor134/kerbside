@@ -70,7 +70,7 @@ window.KBUnlock = (() => {
     if (U.svc) for (let k = 0; k < 6; k++) { if (await askMeta()) break; await new Promise(r => setTimeout(r, 2500)); }
     // A purchase started here last time, and the app closed before Meta's window answered (Meta's store often takes over
     // the headset to take the payment). While Meta's purchase list can't be read, that's the best proof there is.
-    const pending = +get('ps_pending') || 0, restored = !U.token && pending && Date.now() - pending < 14 * 864e5;
+    const pending = +get('ps_pending') || 0, restored = !U.token && U.devicePurchase == null && pending && Date.now() - pending < 14 * 864e5; // only while Meta's purchase list can't be read
     if (restored) { keep('pending:' + devId()); window.KBLog && KBLog('unlock: restored a purchase started before the app closed'); }
     put('ps_pending', '');
     await refresh();
@@ -125,6 +125,7 @@ window.KBUnlock = (() => {
   // "Already paid? Restore": for buyers whose purchase the app never heard about (bought before the automatic restore,
   // or from the store page). Takes the player's word for it until Meta's purchase list works again.
   U.restore = async () => {
+    if (U.devicePurchase === false) { toastU('Meta says this account hasn’t bought PitSide Pass yet. Unlock is on the Screen row.'); return false; } // Meta's list works: it decides
     keep(U.token || 'restore:' + devId()); window.KBLog && KBLog('unlock: restore pressed');
     await refresh();
     toastU(U.owned ? 'PitSide Pass restored on this headset: racing and the room screen are yours. Thanks for buying it!' : 'Couldn’t restore right now (' + (U.err || U.check || 'no answer') + '). Check your connection, or email brecciastudiogames@gmail.com.');
