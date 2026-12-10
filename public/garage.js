@@ -568,6 +568,12 @@ function openDiscord() {
   let w = null; try { w = window.open(DISCORD_URL, '_blank'); if (w) w.opener = null; } catch (e) { }
   KB.toast(w ? 'Discord is opening in its own window: PitSide keeps running.' : 'Open ' + DISCORD_URL.replace(/^https?:\/\//, '') + ' on your phone.', 6000);
 }
+// PitSide's page in the Meta Horizon Store, where players can leave a review
+const STORE_URL = 'https://www.meta.com/experiences/1783711359818317/';
+function openStore() {
+  let w = null; try { w = window.open(STORE_URL, '_blank'); if (w) w.opener = null; } catch (e) { }
+  KB.toast(w ? 'The PitSide store page is opening in its own window. Thanks for leaving a review!' : 'Search PitSide in the Meta Horizon Store to leave a review. Thanks!', 6000);
+}
 const NBW = 1600, NBH = 400, NB_ROWS = ['QWERTYUIOP', 'ASDFGHJKL\'', 'ZXCVBNM,.?'];
 const nb = { mode: 'news', topic: 'idea', text: '', hover: null, sending: false, note: '' };
 function buildNewsBoard() {
@@ -611,10 +617,10 @@ function drawNewsBoard(force) {
     });
     btn(1200, 24, 290, 100, 'Send feedback', true, () => { nb.mode = 'form'; nb.note = ''; }, 42);
     btn(1502, 24, 76, 100, '✕', false, () => setFolded('news', true), 40);
-    if (DISCORD_URL) btn(1200, 138, 378, 100, 'Join our Discord', false, openDiscord, 40);
+    if (DISCORD_URL) btn(1200, 134, 378, 88, 'Join our Discord', false, openDiscord, 38);
+    btn(1200, 232, 378, 88, '★ Review PitSide', false, openStore, 38);
     c.fillStyle = '#94A1A8'; c.font = '500 23px Barlow, sans-serif'; c.textAlign = 'center';
-    c.fillText(DISCORD_URL ? 'Help, bug reports, ideas and friends to race.' : 'Bugs, ideas, requests: straight to the studio.', 1389, 284, 380);
-    c.fillText('Enjoying PitSide? Please leave', 1389, 330); c.fillText('a review in the Meta Horizon Store.', 1389, 362); c.textAlign = 'left';
+    c.fillText('Enjoying PitSide? A store review helps a lot.', 1389, 362, 380); c.textAlign = 'left';
   } else {
     [['bug', 'Bug'], ['idea', 'Idea'], ['request', 'Request'], ['other', 'Other']].forEach(([k, l], i) => btn(24 + i * 170, 20, 158, 62, l, nb.topic === k, () => { nb.topic = k; }, 34));
     btn(1196, 20, 186, 62, nb.sending ? 'Sending…' : 'Send', nb.text.trim().length >= 3, sendFeedback, 36);
