@@ -1421,7 +1421,7 @@ async function loadSatellite(tr) {
 const TREE = { max: 2200, step: 11, clear: 32 };
 const treeMats = [KBMat({ color: 0x2f5e2e }, 'matte'), KBMat({ color: 0x3d6f33 }, 'matte')], trunkMat = KBMat({ color: 0x5a4433 }, 'matte');
 function plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0) {
-  const DS = 4, sw = Math.ceil(W / DS), sh = Math.ceil(H / DS), small = document.createElement('canvas'); small.width = sw; small.height = sh; // a quarter-size copy: a few MB to read instead of ~60
+  const DS = 2, sw = Math.ceil(W / DS), sh = Math.ceil(H / DS), small = document.createElement('canvas'); small.width = sw; small.height = sh; // a half-size copy: ~15 MB to read instead of ~60
   const sx = small.getContext('2d'); sx.drawImage(cx.canvas, 0, 0, sw, sh);
   const img = sx.getImageData(0, 0, sw, sh).data, row = SEG + 1;
   const heightAt = (x, zz) => { // ground height from the terrain grid (bilinear)
@@ -1438,7 +1438,7 @@ function plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0) {
     }
     if (!k) return false; r /= k; g /= k; b /= k;
     const lum = 0.3 * r + 0.59 * g + 0.11 * b;
-    return g > r + 6 && g > b + 4 && lum > 25 && lum < 105;
+    return 2 * g - r - b > 8 && g >= r && r >= 14 && lum > 18 && lum < 118; // green over red and blue; r >= 14 keeps dark water out
   };
   let seed = 1 + (Number(tr.circuitKey) || 7) * 9301; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // same trees every visit
   const spots = [], v = new THREE.Vector3(), clear2 = TREE.clear * TREE.clear;
@@ -1451,7 +1451,7 @@ function plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0) {
   }
   for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
   spots.length = Math.min(spots.length, TREE.max);
-  if (!spots.length) return;
+  if (!spots.length) { KBLog('trees: none (no dark green in the satellite photo here)'); return; }
   const crown = new THREE.ConeGeometry(2.6, 7, 7); crown.translate(0, 6.5, 0);
   const trunk = new THREE.CylinderGeometry(0.3, 0.4, 3.2, 5); trunk.translate(0, 1.6, 0);
   const halves = [spots.filter((_, i) => i % 2 === 0), spots.filter((_, i) => i % 2 === 1)];
@@ -1471,7 +1471,7 @@ function plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0) {
   });
   trunks.count = t; trunks.instanceMatrix.needsUpdate = true;
   for (const m of SAT.trees) { m.frustumCulled = false; onLayer(m, REAL); realWorld.add(m); }
-  KBLog('trees: ' + t + ' planted from the satellite photo');
+  KBLog('trees: ' + t + ' planted from the satellite photo (' + sw + 'x' + sh + ' px read)');
 }
 
 /* ================= Layout of the model ================= */
