@@ -561,7 +561,7 @@ const NEWS = [
 ];
 // The studio Discord's invite (the Join our Discord button shows only when this is set). Opens in its own window beside the
 // game while the press still counts as yours; VR keeps running.
-const DISCORD_URL = '';
+const DISCORD_URL = 'https://discord.gg/qZMVJyF8vQ';
 function openDiscord() {
   let w = null; try { w = window.open(DISCORD_URL, '_blank'); if (w) w.opener = null; } catch (e) { }
   KB.toast(w ? 'Discord is opening in its own window: PitSide keeps running.' : 'Open ' + DISCORD_URL.replace(/^https?:\/\//, '') + ' on your phone.', 6000);
