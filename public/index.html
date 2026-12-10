@@ -1094,7 +1094,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; }
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '50';
+const GARAGE_VER = '51';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -3326,7 +3326,9 @@ const TUT_VER = '3', SCREEN_VER = '17';
 })();
 // PitSide Pass: set to true to make every race need the add-on (src: drive.js needRacePass). Off until Meta's store sells it.
 window.KB_RACE_PAID = true;
-const DRIVE_VER = '41'; // bump whenever drive.js changes, so devices don't keep an old copy
+// free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
+window.KB_RACE_FREE_UNTIL = Date.parse('2026-12-11T13:00:00-05:00');
+const DRIVE_VER = '42'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
