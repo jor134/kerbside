@@ -1180,7 +1180,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; placeSat(); } // placeSat shows or hides the trees
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '52';
+const GARAGE_VER = '53';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -2556,7 +2556,7 @@ const controllers = [0, 1].map(i => {
 let drag = null;
 function dragTargets() {
   const t = [];
-  if (uiMesh.visible) {
+  if (uiMesh.visible && !wallWas) { // the wall menu stays on the wall
     t.push({ mesh: uiMesh, menu: true, handle: uv => (1 - uv.y) * UIH < 84, move: p => uiMesh.position.copy(p) });
     t.push({ mesh: uiGrip, menu: true, face: uiMesh, handle: () => true, move: p => { uiMesh.lookAt(xrHead()); uiMesh.updateMatrixWorld(); uiMesh.position.copy(p).sub(uiGrip.position.clone().applyQuaternion(uiMesh.quaternion)); } });
   }
@@ -2675,7 +2675,7 @@ function menuRelFromNow() {
   menuRel.dist = Math.min(1.6, d); menuRel.dy = _mt.y; menuRel.yaw = Math.atan2(_mt.x, _mt.z) - Math.atan2(f.x, f.z);
 }
 function menuFollow(dt) {
-  if (!renderer.xr.isPresenting || !uiMesh.visible || drag || App.menuWrist || (window.KBDrive && KBDrive.active) || (App.view !== 'trackside' && App.placed && !(window.KBGarage && KBGarage.away()) && App.env !== 'garage')) { menuAway = 0; menuGlide = null; return; }
+  if (!renderer.xr.isPresenting || !uiMesh.visible || drag || App.menuWrist || wallWas || (window.KBDrive && KBDrive.active) || (App.view !== 'trackside' && App.placed && !(window.KBGarage && KBGarage.away()) && App.env !== 'garage')) { menuAway = 0; menuGlide = null; return; }
   const head = xrHead(), f = xrForward(); _mt.copy(uiMesh.position).sub(head);
   const d = Math.hypot(_mt.x, _mt.z), off = Math.abs(Math.atan2(Math.sin(Math.atan2(_mt.x, _mt.z) - Math.atan2(f.x, f.z) - menuRel.yaw), Math.cos(Math.atan2(_mt.x, _mt.z) - Math.atan2(f.x, f.z) - menuRel.yaw)));
   if (!menuGlide) { menuAway = d > menuRel.dist + 0.9 || off > 1.3 ? menuAway + dt : 0; if (menuAway > 0.8) { menuGlide = 0; menuAway = 0; } return; }
@@ -2788,7 +2788,7 @@ function debugTick(dt) {
   if ((dbgT += dt) > 0.5 || App.debugDirty) { dbgT = 0; App.debugDirty = false; drawDebug(); }
   // beside the menu if it's showing, otherwise in front of you, a little to the left
   const head = xrHead(), f = xrForward();
-  if (uiMesh.visible) { dbgMesh.position.copy(uiMesh.position); dbgMesh.quaternion.copy(uiMesh.quaternion); dbgMesh.translateX(0.57); /* menu 0.6 m wide, this panel 0.5 m */ }
+  if (uiMesh.visible) { dbgMesh.position.copy(uiMesh.position); dbgMesh.quaternion.copy(uiMesh.quaternion); dbgMesh.translateX(0.3 * uiMesh.scale.x + 0.27); /* beside the menu (0.6 m wide times its scale), this panel 0.5 m */ }
   else { const side = new THREE.Vector3(f.z, 0, -f.x); dbgMesh.position.copy(head).addScaledVector(f, 1.1).addScaledVector(side, 0.45); dbgMesh.position.y = head.y + 0.05; dbgMesh.lookAt(head); }
 }
 function xrToast(msg, ms) {
@@ -2811,7 +2811,21 @@ function setSticks(on) { App.sticks = !!on; store.set('sticks', App.sticks); toa
    back on your wrist. With your left hand out of view it stays where it was. */
 App.menuWrist = true;
 const _wm = new THREE.Vector3(), WRIST_SCALE = 0.55;
+// In the team garage (not the casino, not in the car or a race) the menu is mounted on the wall across from the car,
+// always shown, at a size you can read from across the garage; the wrist button goes away there.
+let wallWas = false;
+function wallMenuOn() {
+  return renderer.xr.isPresenting && App.env === 'garage' && App.garageLook !== 'casino' && !(window.KBDrive && KBDrive.active)
+    && !!window.KBGarage && !!KBGarage.wallMenuPose && !(KBGarage.inCar && KBGarage.inCar());
+}
+function wallMenu() {
+  const on = wallMenuOn();
+  if (on) { if (!KBGarage.wallMenuPose(uiMesh)) return false; uiMesh.visible = true; if (!wallWas) { drawXRPanel(); App.menuWrist = true; } wallWas = true; return true; }
+  if (wallWas) { wallWas = false; uiMesh.scale.setScalar(1); uiMesh.visible = !App.menuHidden; } // leaving the garage: back to the wrist menu as it was
+  return false;
+}
 function wristMenu(left, head) {
+  if (wallMenu()) return;
   const on = App.menuWrist && uiMesh.visible && !App.menuHidden && !drag;
   const sc = App.menuWrist ? WRIST_SCALE : 1; if (uiMesh.scale.x !== sc) uiMesh.scale.setScalar(sc);
   if (!on) return;
@@ -3115,7 +3129,7 @@ function xrBodyTick(frame, dt) {
   }
   const session = xr ? renderer.xr.getSession() : null, ref = xr ? renderer.xr.getReferenceSpace() : null;
   if (!session || !ref || !frame) { wristBtn.visible = resetBtn.visible = false; handRigs[0].g.visible = handRigs[1].g.visible = false; return; }
-  if (App.menuHidden && uiMesh.visible && !driving) uiMesh.visible = false;
+  if (App.menuHidden && uiMesh.visible && !driving && !wallWas) uiMesh.visible = false;
   const showHands = driving ? !!(KBDrive.handsOn && KBDrive.handsOn()) : App.env === 'garage'; // racing full size: your hands in the car too
   let left = null, poke = null, right = null, pokeL = null, n = 0;
   for (const src of session.inputSources) {
@@ -3156,7 +3170,7 @@ function xrBodyTick(frame, dt) {
     const rt = resetTex[dr < 0.06 ? 1 : 0]; if (resetBtn.material.map !== rt) { resetBtn.material.map = rt; resetBtn.material.needsUpdate = true; }
   }
   if (!driving) wristMenu(left, head);
-  wristBtn.visible = !driving || !!left; // racing: only on your wrist, where you won't hit it by accident
+  wristBtn.visible = (!driving || !!left) && !wallWas; // racing: only on your wrist, where you won't hit it by accident; none in the garage, where the menu is on the wall
   if (!wristBtn.visible) return;
   if (left) {
     wristBtn.position.copy(left);
@@ -3191,7 +3205,7 @@ async function enterXR() {
     });
     App.placed = false; App.placing = false;
     App.menuHidden = true; uiMesh.visible = false; // starts hidden every time
-    setTimeout(() => { if (renderer.xr.isPresenting && App.menuHidden) toast('The menu is on your left wrist: point at MENU and click.', 6000); }, 4000);
+    setTimeout(() => { if (renderer.xr.isPresenting && App.menuHidden && !wallWas) toast('The menu is on your left wrist: point at MENU and click. In the garage it’s on the wall across from the car.', 6000); }, 4000);
     setTimeout(() => { if (renderer.xr.isPresenting) loadHang().catch(() => {}); }, 6000); // friends and invites work without joining a room first
     $('#xrBtn').textContent = 'Exit headset view';
     const settle = tries => { // the circuit table goes straight in front of you once the headset knows where you are
@@ -3470,6 +3484,7 @@ setPanels(true, !narrow()); // menu open on every screen size; on phones the ord
 /* ---- Drive mode (separate file, loaded on first use) ---- */
 window.KB = {
   joinDriveRace, carLOD,
+  wallMenuOn: () => wallWas,
   _vr: () => ({ wristBtn, resetBtn, handRigs, xtMesh, setMenuHidden, resetView }),
   THREE, App, $, store, toast, OF1, isoMs, iso, hexColor, lastLE, rr,
   scene, renderer, camera, modelGroup, realWorld, REAL, onLayer, sky, modelGround, FOG, BG,
@@ -3482,7 +3497,7 @@ const DRIVER_VER = '6';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '3', SCREEN_VER = '17';
+const TUT_VER = '4', SCREEN_VER = '18';
 (function loadTutorial() { // first-visit intro and the headset tour; the room screen in the garage
   const sc = document.createElement('script'); sc.src = 'tutorial.js?v=' + TUT_VER; sc.async = true; document.head.appendChild(sc);
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);

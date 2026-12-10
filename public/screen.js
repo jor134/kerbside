@@ -75,6 +75,9 @@
     const armed = performance.now() - S.unlockArm < 3000;
     b(474, 100, 200, S.lock ? (armed ? 'Press again to unlock' : '🔓 Unlock') : '🔒 Lock', toggleLock, !!S.lock);
     if (S.s && !S.lock) b(860, 100, 152, 'Stop', stop);
+    else if (!S.lock && !browsing() && window.KBUnlock && KBUnlock.label && KBUnlock.label()) { // not unlocked yet: buy (or start the free session) right here too
+      const UL = KBUnlock; b(686, 100, 326, UL.label(), () => { UL.buy().then(drawStrip); }, true);
+    }
     if (browsing() && !S.lock) { const who = busyOther() ? `${S.ctl.name || 'A friend'} is browsing` : 'Pinch the screen to click'; c.fillStyle = '#94A1A8'; c.font = '500 22px Barlow, sans-serif'; c.fillText(who, 686, 146, 166); }
     stripTex.needsUpdate = true;
   }
@@ -86,7 +89,7 @@
     const c = kbCv.getContext('2d'); S.kbHits = []; const b = (x, y, w, h, label, fn, hot) => button(c, S.kbHits, S.kbHover, x, y, w, h, label, fn, hot);
     c.clearRect(0, 0, 1024, 440); rr(c, 0, 0, 1024, 440, 18); c.fillStyle = 'rgba(20,24,27,.94)'; c.fill();
     rr(c, 12, 10, 1000, 56, 10); c.fillStyle = '#0d1114'; c.fill();
-    const hint = S.linkMode ? 'Type a stream link (.m3u8 or .mp4)…' : 'Type an address or a search…', shownField = S.field.length > 52 ? '…' + S.field.slice(-51) : S.field;
+    const hint = S.linkMode ? 'Type a stream link (.m3u8 or .mp4)…' : S.pageType ? 'Typing into the page: keys go straight into the box you tapped' : 'Type an address or a search…', shownField = S.field.length > 52 ? '…' + S.field.slice(-51) : S.field;
     c.fillStyle = S.field ? '#E9E6DF' : '#6E7A80'; c.font = '500 30px Barlow, sans-serif'; c.fillText((shownField || hint) + (S.field ? '▏' : ''), 26, 48);
     if (S.linkMode) { // typing a stream link to play on the screen
       KEYS.forEach((row, r) => row.forEach((k, i) => {
@@ -108,6 +111,15 @@
       b(12, 260, 330, 72, '★ Save this page', savePage, true);
       b(354, 260, 330, 72, 'Back to keyboard', () => { S.kbView = 'keys'; drawKb(); });
       c.fillStyle = '#94A1A8'; c.font = '500 22px Barlow, sans-serif'; c.fillText('Saved sites are kept on this device.', 700, 304);
+    } else if (S.pageType) { // typing straight into the box you tapped on the page: every key goes in as you press it
+      KEYS.forEach((row, r) => row.forEach((k, i) => {
+        const label = S.shift && k.length === 1 && /[a-z]/.test(k) ? k.toUpperCase() : k;
+        b(12 + i * 91, 74 + r * 74, 85, 66, label, () => pageKey(k), k === '⇧' && S.shift);
+      }));
+      b(12, 370, 250, 64, 'Search / address', () => { S.pageType = false; S.field = ''; drawKb(); });
+      b(270, 370, 330, 64, 'space', () => pageKey(' '));
+      b(608, 370, 200, 64, 'Tab ⇥', () => pageKey('Tab'));
+      b(816, 370, 196, 64, 'Enter ↵', () => pageKey('Enter'), true);
     } else {
       KEYS.forEach((row, r) => row.forEach((k, i) => {
         const label = S.shift && k.length === 1 && /[a-z]/.test(k) ? k.toUpperCase() : k;
@@ -116,7 +128,7 @@
       b(12, 370, 150, 64, 'Sites', () => { S.kbView = 'sites'; drawKb(); });
       b(170, 370, 330, 64, 'space', () => key(' '));
       b(508, 370, 110, 64, '.com', () => { S.field += '.com'; drawKb(); });
-      b(626, 370, 200, 64, 'Type on page', typeOnPage);
+      b(626, 370, 200, 64, 'Type on page', () => { if (S.field) typeOnPage(); else { S.pageType = true; drawKb(); } }); // empty: switch to typing straight into the page
       b(834, 370, 178, 64, 'Go', () => go(S.field), true);
     }
     kbTex.needsUpdate = true;
@@ -289,6 +301,31 @@
     else { S.field += S.shift && /[a-z]/.test(k) ? k.toUpperCase() : k; S.shift = false; }
     drawKb();
   }
+  function pageKey(k) { // one key straight into the page (page typing mode); S.field echoes what was typed
+    if (!S.hb || !claim()) return;
+    let ch = k;
+    if (k === '⇧') { S.shift = !S.shift; drawKb(); return; }
+    if (k === '⌫') ch = 'Backspace';
+    else if (k.length === 1) { ch = S.shift && /[a-z]/.test(k) ? k.toUpperCase() : k; S.shift = false; }
+    try { S.hb.sendEvent({ type: 'keydown', key: ch }); S.hb.sendEvent({ type: 'keyup', key: ch }); } catch (e) { }
+    if (ch === 'Backspace') S.field = S.field.slice(0, -1); else if (ch === 'Enter' || ch === 'Tab') S.field = ''; else if (ch.length === 1) S.field += ch;
+    drawKb();
+  }
+  // The page asked for typing (you tapped a text box on it): the cloud browser's player takes focus, which would pop up
+  // the headset's own keyboard (and what you typed there went nowhere). Drop that focus and open our keyboard instead,
+  // typing straight into the page.
+  function pageWantsTyping() {
+    if (!S.hb || S.lock || S.linkMode) return;
+    const first = !S.pageType || !S.kbOpen;
+    S.pageType = true; S.kbOpen = true; S.kbView = 'keys'; S.field = ''; drawKb(); drawStrip();
+    if (first) toast('Type on the keyboard under the screen: it goes straight into the box you tapped.', 4500);
+    window.KBLog && KBLog('room browser: the page asked for typing');
+  }
+  document.addEventListener('focusin', e => {
+    const div = S.hbDiv; if (!div || !e.target || !div.contains(e.target)) return;
+    try { e.target.blur(); } catch (er) { }
+    if (renderer.xr.isPresenting) pageWantsTyping();
+  }, true);
   function typeOnPage() { // types the field into whatever box is selected on the page, then presses Enter
     const t = S.field; if (!S.hb || !claim()) return;
     for (const ch of t) { S.hb.sendEvent({ type: 'keydown', key: ch }); S.hb.sendEvent({ type: 'keyup', key: ch }); }

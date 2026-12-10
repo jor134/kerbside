@@ -39,6 +39,10 @@ const STRAIGHT = 440, HALF = 270; // metres of pit lane either side of your gara
 const SPAN = { lo: -HALF, hi: HALF }; // where cars show along the straight: Spa's straight runs 210 m one way and 135 m the other (models/track/spa.glb)
 let trackY = () => -0.02; // the track's height under a car on the straight (Spa's isn't quite level)
 const Z = { work: Dfront - 2.6, fast: Dfront - 7.3, wall: Dfront - 10.5, track: Dfront - 18 }; // lanes, wall and track centre lines
+// The wall across from the parked car (the left wall, facing into the garage): the menu in the middle (index.html puts it
+// there with wallMenuPose), the news board towards the back, the race bar and the Race button towards the pit lane.
+// Everything here is in reach of one place, so pointing across the garage can't land on the wrong panel.
+const WALL = { x: -W / 2 + 0.17, /* clear of the wall's panel seams (they stand 14 cm out) */ menuZ: -1.7, menuY: 1.5, menuScale: 1.8, nbZ: 0.75, nbY: 1.62, nbW: 2.4, rbZ: -4.05, rbY: 1.86, rbW: 2.4, goZ: -4.05, goY: 1.32 };
 const STAND = { floor: 1.1, screenY: 3.32, feetZ: Dfront - 10.5 + 0.75 }; // pitwall platform height, screen height, where you stand
 const teamMats = [];
 function box(g, w, h, d, x, y, z, mat, ry) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); if (ry) m.rotation.y = ry; g.add(m); return m; }
@@ -192,7 +196,7 @@ function build() {
   bake(G, keep);
   const casino = buildCasino(); G.add(casino.group); // added after baking: it's switched on and off
   const carUI = buildCarUI(); G.add(carUI.group);
-  const raceBar = buildRaceBar(); G.add(raceBar.mesh);
+  const raceBar = buildRaceBar(); G.add(raceBar.mesh); raceBar.go = buildRaceGo(); G.add(raceBar.go.mesh);
   const newsBoard = buildNewsBoard(); G.add(newsBoard.mesh);
   G.traverse(o => { if (o.material) [].concat(o.material).forEach(outsideWindow); });
   loadSpa(G, plain);
@@ -480,10 +484,25 @@ function buildCarUI() {
 const car = { list: [], i: 0, bots: true, hover: null, tab: 'race' };
 /* Race buttons under the garage's front screens: go live, or pick a past session and play it back, without the menu. */
 const RBW = 1600, RBH = 224;
+// a big Race button under the race bar: takes you to your car, with the race menu above the halo
+function buildRaceGo() {
+  const cv = document.createElement('canvas'); cv.width = 720; cv.height = 180; const tex = new THREE.CanvasTexture(cv);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+  mesh.position.set(WALL.x, WALL.goY, WALL.goZ); mesh.rotation.y = Math.PI / 2;
+  return { mesh, cv, tex, hot: null };
+}
+function drawRaceGo(hot) {
+  const R = built.raceBar.go; if (R.hot === hot) return; R.hot = hot;
+  const c = R.cv.getContext('2d'); c.clearRect(0, 0, 720, 180);
+  KB.rr(c, 0, 0, 720, 180, 30); c.fillStyle = hot ? '#E0453B' : '#D2342B'; c.fill(); if (hot) { c.strokeStyle = '#E9E6DF'; c.lineWidth = 8; c.stroke(); }
+  c.fillStyle = '#fff'; c.font = '700 84px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('🏁 Race', 360, 94, 680); R.tex.needsUpdate = true;
+}
+function raceGoHit(c) { const m = built.raceBar.go.mesh; if (!m.visible) return false; KB.rayFrom(c); return !!KB.raycaster.intersectObject(m, false)[0]; }
 function buildRaceBar() {
   const cv = document.createElement('canvas'); cv.width = RBW; cv.height = RBH; const tex = new THREE.CanvasTexture(cv);
-  const w = 3.9, mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * RBH / RBW), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
-  mesh.position.set(-2.0, 2.13, -3.1); mesh.rotation.x = 0.12; // under the timing and track screens, tipped towards you
+  const w = WALL.rbW, mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * RBH / RBW), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+  mesh.position.set(WALL.x, WALL.rbY, WALL.rbZ); mesh.rotation.y = Math.PI / 2; // on the wall across from the car, nearest the pit lane
   return { mesh, cv, tex, hits: [], sig: '' };
 }
 const rb = { i: -1, hover: null, loading: false };
@@ -507,7 +526,6 @@ function drawRaceBar(force) {
   const name = cur ? `${cur.circuit_short_name || cur.location} · ${cur.session_name} · ${new Date(cur.date_start).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : (rb.loading ? 'Loading races…' : 'No past sessions yet');
   c.fillStyle = '#E9E6DF'; c.font = '600 40px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(name, 786, 58, 520);
   btn(1058, 90, '▶', false, () => { if (list.length) rb.i = (rb.i + 1) % list.length; });
-  btn(1500, 86, '✕', false, () => setFolded('race', true));
   btn(1164, 322, 'Watch replay', false, () => { if (!cur || !KB.Replay) return; KB.Replay.load(cur); KB.toast('Loading ' + (cur.circuit_short_name || cur.location) + ' · ' + cur.session_name + '…', 4000); });
   // second row: playback for a replay, the delay for live timing
   const y2 = 122; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -540,12 +558,11 @@ function drawTab(B, W, H, label, k, hover) {
 }
 function raceBarHit(c) { const B = built.raceBar; if (!B.mesh.visible) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(B.mesh, false)[0]; return h && h.uv ? { x: h.uv.x * RBW, y: (1 - h.uv.y) * RBH } : null; }
 function updateRaceBar() {
-  const B = built.raceBar; B.mesh.visible = App.env === 'garage' && renderer.xr.isPresenting && !(window.KBDrive && KBDrive.active);
+  const B = built.raceBar; B.mesh.visible = B.go.mesh.visible = App.env === 'garage' && renderer.xr.isPresenting && !(window.KBDrive && KBDrive.active) && !inCar();
   if (!B.mesh.visible) return;
+  { let h = false; for (const c of KB.controllers) if (raceGoHit(c)) { h = true; break; } drawRaceGo(h); }
   if (!rbSessions().length && !rb.loading && KB.loadSessionList) { rb.loading = true; KB.loadSessionList(new Date().getFullYear()).catch(() => {}).then(() => { rb.loading = false; rb.i = -1; }); }
   let hv = null; for (const c of KB.controllers) { const p = raceBarHit(c); if (p) { hv = p; break; } } rb.hover = hv;
-  if (B.mesh.scale.x !== (folded.race ? 0.3 : 1)) B.mesh.scale.setScalar(folded.race ? 0.3 : 1);
-  if (folded.race) { drawTab(B, RBW, RBH, 'Show race buttons', 'race', !!hv); return; }
   drawRaceBar();
 }
 /* News board and feedback, under the right-hand garage screens (the race buttons are under the left ones).
@@ -578,8 +595,8 @@ const NBW = 1600, NBH = 400, NB_ROWS = ['QWERTYUIOP', 'ASDFGHJKL\'', 'ZXCVBNM,.?
 const nb = { mode: 'news', topic: 'idea', text: '', hover: null, sending: false, note: '' };
 function buildNewsBoard() {
   const cv = document.createElement('canvas'); cv.width = NBW; cv.height = NBH; const tex = new THREE.CanvasTexture(cv);
-  const w = 3.9, mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * NBH / NBW), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
-  mesh.position.set(2.0, 2.0, -3.1); mesh.rotation.x = 0.12; // under the camera and weather screens, tipped towards you
+  const w = WALL.nbW, mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * NBH / NBW), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+  mesh.position.set(WALL.x, WALL.nbY, WALL.nbZ); mesh.rotation.y = Math.PI / 2; // on the wall across from the car, towards the back
   return { mesh, cv, tex, hits: [], sig: '' };
 }
 function sendFeedback() {
@@ -616,7 +633,6 @@ function drawNewsBoard(force) {
       if (ly <= y + 126) c.fillText(line, x, ly);
     });
     btn(1200, 24, 290, 100, 'Send feedback', true, () => { nb.mode = 'form'; nb.note = ''; }, 42);
-    btn(1502, 24, 76, 100, '✕', false, () => setFolded('news', true), 40);
     if (DISCORD_URL) btn(1200, 134, 378, 88, 'Join our Discord', false, openDiscord, 38);
     btn(1200, 232, 378, 88, '★ Review PitSide', false, openStore, 38);
     c.fillStyle = '#94A1A8'; c.font = '500 23px Barlow, sans-serif'; c.textAlign = 'center';
@@ -642,11 +658,9 @@ function drawNewsBoard(force) {
 }
 function newsHit(c) { const B = built.newsBoard; if (!B.mesh.visible) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(B.mesh, false)[0]; return h && h.uv ? { x: h.uv.x * NBW, y: (1 - h.uv.y) * NBH } : null; }
 function updateNewsBoard() {
-  const B = built.newsBoard; B.mesh.visible = App.env === 'garage' && renderer.xr.isPresenting && !(window.KBDrive && KBDrive.active);
+  const B = built.newsBoard; B.mesh.visible = App.env === 'garage' && renderer.xr.isPresenting && !(window.KBDrive && KBDrive.active) && !inCar();
   if (!B.mesh.visible) return;
   let hv = null; for (const c of KB.controllers) { const p = newsHit(c); if (p) { hv = p; break; } } nb.hover = hv;
-  if (B.mesh.scale.x !== (folded.news ? 0.3 : 1)) B.mesh.scale.setScalar(folded.news ? 0.3 : 1);
-  if (folded.news) { drawTab(B, NBW, NBH, 'Show news', 'news', !!hv); return; }
   drawNewsBoard();
 }
 const inCar = () => !!(spot && spot.car);
@@ -746,6 +760,7 @@ function drawCarPanel() {
 function carPanelHit(c) { const U = built.carUI; if (!U.panel.visible) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(U.panel, false)[0]; return h && h.uv ? { x: h.uv.x * CPW, y: (1 - h.uv.y) * CPH } : null; }
 function uiSelect(c) { // clicks on the garage's own controls: the race buttons, the car's panel, the car
   if (built && built.newsBoard.mesh.visible) { const p = newsHit(c); if (p) { const b = built.newsBoard.hits.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h); if (b) { b.fn(); if (!folded.news) drawNewsBoard(true); } return true; } }
+  if (built && built.raceBar.go.mesh.visible && raceGoHit(c)) { getInCar(); return true; }
   if (built && built.raceBar.mesh.visible) { const p = raceBarHit(c); if (p) { const b = built.raceBar.hits.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h); if (b) { b.fn(); if (!folded.race) drawRaceBar(true); } return true; } }
   return carSelect(c);
 }
@@ -1224,7 +1239,16 @@ function frame(dt) {
 }
 function sessionEnded() { TURN = null; win.placed = false; frozenYaw = null; lastAnchor.set(1e9, 0, 0); App.placingWindow = false; OFF = null; BASE = null; offFor = null; settle = 0; }
 
-window.KBGarage = { frame, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
+const _wq = new THREE.Quaternion(), _wy = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+// puts an object (the headset menu) on the garage wall, facing into the garage; false if there's no garage yet
+function wallMenuPose(o) {
+  if (!built) return false;
+  built.G.updateMatrixWorld();
+  o.position.set(WALL.x - 0.01, WALL.menuY, WALL.menuZ).applyMatrix4(built.G.matrixWorld);
+  built.G.getWorldQuaternion(_wq); o.quaternion.copy(_wq).multiply(_wy); o.scale.setScalar(WALL.menuScale);
+  return true;
+}
+window.KBGarage = { frame, wallMenuPose, look: () => look_, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
   recenterCar: () => { if (!inCar()) return; setSpot(seatSpotInCar()); if (built) built.carUI.anchor = null; },
   carDbg: () => { if (!built) return 'not built'; const P = built.carUI.panel, h = KB.xrHead(); return `in car ${inCar()} · shown ${carShown()} · panel ${P.visible ? 'on' : 'off'} in scene ${!!P.parent} · ${P.position.distanceTo(h).toFixed(2)} m from you`; },
   setLook, look: () => look_, seatAt, carSelect, uiSelect, inCar, getOutOfCar, seated: () => spot && spot.seat != null ? spot.seat : -1,
