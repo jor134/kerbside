@@ -503,11 +503,12 @@ function drawRaceBar(force) {
     hits.push({ x, y, w, h: 84, fn });
   };
   btn(14, 300, live ? '● Live: on' : '● Go live', live, () => { if (KB.showSource) KB.showSource('live'); if (KB.Live && KB.Live.connect) KB.Live.connect(); });
-  btn(332, 110, '◀', false, () => { if (list.length) rb.i = (rb.i - 1 + list.length) % list.length; });
+  btn(332, 90, '◀', false, () => { if (list.length) rb.i = (rb.i - 1 + list.length) % list.length; });
   const name = cur ? `${cur.circuit_short_name || cur.location} · ${cur.session_name} · ${new Date(cur.date_start).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : (rb.loading ? 'Loading races…' : 'No past sessions yet');
-  c.fillStyle = '#E9E6DF'; c.font = '600 40px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(name, 905, 58, 660);
-  btn(1250, 110, '▶', false, () => { if (list.length) rb.i = (rb.i + 1) % list.length; });
-  btn(1372, 214, 'Watch replay', false, () => { if (!cur || !KB.Replay) return; KB.Replay.load(cur); KB.toast('Loading ' + (cur.circuit_short_name || cur.location) + ' · ' + cur.session_name + '…', 4000); });
+  c.fillStyle = '#E9E6DF'; c.font = '600 40px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(name, 786, 58, 520);
+  btn(1058, 90, '▶', false, () => { if (list.length) rb.i = (rb.i + 1) % list.length; });
+  btn(1500, 86, '✕', false, () => setFolded('race', true));
+  btn(1164, 322, 'Watch replay', false, () => { if (!cur || !KB.Replay) return; KB.Replay.load(cur); KB.toast('Loading ' + (cur.circuit_short_name || cur.location) + ' · ' + cur.session_name + '…', 4000); });
   // second row: playback for a replay, the delay for live timing
   const y2 = 122; c.textAlign = 'center'; c.textBaseline = 'middle';
   if (rp) {
@@ -526,12 +527,25 @@ function drawRaceBar(force) {
   } else { c.fillStyle = '#94A1A8'; c.font = '500 34px Barlow'; c.fillText('Go live, or pick a session and press Watch replay', RBW / 2, y2 + 44); }
   c.textAlign = 'left'; c.textBaseline = 'alphabetic'; B.tex.needsUpdate = true;
 }
+/* The race buttons and the news board can be folded away to a small tab (✕), and opened again from it. Remembered per headset. */
+const folded = (() => { try { return JSON.parse(localStorage.getItem('kerbside:garage:folded') || '{}'); } catch (e) { return {}; } })();
+function setFolded(k, on) { folded[k] = !!on; try { localStorage.setItem('kerbside:garage:folded', JSON.stringify(folded)); } catch (e) { } const B = k === 'race' ? built.raceBar : built.newsBoard; B.sig = ''; B.mesh.scale.setScalar(on ? 0.3 : 1); }
+// a folded board: its whole canvas becomes one "Show …" tab (the mesh is shrunk to 30%, so the tab sits where the board was)
+function drawTab(B, W, H, label, k, hover) {
+  const sig = 'tab|' + label + '|' + !!hover; if (B.sig === sig) return; B.sig = sig;
+  const c = B.cv.getContext('2d'); c.clearRect(0, 0, W, H); KB.rr(c, 0, 0, W, H, 60); c.fillStyle = hover ? '#46525A' : 'rgba(14,18,21,.92)'; c.fill();
+  c.strokeStyle = '#D2342B'; c.lineWidth = 10; c.stroke();
+  c.fillStyle = '#E9E6DF'; c.font = `700 ${Math.round(H * 0.55)}px "Barlow Condensed", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, W / 2, H / 2 + 4, W - 60);
+  c.textAlign = 'left'; c.textBaseline = 'alphabetic'; B.hits = [{ x: 0, y: 0, w: W, h: H, fn: () => setFolded(k, false) }]; B.tex.needsUpdate = true;
+}
 function raceBarHit(c) { const B = built.raceBar; if (!B.mesh.visible) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(B.mesh, false)[0]; return h && h.uv ? { x: h.uv.x * RBW, y: (1 - h.uv.y) * RBH } : null; }
 function updateRaceBar() {
   const B = built.raceBar; B.mesh.visible = App.env === 'garage' && renderer.xr.isPresenting && !(window.KBDrive && KBDrive.active);
   if (!B.mesh.visible) return;
   if (!rbSessions().length && !rb.loading && KB.loadSessionList) { rb.loading = true; KB.loadSessionList(new Date().getFullYear()).catch(() => {}).then(() => { rb.loading = false; rb.i = -1; }); }
   let hv = null; for (const c of KB.controllers) { const p = raceBarHit(c); if (p) { hv = p; break; } } rb.hover = hv;
+  if (B.mesh.scale.x !== (folded.race ? 0.3 : 1)) B.mesh.scale.setScalar(folded.race ? 0.3 : 1);
+  if (folded.race) { drawTab(B, RBW, RBH, 'Show race buttons', 'race', !!hv); return; }
   drawRaceBar();
 }
 /* News board and feedback, under the right-hand garage screens (the race buttons are under the left ones).
@@ -545,6 +559,13 @@ const NEWS = [
   { to: NT('2027-01-31T00:00:00-05:00'), head: 'JUST ADDED', text: 'Bot levels (Beginner, Amateur, Pro), optional wheelspin and lock-ups, and get-in-your-car race starts.' },
   { to: NT('2027-02-28T00:00:00-05:00'), head: 'ON THE WAY', text: 'Smoother racing, better performance and more for the garage. Tell us what you want next.' }
 ];
+// The studio Discord's invite (the Join our Discord button shows only when this is set). Opens in its own window beside the
+// game while the press still counts as yours; VR keeps running.
+const DISCORD_URL = '';
+function openDiscord() {
+  let w = null; try { w = window.open(DISCORD_URL, '_blank'); if (w) w.opener = null; } catch (e) { }
+  KB.toast(w ? 'Discord is opening in its own window: PitSide keeps running.' : 'Open ' + DISCORD_URL.replace(/^https?:\/\//, '') + ' on your phone.', 6000);
+}
 const NBW = 1600, NBH = 400, NB_ROWS = ['QWERTYUIOP', 'ASDFGHJKL\'', 'ZXCVBNM,.?'];
 const nb = { mode: 'news', topic: 'idea', text: '', hover: null, sending: false, note: '' };
 function buildNewsBoard() {
@@ -586,10 +607,12 @@ function drawNewsBoard(force) {
       let line = '', ly = y + 62; for (const word of n.text.split(' ')) { const t = line ? line + ' ' + word : word; if (c.measureText(t).width > 550 && line) { c.fillText(line, x, ly); line = word; ly += 32; if (ly > y + 126) break; } else line = t; }
       if (ly <= y + 126) c.fillText(line, x, ly);
     });
-    btn(1200, 40, 372, 150, 'Send feedback', true, () => { nb.mode = 'form'; nb.note = ''; }, 46);
-    c.fillStyle = '#94A1A8'; c.font = '500 24px Barlow, sans-serif'; c.textAlign = 'center';
-    c.fillText('Bugs, ideas, requests:', 1386, 236); c.fillText('they go straight to the studio.', 1386, 268);
-    c.fillText('Enjoying PitSide? Please leave', 1386, 324); c.fillText('a review in the Meta Horizon Store.', 1386, 356); c.textAlign = 'left';
+    btn(1200, 24, 290, 100, 'Send feedback', true, () => { nb.mode = 'form'; nb.note = ''; }, 42);
+    btn(1502, 24, 76, 100, '✕', false, () => setFolded('news', true), 40);
+    if (DISCORD_URL) btn(1200, 138, 378, 100, 'Join our Discord', false, openDiscord, 40);
+    c.fillStyle = '#94A1A8'; c.font = '500 23px Barlow, sans-serif'; c.textAlign = 'center';
+    c.fillText(DISCORD_URL ? 'Help, bug reports, ideas and friends to race.' : 'Bugs, ideas, requests: straight to the studio.', 1389, 284, 380);
+    c.fillText('Enjoying PitSide? Please leave', 1389, 330); c.fillText('a review in the Meta Horizon Store.', 1389, 362); c.textAlign = 'left';
   } else {
     [['bug', 'Bug'], ['idea', 'Idea'], ['request', 'Request'], ['other', 'Other']].forEach(([k, l], i) => btn(24 + i * 170, 20, 158, 62, l, nb.topic === k, () => { nb.topic = k; }, 34));
     btn(1196, 20, 186, 62, nb.sending ? 'Sending…' : 'Send', nb.text.trim().length >= 3, sendFeedback, 36);
@@ -614,6 +637,8 @@ function updateNewsBoard() {
   const B = built.newsBoard; B.mesh.visible = App.env === 'garage' && renderer.xr.isPresenting && !(window.KBDrive && KBDrive.active);
   if (!B.mesh.visible) return;
   let hv = null; for (const c of KB.controllers) { const p = newsHit(c); if (p) { hv = p; break; } } nb.hover = hv;
+  if (B.mesh.scale.x !== (folded.news ? 0.3 : 1)) B.mesh.scale.setScalar(folded.news ? 0.3 : 1);
+  if (folded.news) { drawTab(B, NBW, NBH, 'Show news', 'news', !!hv); return; }
   drawNewsBoard();
 }
 const inCar = () => !!(spot && spot.car);
@@ -712,8 +737,8 @@ function drawCarPanel() {
 }
 function carPanelHit(c) { const U = built.carUI; if (!U.panel.visible) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(U.panel, false)[0]; return h && h.uv ? { x: h.uv.x * CPW, y: (1 - h.uv.y) * CPH } : null; }
 function uiSelect(c) { // clicks on the garage's own controls: the race buttons, the car's panel, the car
-  if (built && built.newsBoard.mesh.visible) { const p = newsHit(c); if (p) { const b = built.newsBoard.hits.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h); if (b) { b.fn(); drawNewsBoard(true); } return true; } }
-  if (built && built.raceBar.mesh.visible) { const p = raceBarHit(c); if (p) { const b = built.raceBar.hits.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h); if (b) { b.fn(); drawRaceBar(true); } return true; } }
+  if (built && built.newsBoard.mesh.visible) { const p = newsHit(c); if (p) { const b = built.newsBoard.hits.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h); if (b) { b.fn(); if (!folded.news) drawNewsBoard(true); } return true; } }
+  if (built && built.raceBar.mesh.visible) { const p = raceBarHit(c); if (p) { const b = built.raceBar.hits.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h); if (b) { b.fn(); if (!folded.race) drawRaceBar(true); } return true; } }
   return carSelect(c);
 }
 function carSelect(c) { // clicks: the panel while you're in the car, or the car itself to get in
