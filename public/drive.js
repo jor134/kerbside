@@ -1447,7 +1447,7 @@ function raceFriends() {
 // so Meta's purchase window can open straight away.
 function needRacePass() {
   if (!window.KB_RACE_PAID) return false;
-  const U = window.KBUnlock; if (!U || (U.unlocked && U.unlocked())) return false;
+  const U = window.KBUnlock; if (!U || (U.unlocked && U.unlocked()) || U.devicePurchase) return false; // a purchase Meta's window took counts for racing even before Meta's server confirms it
   toast('Racing is part of PitSide Pass' + (U.price ? ' (' + U.price + ')' : '') + ', with the room screen. Opening the store…', 6000);
   if (U.buy) U.buy().then(ok => { if (ok) toast('Thanks! PitSide Pass is unlocked: racing and the room screen are yours.', 6000); }).catch(() => {});
   return true;

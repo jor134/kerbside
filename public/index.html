@@ -6,7 +6,7 @@
 <title>PitSide</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
-<script src="boot.js?v=6"></script><script src="unlock.js?v=14" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
+<script src="boot.js?v=6"></script><script src="unlock.js?v=15" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -3325,8 +3325,8 @@ const TUT_VER = '3', SCREEN_VER = '17';
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
 })();
 // PitSide Pass: set to true to make every race need the add-on (src: drive.js needRacePass). Off until Meta's store sells it.
-window.KB_RACE_PAID = false;
-const DRIVE_VER = '40'; // bump whenever drive.js changes, so devices don't keep an old copy
+window.KB_RACE_PAID = true;
+const DRIVE_VER = '41'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

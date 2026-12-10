@@ -84,10 +84,10 @@ window.KBUnlock = (() => {
   U.buy = async () => {
     if (U.devicePurchase && !U.owned) { // already bought: don't charge again, just ask Meta again and say what it said
       await refresh();
-      toastU(U.owned ? 'Room screen unlocked. Thanks!' : 'Your purchase is on this headset, but Meta’s server hasn’t confirmed it yet (' + (U.check || U.err || 'no answer') + '). Send this to brecciastudiogames@gmail.com if it lasts.');
+      toastU(U.owned ? 'PitSide Pass unlocked: racing and the room screen are yours. Thanks!' : 'Your purchase is on this headset, but Meta’s server hasn’t confirmed it yet (' + (U.check || U.err || 'no answer') + '). Send this to brecciastudiogames@gmail.com if it lasts.');
       return U.owned;
     }
-    if (!U.svc || typeof PaymentRequest !== 'function') { toastU('Buying the room screen works in the PitSide app from the Meta Horizon Store.'); return false; }
+    if (!U.svc || typeof PaymentRequest !== 'function') { toastU('Buying PitSide Pass works in the PitSide app from the Meta Horizon Store.'); return false; }
     try {
       const req = new PaymentRequest([{ supportedMethods: BILLING, data: { sku: SKU } }], { total: { label: 'Total', amount: { currency: 'USD', value: '0' } } }); // Meta sets the price
       const res = await req.show(); await res.complete('success');
@@ -100,7 +100,7 @@ window.KBUnlock = (() => {
     }
     { const had = U.token; await readPurchase(); if (!U.token && had) U.token = had; }
     for (let i = 0; i < 6 && !U.owned; i++) { await refresh(); if (!U.owned) await new Promise(r => setTimeout(r, 2500)); } // Meta can take a few seconds to record it
-    if (U.owned) { toastU('Room screen unlocked. Thanks!'); return true; }
+    if (U.owned) { toastU('PitSide Pass unlocked: racing and the room screen are yours. Thanks!'); return true; }
     toastU(U.uid ? 'Meta hasn’t confirmed the purchase yet. Try again in a minute.' : 'Purchase made, but the app can’t see your Meta account yet, so it can’t confirm it. It will unlock once that’s sorted; you won’t be charged twice.'); return false;
   };
   // the room said no: why, and what to do
@@ -108,7 +108,7 @@ window.KBUnlock = (() => {
     const msg = why === 'busy' ? 'The room browser is at its limit for today. Links and screen sharing still work; try the browser again tomorrow.'
       : why === 'cap' ? 'That’s 3 hours of the room browser today. Links and screen sharing still work; the browser is back tomorrow.'
       : why === 'trial-over' ? 'Your free session of the room screen is over. Unlock it for ' + U.price + ' from the menu (Unlock on the Screen row).'
-        : 'The room screen is part of the unlock (' + U.price + '): Unlock on the Screen row of the menu.';
+        : 'The room screen is part of PitSide Pass (' + U.price + '): Unlock on the Screen row of the menu.';
     const dbg = window.KB && KB.App && KB.App.debug;
     window.KBLog && KBLog('unlock refused (' + why + '): ' + U.status());
     toastU(dbg ? msg + '\n[debug] ' + U.status() : msg); refresh();
