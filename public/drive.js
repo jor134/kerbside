@@ -376,6 +376,19 @@ function dropMeshes(ent) {
   ent.model = ent.real = ent.label = null;
 }
 const fullSizeXR = () => renderer.xr.isPresenting && D.view !== 'rc';
+// Friends' cars online don't send their steering, so their front wheels are worked out from how the car is turning:
+// at speed v, turning at r radians a second needs the wheels at atan(r x wheelbase / v). Smoothed, and held still below
+// walking pace, where the estimate is mostly noise.
+function estimateWheels(e) {
+  const t = performance.now() / 1000, prev = e._wPrev;
+  e._wPrev = { t, x: e.x, z: e.z, h: e.h };
+  if (!prev || !e.live) return;
+  const dt = t - prev.t; if (dt <= 0.001 || dt > 0.5) return;
+  const v = Math.hypot(e.x - prev.x, e.z - prev.z) / dt;
+  let want = e.wheelA || 0;
+  if (v > 2) { const r = -wrapA(e.h - prev.h) / dt; want = -Math.atan(r * 3.6 / v); want = Math.max(-0.45, Math.min(0.45, want)); }
+  e.wheelA = (e.wheelA || 0) + (want - (e.wheelA || 0)) * Math.min(1, dt * 8);
+}
 function placeMesh(ent, x, y, z, h, visible) {
   if (!ent.model) return;
   ent.model.visible = ent.real.visible = visible;
@@ -1842,7 +1855,7 @@ function frame(dt, xrFrame) {
       } else placeMesh(D.ownGhostEnt, 0, 0, 0, 0, false);
     }
     for (const a of D.ais) placeMesh(a, a.x, a.y, a.z, a.h, true);
-    for (const r of D.remotes.values()) { r.live = Net.interp(r); placeMesh(r, r.x, r.y, r.z, r.h, r.live); }
+    for (const r of D.remotes.values()) { r.live = Net.interp(r); estimateWheels(r); placeMesh(r, r.x, r.y, r.z, r.h, r.live); }
     const p = D.player;
     placeMesh(p, p.x, p.y, p.z, p.h, true);
     // the bots and friends around you, heard where they are
