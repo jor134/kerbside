@@ -1188,7 +1188,7 @@ function clearSatellite() {
   SAT.gen++;
   if (SAT.mesh) { modelGroup.remove(SAT.mesh); realWorld.remove(SAT.realMesh); SAT.mesh.geometry.dispose(); SAT.tex.dispose(); SAT.mesh.material.dispose(); }
   if (SAT.skirt) { modelGroup.remove(SAT.skirt); SAT.skirt.geometry.dispose(); SAT.skirt = null; }
-  if (SAT.trees) { for (const m of SAT.trees) { realWorld.remove(m); m.geometry.dispose(); } SAT.trees = null; }
+  if (SAT.trees) { for (const m of SAT.trees) { realWorld.remove(m); m.geometry.dispose(); } for (const m of SAT.treesModel || []) modelGroup.remove(m); SAT.trees = SAT.treesModel = null; }
   SAT.mesh = SAT.realMesh = SAT.tex = null; SAT.failed = false; applyTrackVis();
   if (slab) slab.material[2] = slabMat;
   setAttrib('');
@@ -1203,6 +1203,7 @@ function placeSat() {
   const off = real ? 0 : -tr.extent * TABLE_GAP.ground; // satellite ground sits just under the drawn track
   SAT.mesh.position.y = off;
   SAT.mesh.visible = !(App.view === 'trackside' && !App.sky);
+  for (const m of SAT.treesModel || []) m.visible = real && SAT.mesh.visible; // full size only: no trees on the tabletop
   if (slab) slab.material[2] = SAT.mesh.visible ? noTopMat : slabMat; // the map covers the table: no green top under it to flicker through
   if (SAT.skirt) {
     SAT.skirt.visible = !real;
@@ -1470,7 +1471,11 @@ function plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0) {
     crowns.instanceMatrix.needsUpdate = true; SAT.trees.push(crowns);
   });
   trunks.count = t; trunks.instanceMatrix.needsUpdate = true;
+  // the headset's full-size race view is the model group at life size (layer 0); flat-screen cameras see realWorld (REAL).
+  // Each tree mesh goes in both, sharing geometry and positions; on the tabletop the model copies are hidden (placeSat).
+  SAT.treesModel = SAT.trees.map(m => { const c = new THREE.InstancedMesh(m.geometry, m.material, m.count); c.instanceMatrix = m.instanceMatrix; c.count = m.count; c.frustumCulled = false; modelGroup.add(c); return c; });
   for (const m of SAT.trees) { m.frustumCulled = false; onLayer(m, REAL); realWorld.add(m); }
+  placeSat();
   KBLog('trees: ' + t + ' planted from the satellite photo (' + sw + 'x' + sh + ' px read)');
 }
 
