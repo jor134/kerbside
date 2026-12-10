@@ -6,7 +6,7 @@
 <title>PitSide</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
-<script src="boot.js?v=6"></script><script src="unlock.js?v=15" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
+<script src="boot.js?v=6"></script><script src="unlock.js?v=16" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -2418,13 +2418,21 @@ function drawXRPanel() {
   btn(762, y6, 110, '⟲ Turn', false, () => turn(-1)); btn(882, y6, 110, 'Turn ⟳', false, () => turn(1));
   // the room screen on the garage wall: a cloud browser, a stream link (typed or pasted), or a shared tab
   const y7 = 1096, sc = window.KBScreen, onNow = sc && sc.state && sc.state(), mode = onNow && onNow.mode;
+  if (typeof window.restoreArmed !== 'number') window.restoreArmed = 0;
   const UL = window.KBUnlock, buyLabel = UL && UL.label && UL.label();
   if (buyLabel) { // not unlocked yet: the unlock (or the free session) comes first on the row
-    btn(32, y7, 236, buyLabel, false, () => { UL.buy().then(() => { App.uiDirty = true; }); });
-    btn(278, y7, 170, '🌐 Browser', mode === 'browser', () => screenFromHeadset(k => k.openBrowser()));
-    btn(458, y7, 180, '⌨ Type a link', !!(sc && sc.linkOpen && sc.linkOpen()), () => screenFromHeadset(k => k.typeLink()));
-    btn(648, y7, 160, 'Paste link', mode === 'link', () => screenFromHeadset(k => k.pasteLink()));
-    btn(818, y7, 174, mode === 'share' && window.KBHang && KBHang.sharing && KBHang.sharing() ? 'Stop sharing' : 'Share screen', mode === 'share', () => screenFromHeadset(k => k.share()));
+    btn(32, y7, 200, buyLabel, false, () => { UL.buy().then(() => { App.uiDirty = true; }); });
+    // already paid but still locked: restore (tap twice, so a curious tap doesn't do it)
+    const armed = window.restoreArmed && performance.now() - window.restoreArmed < 4000;
+    btn(242, y7, 120, armed ? 'Tap: I paid' : 'Restore', armed, () => {
+      if (!armed) { window.restoreArmed = performance.now(); toast('Already bought PitSide Pass? Tap Restore again to unlock it on this headset.', 4000); setTimeout(() => { App.uiDirty = true; }, 4100); }
+      else { window.restoreArmed = 0; UL.restore && UL.restore().then(() => { App.uiDirty = true; }); }
+      App.uiDirty = true;
+    });
+    btn(372, y7, 140, '🌐 Browser', mode === 'browser', () => screenFromHeadset(k => k.openBrowser()));
+    btn(522, y7, 150, '⌨ Type a link', !!(sc && sc.linkOpen && sc.linkOpen()), () => screenFromHeadset(k => k.typeLink()));
+    btn(682, y7, 140, 'Paste link', mode === 'link', () => screenFromHeadset(k => k.pasteLink()));
+    btn(832, y7, 160, mode === 'share' && window.KBHang && KBHang.sharing && KBHang.sharing() ? 'Stop sharing' : 'Share screen', mode === 'share', () => screenFromHeadset(k => k.share()));
   } else {
     c.font = '600 26px "Barlow Condensed", sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('Screen', 32, y7 + 40);
     btn(120, y7, 210, '🌐 Browser', mode === 'browser', () => screenFromHeadset(k => k.openBrowser()));
