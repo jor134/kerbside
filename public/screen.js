@@ -61,7 +61,7 @@
       b(328, 10, 140, '⟳ Reload', () => hbDo(h => h.tabs.reload()));
       b(476, 10, 140, '▲ Scroll', () => hbInput({ type: 'wheel', deltaY: -400 }));
       b(624, 10, 140, '▼ Scroll', () => hbInput({ type: 'wheel', deltaY: 400 }));
-      b(772, 10, 240, S.kbOpen ? 'Hide keyboard' : '⌨ Keyboard / sites', () => { S.kbOpen = !S.kbOpen; drawStrip(); drawKb(); }, S.kbOpen);
+      b(772, 10, 240, '⌨ Type address', () => { if (canUse()) imeOpen('address'); });
     } else {
       b(12, 10, 244, '🌐 Open browser', openBrowser, true); // everything for the screen is here now (it's on the menu too)
       b(264, 10, 244, 'Paste link', pasteLink);
@@ -311,20 +311,50 @@
     if (ch === 'Backspace') S.field = S.field.slice(0, -1); else if (ch === 'Enter' || ch === 'Tab') S.field = ''; else if (ch.length === 1) S.field += ch;
     drawKb();
   }
-  // The page asked for typing (you tapped a text box on it): the cloud browser's player takes focus, which would pop up
-  // the headset's own keyboard (and what you typed there went nowhere). Drop that focus and open our keyboard instead,
-  // typing straight into the page.
-  function pageWantsTyping() {
-    if (!S.hb || S.lock || S.linkMode) return;
-    const first = !S.pageType || !S.kbOpen;
-    S.pageType = true; S.kbOpen = true; S.kbView = 'keys'; S.field = ''; drawKb(); drawStrip();
-    if (first) toast('Type on the keyboard under the screen: it goes straight into the box you tapped.', 4500);
-    window.KBLog && KBLog('room browser: the page asked for typing');
+  /* Typing uses the headset's own (Meta) keyboard. It types into a hidden text box of ours, and whatever changes there is
+     passed on: into the box you tapped on the room browser's page, or into an address / stream link that's opened when
+     you press Enter. Changes are worked out by comparing the text before and after, so word suggestions and autocorrect
+     come through right too. */
+  const ime = document.createElement('textarea');
+  ime.setAttribute('autocapitalize', 'off'); ime.setAttribute('autocomplete', 'off'); ime.setAttribute('spellcheck', 'false');
+  ime.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;border:0;padding:0;resize:none;z-index:-1;';
+  document.body.appendChild(ime);
+  let imeMode = null, imePrev = '';
+  const SENT = ' '; // a space kept in front in page mode, so Backspace still registers when the box looks empty
+  function hbKey(k) { if (!S.hb) return; try { S.hb.sendEvent({ type: 'keydown', key: k }); S.hb.sendEvent({ type: 'keyup', key: k }); } catch (e) { } }
+  function imeOpen(mode) { // mode: 'page' (into the page), 'address' (address or search), 'link' (a stream link to play)
+    const was = imeMode; imeMode = mode; ime.value = imePrev = mode === 'page' ? SENT : '';
+    try { ime.focus({ preventScroll: true }); ime.setSelectionRange(ime.value.length, ime.value.length); } catch (e) { }
+    if (was !== mode) toast(mode === 'page' ? 'Type on the headset keyboard: it goes into the box you tapped.' : mode === 'link' ? 'Type the stream link (.m3u8 or .mp4) on the headset keyboard, then press Enter to play it.' : 'Type an address or a search on the headset keyboard, then press Enter.', 5000);
   }
+  function imeDone() { imeMode = null; imePrev = ''; ime.value = ''; try { ime.blur(); } catch (e) { } }
+  function imeSubmit() {
+    const text = ime.value.trim(), mode = imeMode; imeDone(); if (!text) return;
+    if (mode === 'link') { if (/^dev:/i.test(text) && window.KBUnlock) { KBUnlock.devCode(text.slice(4).trim()); return; } playLink(/^https?:\/\//i.test(text) ? text : 'https://' + text); }
+    else go(text);
+  }
+  ime.addEventListener('input', () => {
+    if (imeMode !== 'page') return;
+    let v = ime.value;
+    if (!v.startsWith(SENT)) { hbKey('Backspace'); v = SENT + v.replace(/^ ?/, ''); ime.value = v; } // the guard space was deleted: that was a Backspace
+    const a = imePrev.slice(1), b = v.slice(1); let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    for (let k = a.length; k > i; k--) hbKey('Backspace');
+    for (const ch of b.slice(i)) hbKey(ch === '\n' ? 'Enter' : ch);
+    imePrev = v;
+    if (v.length > 400) { ime.value = imePrev = SENT; } // keep it short; the page has the text
+  });
+  ime.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); if (imeMode === 'page') { hbKey('Enter'); ime.value = imePrev = SENT; } else imeSubmit(); }
+    else if (e.key === 'Tab' && imeMode === 'page') { e.preventDefault(); hbKey('Tab'); }
+  });
+  ime.addEventListener('blur', () => { if (imeMode && imeMode !== 'page') imeMode = null; });
+  // The page asked for typing (you tapped a text box on it): the cloud browser's player takes focus, and the headset keyboard
+  // that pops up for it types nowhere. Move that focus to our hidden box, so the same keyboard types into the page.
   document.addEventListener('focusin', e => {
     const div = S.hbDiv; if (!div || !e.target || !div.contains(e.target)) return;
-    try { e.target.blur(); } catch (er) { }
-    if (renderer.xr.isPresenting) pageWantsTyping();
+    if (!S.hb || S.lock) return;
+    window.KBLog && KBLog('room browser: the page asked for typing');
+    imeOpen('page');
   }, true);
   function typeOnPage() { // types the field into whatever box is selected on the page, then presses Enter
     const t = S.field; if (!S.hb || !claim()) return;
@@ -414,11 +444,10 @@
     try { const t = await navigator.clipboard.readText(); if (t && /^https?:\/\//i.test(t.trim())) return playLink(t); toast('Copy a stream link first (in the browser, before entering the headset), then pinch Play copied link.', 6000); }
     catch (e) { toast('This browser didn’t let PitSide read the clipboard. Use Play a link in Watch with friends instead.', 6000); }
   }
-  /* typing or pasting a link from the headset menu: the keyboard opens under the screen */
+  /* typing a link from the headset menu or under the screen: the headset's own keyboard */
   function typeLink() { if (!canUse()) return;
     if (S.lock) { toast('The screen is locked. Unlock it under the screen first.', 4000); return; }
-    if (browsing()) { S.kbOpen = true; drawStrip(); drawKb(); toast('The keyboard is under the room screen: type the address and choose Go.', 5000); return; }
-    S.linkMode = true; S.kbOpen = true; S.field = ''; drawKb(); toast('The keyboard is under the room screen. Type the stream link and choose Play.', 5000);
+    imeOpen(browsing() ? 'address' : 'link'); // the headset's own keyboard
   }
   function closeLink() { S.linkMode = false; S.kbOpen = false; S.field = ''; drawKb(); }
   async function pasteField() {
