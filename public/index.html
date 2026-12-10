@@ -382,9 +382,28 @@ class Track {
     const N = Math.min(1600, Math.max(400, Math.round(this.length / 8)));
     this.pts = curve.getSpacedPoints(N); this.pts.pop();
     this.N = this.pts.length;
+    this.keyLen = this.length; // saved best laps and ghosts stay keyed to the unsmoothed length
+    { // iron out GPS wobble: Taubin smoothing (alternating shrink and grow, so corners keep their size); no point moves more
+      // than 1.5 m from the recorded line, so hairpins and chicanes stay where the real road is
+      const P = this.pts, n = this.N, ox = P.map(q => q.x), oz = P.map(q => q.z), tx = new Float32Array(n), tz = new Float32Array(n), CAP = 1.5;
+      for (let it = 0; it < 16; it++) {
+        const lam = it % 2 ? -0.53 : 0.5;
+        for (let i = 0; i < n; i++) {
+          const a = P[(i - 1 + n) % n], c = P[(i + 1) % n];
+          tx[i] = P[i].x + lam * ((a.x + c.x) / 2 - P[i].x); tz[i] = P[i].z + lam * ((a.z + c.z) / 2 - P[i].z);
+        }
+        for (let i = 0; i < n; i++) {
+          let dx = tx[i] - ox[i], dz = tz[i] - oz[i]; const d = Math.hypot(dx, dz);
+          if (d > CAP) { dx *= CAP / d; dz *= CAP / d; }
+          P[i].x = ox[i] + dx; P[i].z = oz[i] + dz;
+        }
+      }
+      let L = 0; for (let i = 0; i < n; i++) { const a = P[i], c = P[(i + 1) % n]; L += Math.hypot(c.x - a.x, c.y - a.y, c.z - a.z); }
+      this.length = L;
+    }
     // smooth noisy elevation
     const ys = this.pts.map(p => p.y);
-    for (let i = 0; i < this.N; i++) { let s = 0; for (let k = -6; k <= 6; k++) s += ys[(i + k + this.N) % this.N]; this.pts[i].y = s / 13; }
+    for (let i = 0; i < this.N; i++) { let s = 0; for (let k = -9; k <= 9; k++) s += ys[(i + k + this.N) % this.N]; this.pts[i].y = s / 19; }
     let my = Infinity; for (const p of this.pts) my = Math.min(my, p.y); for (const p of this.pts) p.y -= my;
     this.tan = []; this.nrm = []; this.curv = new Float32Array(this.N);
     for (let i = 0; i < this.N; i++) {
@@ -1169,6 +1188,7 @@ function clearSatellite() {
   SAT.gen++;
   if (SAT.mesh) { modelGroup.remove(SAT.mesh); realWorld.remove(SAT.realMesh); SAT.mesh.geometry.dispose(); SAT.tex.dispose(); SAT.mesh.material.dispose(); }
   if (SAT.skirt) { modelGroup.remove(SAT.skirt); SAT.skirt.geometry.dispose(); SAT.skirt = null; }
+  if (SAT.trees) { for (const m of SAT.trees) { realWorld.remove(m); m.geometry.dispose(); } SAT.trees = null; }
   SAT.mesh = SAT.realMesh = SAT.tex = null; SAT.failed = false; applyTrackVis();
   if (slab) slab.material[2] = slabMat;
   setAttrib('');
@@ -1383,6 +1403,7 @@ async function loadSatellite(tr) {
     SAT.realMesh = new THREE.Mesh(geo, mat); onLayer(SAT.realMesh, REAL);
     SAT.skirt = new THREE.Mesh(skirtGeo(pos, SEG), slabEdgeMat); modelGroup.add(SAT.skirt);
     modelGroup.add(SAT.mesh); realWorld.add(SAT.realMesh);
+    try { plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0); } catch (e) { KBLog('trees: ' + e.message); }
     placeSat();
     setAttrib(src.attrib);
     $('#satHint').textContent = failed ? `Imagery loaded (${failed} tiles missing).` : 'Imagery loaded.';
@@ -1392,6 +1413,65 @@ async function loadSatellite(tr) {
     SAT.failed = true; applyTrackVis();
     toast('Satellite imagery: ' + e.message + '. Showing the drawn track on green instead.', 7000);
   }
+}
+
+/* ================= Trees ================= */
+// Race mode scenery: low-poly trees wherever the satellite photo shows dark green canopy (woods, tree lines), kept well clear
+// of the track. Lighter green (lawns, grass run-off) stays bare. Full-size world only; two draw calls per tree colour.
+const TREE = { max: 2200, step: 11, clear: 32 };
+const treeMats = [KBMat({ color: 0x2f5e2e }, 'matte'), KBMat({ color: 0x3d6f33 }, 'matte')], trunkMat = KBMat({ color: 0x5a4433 }, 'matte');
+function plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0) {
+  const DS = 4, sw = Math.ceil(W / DS), sh = Math.ceil(H / DS), small = document.createElement('canvas'); small.width = sw; small.height = sh; // a quarter-size copy: a few MB to read instead of ~60
+  const sx = small.getContext('2d'); sx.drawImage(cx.canvas, 0, 0, sw, sh);
+  const img = sx.getImageData(0, 0, sw, sh).data, row = SEG + 1;
+  const heightAt = (x, zz) => { // ground height from the terrain grid (bilinear)
+    const gi = Math.min(SEG - 1e-6, Math.max(0, (x + mw / 2) / mw * SEG)), gj = Math.min(SEG - 1e-6, Math.max(0, (zz + md / 2) / md * SEG));
+    const i = Math.floor(gi), j = Math.floor(gj), u = gi - i, v = gj - j, y = (a, b) => pos.getY(b * row + a);
+    return (y(i, j) * (1 - u) + y(i + 1, j) * u) * (1 - v) + (y(i, j + 1) * (1 - u) + y(i + 1, j + 1) * u) * v;
+  };
+  const canopy = (x, zz) => { // dark green in the photo, averaged over a few pixels
+    const ll = localToLatLon(f, x, zz), p = mercPx(ll[0], ll[1], z), X = Math.round((p[0] - tx0 * 256) / DS), Y = Math.round((p[1] - ty0 * 256) / DS);
+    let r = 0, g = 0, b = 0, k = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = X + dx, yy = Y + dy; if (xx < 0 || yy < 0 || xx >= sw || yy >= sh) continue;
+      const o = (yy * sw + xx) * 4; r += img[o]; g += img[o + 1]; b += img[o + 2]; k++;
+    }
+    if (!k) return false; r /= k; g /= k; b /= k;
+    const lum = 0.3 * r + 0.59 * g + 0.11 * b;
+    return g > r + 6 && g > b + 4 && lum > 25 && lum < 105;
+  };
+  let seed = 1 + (Number(tr.circuitKey) || 7) * 9301; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // same trees every visit
+  const spots = [], v = new THREE.Vector3(), clear2 = TREE.clear * TREE.clear;
+  for (let zz = -md / 2 + TREE.step / 2; zz < md / 2; zz += TREE.step) for (let x = -mw / 2 + TREE.step / 2; x < mw / 2; x += TREE.step) {
+    const px = x + (rnd() - 0.5) * TREE.step * 0.9, pz = zz + (rnd() - 0.5) * TREE.step * 0.9;
+    if (!canopy(px, pz)) continue;
+    v.set(px, 0, pz); const [, d] = tr.nearest(v, spots.length ? spots[spots.length - 1].h : -1);
+    if (d * d < clear2) continue;
+    spots.push({ x: px, z: pz, h: -1 });
+  }
+  for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
+  spots.length = Math.min(spots.length, TREE.max);
+  if (!spots.length) return;
+  const crown = new THREE.ConeGeometry(2.6, 7, 7); crown.translate(0, 6.5, 0);
+  const trunk = new THREE.CylinderGeometry(0.3, 0.4, 3.2, 5); trunk.translate(0, 1.6, 0);
+  const halves = [spots.filter((_, i) => i % 2 === 0), spots.filter((_, i) => i % 2 === 1)];
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  const trunks = new THREE.InstancedMesh(trunk, trunkMat, spots.length);
+  SAT.trees = [trunks];
+  let t = 0;
+  halves.forEach((list, h) => {
+    if (!list.length) return;
+    const crowns = new THREE.InstancedMesh(crown, treeMats[h], list.length);
+    list.forEach((s, i) => {
+      const k = 0.75 + rnd() * 0.7;
+      p.set(s.x, heightAt(s.x, s.z) - 0.2, s.z); q.setFromAxisAngle(up, rnd() * 6.28); sc.set(k, k * (0.85 + rnd() * 0.35), k);
+      m4.compose(p, q, sc); crowns.setMatrixAt(i, m4); trunks.setMatrixAt(t++, m4);
+    });
+    crowns.instanceMatrix.needsUpdate = true; SAT.trees.push(crowns);
+  });
+  trunks.count = t; trunks.instanceMatrix.needsUpdate = true;
+  for (const m of SAT.trees) { m.frustumCulled = false; onLayer(m, REAL); realWorld.add(m); }
+  KBLog('trees: ' + t + ' planted from the satellite photo');
 }
 
 /* ================= Layout of the model ================= */
@@ -3328,7 +3408,7 @@ const TUT_VER = '3', SCREEN_VER = '17';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = Date.parse('2026-12-11T13:00:00-05:00');
-const DRIVE_VER = '42'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '43'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

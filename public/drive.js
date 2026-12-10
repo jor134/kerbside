@@ -809,7 +809,7 @@ const roomCode = () => { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ'; let s = ''; for (l
 function setDriveTrack(tr, name) {
   D.track = tr; D.prof = Sim.buildProfile(tr);
   if (name) D.trackName = name;
-  const b = store.get('drive:best:' + tr.circuitKey + ':' + Math.round(tr.length), null);
+  const b = store.get('drive:best:' + tr.circuitKey + ':' + Math.round(tr.keyLen || tr.length), null);
   D.ttBest = b ? b.time : null; D.ownGhost = b && b.ghost ? b : null;
   buildBoards(tr);
   UI.refresh && UI.refresh();
@@ -963,7 +963,7 @@ function simStep(dt, inp) {
       D.lap.best = t;
       if (D.kind === 'tt') {
         const rec = { time: t, ghost: D.ghostRec.slice() };
-        try { store.set('drive:best:' + tr.circuitKey + ':' + Math.round(L), rec); } catch (e) {}
+        try { store.set('drive:best:' + tr.circuitKey + ':' + Math.round(tr.keyLen || L), rec); } catch (e) {}
         D.ownGhost = rec; D.ttBest = t;
       }
       UI.flash((D.lap.n === 0 && D.kind !== 'tt') ? '' : 'Best lap ' + fmt(t));
