@@ -703,7 +703,14 @@ function drawCarPanel() {
       const L = car.list.length, cur = car.list[car.i];
       const name = cur ? (cur.circuit_short_name || cur.location || 'Circuit') : (App.track ? 'This circuit' : 'No circuits loaded');
       lab('CIRCUIT', 146); btn(24, 156, 80, '◀', false, () => { if (L) car.i = (car.i - 1 + L) % L; });
-      c.fillStyle = '#E9E6DF'; c.font = '700 34px "Barlow Condensed"'; c.textAlign = 'center'; c.fillText(name, CPW / 2, 198, CPW - 260); c.textAlign = 'left';
+      c.fillStyle = '#E9E6DF'; c.font = '700 34px "Barlow Condensed"'; c.textAlign = 'center'; c.fillText(name, CPW / 2, 188, CPW - 260);
+      if (cur) { // the country, and whether the circuit has its full 3D model yet or is still the outline from the timing data
+        const full = KB.hasCircuitModel && KB.hasCircuitModel(cur.circuit_key), country = cur.country_name || '';
+        c.font = '600 20px Barlow, sans-serif'; const tag = full ? 'Fully modelled' : 'In progress', sep = country ? '  ·  ' : '';
+        const wC = c.measureText(country + sep).width, wT = c.measureText(tag).width, x0 = CPW / 2 - (wC + wT) / 2;
+        c.textAlign = 'left'; c.fillStyle = '#94A1A8'; c.fillText(country + sep, x0, 220); c.fillStyle = full ? '#6FCF7A' : '#E8B04A'; c.fillText(tag, x0 + wC, 220);
+      }
+      c.textAlign = 'left';
       btn(CPW - 104, 156, 80, '▶', false, () => { if (L) car.i = (car.i + 1) % L; });
       lab('GRID', 240); btn(24, 248, 352, 'Fill the grid with bots', false, () => { car.bots = true; }, car.bots, 56);
       btn(392, 248, 352, n ? 'Friends only' : 'No bots (time trial)', false, () => { car.bots = false; }, !car.bots, 56);
