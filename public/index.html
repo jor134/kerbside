@@ -1180,7 +1180,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) scenery.model.visible = scenery.real.visible = App.scenery; placeSat(); } // placeSat shows or hides the trees
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '53';
+const GARAGE_VER = '54';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -2604,7 +2604,7 @@ function onSelect(e) {
   const hv = window.KBGarage && KBGarage.hoverSeat ? KBGarage.hoverSeat() : -1;
   if (hv >= 0) { KBLog(`click (hand ${hand}): seat ${hv}`); pokerSeatFromHeadset(hv); return; }
   if (wristClick(e)) { KBLog(`click (hand ${hand}): wrist button`); return; }
-  if (window.KBGarage && KBGarage.uiSelect && KBGarage.uiSelect(e.target)) { KBLog(`click (hand ${hand}): garage car or race buttons`); return; }
+  if (window.KBGarage && KBGarage.uiSelect && KBGarage.uiSelect(e.target)) { KBLog(`click (hand ${hand}): garage news, race buttons or car panel`); return; }
   if (!(window.KBPoker && KBPoker.ready && KBPoker._T && KBPoker._T() && KBPoker._T().bar.mesh.visible) && window.KBGarage && KBGarage.pickSeat) { // a glowing seat in the casino
     const i = KBGarage.pickSeat(e.target); if (i >= 0) { KBLog(`click (hand ${hand}): seat ${i} (aimed)`); pokerSeatFromHeadset(i); return; } if (i === -2) { KBLog('click: seat taken'); return; }
   }
@@ -2622,6 +2622,7 @@ function onSelect(e) {
   }
   if (hit && (hit.object === chaseMesh || hit.object === chaseLabel) && hit.uv) { cycleChase(hit.uv.x < 0.5 ? -1 : 1); return; }
   if (hit) return;
+  if (window.KBGarage && KBGarage.carGetIn && KBGarage.carGetIn(c)) { KBLog(`click (hand ${hand}): the car (get in)`); return; } // last, so panels past the car win
   KBLog(`click (hand ${hand}): nothing under the pointer`);
   if (App.placingWindow && window.KBGarage) { KBGarage.confirmWindow(); App.uiDirty = true; drawXRPanel(); return; }
   if (App.placing && App.view !== 'trackside') placeAtReticle();
