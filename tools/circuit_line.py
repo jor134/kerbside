@@ -10,7 +10,7 @@ import numpy as np
 from scipy import ndimage
 from skimage import measure
 
-ap = argparse.ArgumentParser(); ap.add_argument('src'); ap.add_argument('dst'); ap.add_argument('--surface', required=True); ap.add_argument('--cell', type=float, default=1.0)
+ap = argparse.ArgumentParser(); ap.add_argument('src'); ap.add_argument('dst'); ap.add_argument('--surface', required=True); ap.add_argument('--cell', type=float, default=1.0); ap.add_argument('--close', type=int, default=2, help='cells to bridge gaps in the surface by')
 a = ap.parse_args()
 b = open(a.src, 'rb').read(); L = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + L]); B = b[20 + L + 8:]
 CT = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5121: np.uint8}; NC = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}
@@ -47,7 +47,7 @@ x0, z0 = T[..., 0].min() - 30, T[..., 1].min() - 30; nx, nz = int((T[..., 0].max
 road = np.zeros((nz, nx), bool)
 from skimage.draw import polygon
 for t in T: rr, cc = polygon((t[:, 1] - z0) / C, (t[:, 0] - x0) / C, road.shape); road[rr, cc] = True
-road = ndimage.binary_closing(road, iterations=2)
+road = ndimage.binary_closing(road, iterations=a.close)
 # the infield: the biggest area the track encloses
 filled = ndimage.binary_fill_holes(road); holes = filled & ~road
 lab, n = ndimage.label(holes); sizes = ndimage.sum(holes, lab, range(1, n + 1)); infield = lab == (1 + int(np.argmax(sizes)))

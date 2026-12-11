@@ -270,7 +270,11 @@ for mi, lst in by_mat.items():
         elif has_a and m.get('alphaMode') in ('BLEND', 'MASK'):
             ground = re.search(r'(?i)road|asphalt|kerb|groove|mark|line|grass|gravel|sand|runoff|beton|rmbl|grvl|gbrm|tarmac|paint', name) and not re.search(r'(?i)tree|bush|hedge|fence|stand', name) # 'treesline' is standing grass, not a painted line
             blend = 'overlay' if (m.get('alphaMode') == 'BLEND' and ground) else 'cutout'
-    if 'baseColorFactor' in pbr: mat['pbrMetallicRoughness']['baseColorFactor'] = pbr['baseColorFactor']
+    if 'baseColorFactor' in pbr:
+        f_ = list(pbr['baseColorFactor'])
+        if 'baseColorTexture' not in pbr and 0.3 * f_[0] + 0.59 * f_[1] + 0.11 * f_[2] < 0.2: # a plain near-black colour (barriers, frames): reads as holes without reflections
+            print('  dark colour -> grey: %s' % name); f_[:3] = [0.45, 0.46, 0.47]
+        mat['pbrMetallicRoughness']['baseColorFactor'] = f_
     mat['extras'] = {'draw': blend, 'road': bool(road_re.search(name))}
     mat['alphaMode'] = 'MASK' if blend == 'cutout' else 'BLEND' if blend == 'overlay' else 'OPAQUE'
     materials.append(mat)
