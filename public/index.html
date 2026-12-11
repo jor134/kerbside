@@ -1428,7 +1428,11 @@ function buildScenery(tr, osm) {
       const side = g.side === 'out' ? -turnSign : g.side === 'in' ? turnSign : g.side === 'L' ? 1 : g.side === 'R' ? -1 : g.side === 'opp' ? (pitLat ? -pitLat : 0) : g.side === 'pits' ? pitLat : 0;
       if (!side) { miss.push(g.name); continue; }
       const tiers = g.tiers || 7, step3 = 3, depth = tiers * step3 + 2, dist = clear + (g.gap || 2);
-      const { m, o, out } = frameAt(i, side, dist);
+      // not across another part of the track (a stand at one corner can reach over the road at the next)
+      const { m, o, out, xa } = frameAt(i, side, dist);
+      let crosses = false;
+      for (const a2 of [-0.5, -0.25, 0, 0.25, 0.5]) for (const b2 of [0, 0.5, 1]) if (trackDist(o.x + xa.x * a2 * g.len + out.x * b2 * depth, o.z + xa.z * a2 * g.len + out.z * b2 * depth) < clear - 1) crosses = true;
+      if (crosses) { miss.push(g.name + ' (would cross the track)'); continue; }
       standAt(m, g.len, tiers, step3, g.rise || 1.7);
       reserve(o, out, depth, g.len); n++;
     }
@@ -1829,10 +1833,10 @@ async function loadSatellite(tr) {
 // (models/circuits/<name>.road.bin): turned, moved and scaled until the timing line runs down the model's road. The
 // track then takes the model's road heights, so cars sit on its tarmac.
 const CIRCUIT_MODELS = {
-  23: { file: 'montreal', v: 2, credit: 'Circuit Gilles Villeneuve model by Dave Love (Sketchfab), CC BY 4.0' },
-  7: { file: 'spa', v: 2, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
-  2: { file: 'silverstone', v: 2, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  39: { file: 'monza', v: 1, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  23: { file: 'montreal', v: 3, credit: 'Circuit Gilles Villeneuve model by Dave Love (Sketchfab), CC BY 4.0' },
+  7: { file: 'spa', v: 3, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
+  2: { file: 'silverstone', v: 3, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  39: { file: 'monza', v: 2, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
 };
 const CM = { gen: 0, model: null, real: null, fit: null, loading: false };
 function circuitModelShown() { return !!(CM.model && modelTrackMode === 'real'); }
@@ -1854,7 +1858,7 @@ function readRoadGrid(buf) {
     hAt: (mx, mz) => { const q = at(mx, mz); return q < 0 ? null : y0 + h[q] / 100; } };
 }
 // Line the model's road up with the timing line: local [x, z] = s * R(th) * [refl * mx, mz] + [tx, tz]
-async function fitCircuitModel(tr, G, init) { // yields to the frame loop as it goes (a few seconds of search on a headset)
+async function fitCircuitModel(tr, G, init, scales) { // yields to the frame loop as it goes (a few seconds of search on a headset)
   const S = []; for (let i = 0; i < tr.N; i += Math.max(1, Math.floor(tr.N / 240))) S.push(tr.pts[i]);
   let cx = 0, cz = 0; for (const p of S) { cx += p.x; cz += p.z; } cx /= S.length; cz /= S.length;
   const cost = (refl, th, s, tx, tz, pts) => { // mean distance off the model's road, in metres (a little reward for being well on it)
@@ -1866,15 +1870,21 @@ async function fitCircuitModel(tr, G, init) { // yields to the frame loop as it 
   // coarse: every 2 degrees, both handednesses, shifted up to 200 m around the centres lining up (the model's road can
   // include other roads, which pull its centre off), on a quarter of the points
   const S2 = S, S4 = S.filter((_, i) => i % 8 === 0);
-  let cands = [];
-  if (init) cands.push({ ...init, e: 0 }); // lined up before on this headset: just check and polish that
-  else for (const refl of [1, -1]) for (let d = 0; d < 360; d += 4) {
-    if (d % 16 === 0) await new Promise(r => setTimeout(r, 0));
-    const th = d * Math.PI / 180, [tx0, tz0] = centred(refl, th, 1);
-    for (let ox = -600; ox <= 600; ox += 50) for (let oz = -600; oz <= 600; oz += 50) cands.push({ refl, th, s: 1, tx: tx0 + ox, tz: tz0 + oz, e: cost(refl, th, 1, tx0 + ox, tz0 + oz, S4) });
-  }
-  cands.sort((a, b) => a.e - b.e); cands = cands.slice(0, 10);
-  for (const c0 of cands) c0.e = cost(c0.refl, c0.th, c0.s, c0.tx, c0.tz);
+  // how far to shift: up to 40% of the model's road area across (big models carry roads that aren't on the lap)
+  const RG = Math.min(1200, Math.max(600, 0.4 * Math.max(G.nx, G.nz) * G.cell)), SG = RG / 12;
+  const coarse = async scales => {
+    let cs = [];
+    for (const s of scales) for (const refl of [1, -1]) for (let d = 0; d < 360; d += 4) {
+      if (d % 16 === 0) await new Promise(r => setTimeout(r, 0));
+      const th = d * Math.PI / 180, [tx0, tz0] = centred(refl, th, s);
+      for (let ox = -RG; ox <= RG; ox += SG) for (let oz = -RG; oz <= RG; oz += SG) cs.push({ refl, th, s, tx: tx0 + ox, tz: tz0 + oz, e: cost(refl, th, s, tx0 + ox, tz0 + oz, S4) });
+      if (cs.length > 4000) { cs.sort((a, b) => a.e - b.e); cs.length = 40; }
+    }
+    cs.sort((a, b) => a.e - b.e); cs = cs.slice(0, 10);
+    for (const c0 of cs) c0.e = cost(c0.refl, c0.th, c0.s, c0.tx, c0.tz);
+    return cs;
+  };
+  let cands = init ? [{ ...init, e: 0 }] : await coarse(scales || [1]); // lined up before on this headset: just check and polish that
   let best = null;
   for (const c0 of cands) { // pattern search from each of the best starts
     await new Promise(r => setTimeout(r, 0));
@@ -1891,6 +1901,10 @@ async function fitCircuitModel(tr, G, init) { // yields to the frame loop as it 
       for (const k in st) st[k] /= 2;
     }
     if (!best || p.e < best.e) best = p;
+  }
+  if (!init && best.e > 1.5 && !fitCircuitModel.retry) { // a poor match at life size: try the model a little smaller and bigger
+    fitCircuitModel.retry = true;
+    try { const b2 = await fitCircuitModel(tr, G, null, [0.88, 1.12]); if (b2.e < best.e) return b2; } finally { fitCircuitModel.retry = false; }
   }
   // how much of the timing line ends up on the model's road
   const c = Math.cos(best.th), sn = Math.sin(best.th); let on = 0, off = 0;
@@ -4218,7 +4232,7 @@ const TUT_VER = '7', SCREEN_VER = '24';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = Date.parse('2027-01-31T23:59:00-05:00'); // free while Meta's purchase error is open: set back to a real end date once the PitSide Pass can be bought
-const DRIVE_VER = '50'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '51'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

@@ -57,6 +57,12 @@ def walk(ni, M):
             N = acc(p['attributes']['NORMAL']).astype(float) @ np.linalg.inv(W[:3, :3]).T if 'NORMAL' in p['attributes'] else np.tile([0, 1.0, 0], (len(P), 1))
             N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-12
             UV = acc(p['attributes']['TEXCOORD_0']).astype(np.float32) if 'TEXCOORD_0' in p['attributes'] else np.zeros((len(P), 2), np.float32)
+            # KHR_texture_transform on the material's colour texture: baked into the coordinates (the app ignores it)
+            mt = j['materials'][p['material']] if 'material' in p else {}
+            tt = mt.get('pbrMetallicRoughness', {}).get('baseColorTexture', {}).get('extensions', {}).get('KHR_texture_transform')
+            if tt:
+                sc = np.array(tt.get('scale', [1, 1]), np.float32); r = tt.get('rotation', 0); o = np.array(tt.get('offset', [0, 0]), np.float32)
+                U = UV * sc; c_, s_ = np.cos(r), np.sin(r); UV = np.c_[c_ * U[:, 0] + s_ * U[:, 1], -s_ * U[:, 0] + c_ * U[:, 1]].astype(np.float32) + o
             I = acc(p['indices']).reshape(-1, 3).astype(np.int64) if 'indices' in p else np.arange(len(P)).reshape(-1, 3)
             parts.append(dict(mi=p.get('material', -1), P=P, N=N, UV=UV, I=I))
     for c in n.get('children', []): walk(c, W)
@@ -146,6 +152,8 @@ def texture(ti):
 by_mat = {}; dropped = kept = 0
 for p in parts:
     if drop_re and drop_re.search(mname(p['mi'])): dropped += len(p['I']); continue
+    f_ = (j['materials'][p['mi']].get('pbrMetallicRoughness', {}).get('baseColorFactor') if p['mi'] >= 0 else None) or [1, 1, 1, 1]
+    if f_[3] < 0.05 and j['materials'][p['mi']].get('alphaMode') == 'BLEND': dropped += len(p['I']); continue # fully see-through in the original
     kept += len(p['I']); by_mat.setdefault(p['mi'], []).append(p)
 materials = []; meshes = []; nodes = []
 for mi, lst in by_mat.items():
@@ -155,7 +163,9 @@ for mi, lst in by_mat.items():
     used = np.unique(I); remap = -np.ones(len(P), np.int64); remap[used] = np.arange(len(used)); I = remap[I]; P, N, UV = P[used], N[used], UV[used]
     frac = next((float(f) for r_, f in DEC if re.search(r_, name)), None)
     if frac and len(I) > 2000: # weld by position, simplify, then carry one corner's normal and texture coordinate to each kept point
-        key = np.round(P / 0.002).astype(np.int64); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1)
+        # welded by position and texture coordinate together, so texture seams stay seams (welding by position alone
+        # gave each seam point one side's coordinates and smeared the textures across it)
+        key = np.c_[np.round(P / 0.002), np.round(UV / 0.001)].astype(np.int64); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1)
         Iw = inv[I]; Iw = Iw[(Iw[:, 0] != Iw[:, 1]) & (Iw[:, 1] != Iw[:, 2]) & (Iw[:, 0] != Iw[:, 2])]
         Pw = P[first].astype(np.float64)
         open('/tmp/qin.bin', 'wb').write(struct.pack('<ii', len(Pw), len(Iw)) + Pw.tobytes() + Iw.astype(np.int32).tobytes())
@@ -174,19 +184,23 @@ for mi, lst in by_mat.items():
     mat['extras'] = {'draw': blend, 'road': bool(road_re.search(name))}
     mat['alphaMode'] = 'MASK' if blend == 'cutout' else 'BLEND' if blend == 'overlay' else 'OPAQUE'
     materials.append(mat)
-    # in pieces of up to 20,000 triangles (so 16-bit indices do); positions as 16-bit steps from the piece's corner
-    # (extras.q = [x, y, z, step]), texture coordinates as half floats stored in 16 bits (extras.uvHalf)
+    # in pieces of up to 20,000 triangles (so 16-bit indices do); texture coordinates near 0..1 as half floats stored in
+    # 16 bits (extras.uvHalf). (Earlier files stored positions as 16-bit steps, extras.q; the app still reads those.)
     prims = []
+    # pieces gathered by area (100 m squares), so each piece is small: finer 16-bit steps (no shimmer between surfaces a
+    # few centimetres apart, like seats on a stand) and pieces out of sight aren't drawn at all
+    cen = P[I].mean(1); tile = np.floor(cen[:, 0] / 100).astype(np.int64) * 100003 + np.floor(cen[:, 2] / 100).astype(np.int64)
+    I = I[np.argsort(tile, kind='stable')]
     for lo in range(0, len(I), 20000):
         Ic = I[lo:lo + 20000]; u = np.unique(Ic); rm = -np.ones(len(P), np.int64); rm[u] = np.arange(len(u)); Ic = rm[Ic]
         Pc, Nc, Uc = P[u], N[u], UV[u]
         half = bool(np.abs(Uc).max() < 16) # half floats are fine for coordinates near 0..1, too coarse for long tiled ones
-        mn = Pc.min(0); step = max(float((Pc.max(0) - mn).max()) / 65000, 1e-4)
-        q = np.round((Pc - mn) / step - 32500).astype(np.int16)
-        prims.append({'attributes': {'POSITION': acc_put(q, 5122, 'VEC3', minmax=True), 'NORMAL': acc_put(np.round(Nc * 127).astype(np.int8), 5120, 'VEC3'),
+        # positions as full floats: 16-bit steps over a piece that can run a kilometre were a few centimetres, enough to
+        # make close surfaces (seats on a stand) shimmer
+        prims.append({'attributes': {'POSITION': acc_put(Pc.astype(np.float32), 5126, 'VEC3', minmax=True), 'NORMAL': acc_put(np.round(Nc * 127).astype(np.int8), 5120, 'VEC3'),
                                      'TEXCOORD_0': acc_put(Uc.astype(np.float16).view(np.uint16), 5123, 'VEC2') if half else acc_put(Uc, 5126, 'VEC2')},
                       'indices': acc_put(Ic.reshape(-1).astype(np.uint16), 5123, 'SCALAR', target=34963), 'material': len(materials) - 1,
-                      'extras': {'q': [float(mn[0] + 32500 * step), float(mn[1] + 32500 * step), float(mn[2] + 32500 * step), step], 'uvHalf': half}})
+                      'extras': {'uvHalf': half}})
     meshes.append({'name': name, 'primitives': prims}); nodes.append({'name': name, 'mesh': len(meshes) - 1})
 while len(bin_) % 4: bin_.append(0)
 credit = dict(j['asset'].get('extras', {}), changes='simplified for PitSide: some detail left out, textures resized and recompressed')

@@ -20,9 +20,9 @@ function makeSim(THREE) {
   // Rival levels. pace: share of the planned speed. err: how much too fast it can arrive at a corner (and run wide).
   // wob: metres it wanders off its line. agg: follows close and pulls out to pass; otherwise it hangs back and waits.
   const AI_LV = {
-    beginner: { pace: 0.92,  err: 0.22, wob: 1.6, agg: false },
-    amateur:  { pace: 0.9,   err: 0.03, wob: 0.35, agg: true },
-    pro:      { pace: 1.0,   err: 0.015, wob: 0.15, agg: true }
+    beginner: { pace: 0.92,  err: 0.12, wob: 1.2, agg: false, wide: 11 },
+    amateur:  { pace: 0.9,   err: 0.03, wob: 0.35, agg: true, wide: 9 },
+    pro:      { pace: 1.0,   err: 0.015, wob: 0.15, agg: true, wide: 7.6 }
   };
   const wrapA = a => { a = (a + Math.PI) % (2 * Math.PI); if (a < 0) a += 2 * Math.PI; return a - Math.PI; };
   const wrapD = (d, L) => { d = ((d % L) + L) % L; return d > L / 2 ? d - L : d; };
@@ -243,6 +243,17 @@ function makeSim(THREE) {
     ai.thr = (ai.thr || 0) + clamp(thr - (ai.thr || 0), -dt * 6, dt * 4);
     ai.brk = (ai.brk || 0) + clamp(brk - (ai.brk || 0), -dt * 6, dt * 5);
     stepCar(ai, { steer, throttle: ai.thr, brake: ai.brk }, dt, tr);
+    // How far off the road a rival can run: beginners into the run-off (11 m out from the middle), amateurs over the kerbs
+    // (9 m), pros not past the white line (7.6 m). Past that it is eased back towards the road, losing speed and turning
+    // back along it, instead of ploughing on into the scenery and being popped back on the track later.
+    const wide = lv.wide || 9, aOff = Math.abs(ai.lat);
+    if (aOff > wide) {
+      const n = tr.nrm[ai.hint], sg = Math.sign(ai.lat), k = Math.min(1, dt * 5), ex = (aOff - wide) * k;
+      ai.x -= n.x * sg * ex; ai.z -= n.z * sg * ex; ai.lat -= sg * ex;
+      const ty = Math.atan2(tr.tan[ai.hint].x, tr.tan[ai.hint].z);
+      ai.h = wrapA(ai.h + wrapA(ty - ai.h) * Math.min(1, dt * 3)); ai.v *= 1 - Math.min(0.5, dt * 0.6);
+      ai.tLat = clamp(ai.tLat, -wide + 2, wide - 2);
+    }
     // stuck (spun or beached) for a few seconds: put it back on the track, like a racing game does
     if (ai.wait <= 0 && ai.v < 3) ai.stuckT = (ai.stuckT || 0) + dt; else ai.stuckT = 0;
     if (ai.stuckT > 4 || Math.abs(ai.lat) > 30) {
@@ -406,6 +417,41 @@ function carPitch(ent, x, z, h) {
   ent._pitch = ent._pitch == null ? want : ent._pitch + (want - ent._pitch) * 0.2;
   return ent._pitch;
 }
+/* Your own front wheels look like they're turning: a wheel face (tyre, rim, five spokes) on the outside of each front
+   wheel, turned at road speed. Past about 30 km/h the real rate would strobe at the headset's frame rate, so it swaps to a
+   motion-blurred face turning at a steady rate, the way wheels look on camera. Your car only, in the cockpit. */
+const SPIN = { tex: null, blur: null, ang: 0, t: 0 };
+function wheelFace(blur) {
+  const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N; const c = cv.getContext('2d'), m = N / 2;
+  c.fillStyle = '#121416'; c.beginPath(); c.arc(m, m, m, 0, 7); c.fill(); // tyre sidewall
+  c.strokeStyle = '#2a2e32'; c.lineWidth = 5; c.beginPath(); c.arc(m, m, m * 0.86, 0, 7); c.stroke();
+  c.fillStyle = '#9aa1a8'; c.font = `700 ${N * 0.07}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; // sidewall lettering
+  for (let k = 0; k < 2; k++) { c.save(); c.translate(m, m); c.rotate(k * Math.PI); c.fillText('P I T S I D E', 0, -m * 0.8); c.restore(); }
+  c.fillStyle = '#3b4148'; c.beginPath(); c.arc(m, m, m * 0.66, 0, 7); c.fill(); // rim
+  const spokes = (alpha, off) => { c.globalAlpha = alpha; c.fillStyle = '#c7ccd1'; for (let k = 0; k < 5; k++) { c.save(); c.translate(m, m); c.rotate(off + k * Math.PI * 2 / 5); c.fillRect(-m * 0.07, -m * 0.64, m * 0.14, m * 0.5); c.restore(); } };
+  if (blur) { for (let k = 0; k < 24; k++) spokes(0.09, k * 0.05); c.globalAlpha = 1; } else spokes(1, 0);
+  c.fillStyle = '#16181a'; c.beginPath(); c.arc(m, m, m * 0.14, 0, 7); c.fill(); // hub nut
+  const t = new THREE.CanvasTexture(cv); t.anisotropy = 4; return t;
+}
+function spinWheels(ent, visible) {
+  const host = ent.model, w = host && host.userData.wheels; if (!w) return;
+  const show = visible && D.view === 'cockpit' && fullSizeXR();
+  if (!host.userData.discs) {
+    if (!show) return;
+    if (!SPIN.tex) { SPIN.tex = wheelFace(false); SPIN.blur = wheelFace(true); }
+    host.userData.discs = w.map(wm => {
+      const g = wm.geometry; g.computeBoundingBox(); const b = g.boundingBox, cx = (b.min.x + b.max.x) / 2;
+      const R = (b.max.y - b.min.y) / 2, geo = new THREE.CircleGeometry(R * 0.99, 40); geo.rotateY(cx > 0 ? Math.PI / 2 : -Math.PI / 2);
+      const d = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: SPIN.tex }));
+      d.position.set(cx > 0 ? b.max.x + 0.004 : b.min.x - 0.004, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2); d.userData.R = R;
+      wm.add(d); return d;
+    });
+  }
+  const now = performance.now() / 1000, dt = Math.min(0.1, now - (SPIN.t || now)); SPIN.t = now;
+  const discs = host.userData.discs, R = discs[0].userData.R || 0.33, wr = (ent.v || 0) / R, fast = Math.abs(wr) > 25;
+  SPIN.ang += (fast ? Math.sign(wr) * 9 : wr) * dt;
+  for (const d of discs) { d.visible = show; d.material.map = fast ? SPIN.blur : SPIN.tex; d.rotation.x = SPIN.ang; } // both turn the same way about the axle (top moving forward)
+}
 function placeMesh(ent, x, y, z, h, visible) {
   if (!ent.model) return;
   ent.model.visible = ent.real.visible = visible;
@@ -417,6 +463,7 @@ function placeMesh(ent, x, y, z, h, visible) {
   ent.model.position.set(x, y, z); ent.model.rotation.set(own ? 0 : p, h, 0, 'YXZ');
   ent.real.position.set(x, y, z); ent.real.rotation.set(p, h, 0, 'YXZ');
   const wa = visible ? ent.wheelA || 0 : 0; KB.steerWheels(ent.model, wa); KB.steerWheels(ent.real, wa);
+  if (ent === D.player) spinWheels(ent, visible);
   const showLabel = visible && D.view === 'rc' && !fullSizeXR();
   ent.label.visible = showLabel;
   if (showLabel) {
