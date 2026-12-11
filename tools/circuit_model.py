@@ -24,6 +24,7 @@ ap.add_argument('--rebrand', default='', help="'Material:x,y,w,h;x,y,w,h|Materia
 ap.add_argument('--keyblack', default='', help='regex of material names whose textures have a black background instead of transparency (bushes, decals): black becomes see-through')
 ap.add_argument('--cut', default='', help="'x,y,z,r;...': leave out every triangle centred within r metres of those points (stray pieces, e.g. a placeholder cube on the track)")
 ap.add_argument('--steel', default='', help='regex of shiny-metal material names (guardrails, steelwork) whose near-black texture areas only looked like metal through reflections the app does not draw: lifted to galvanised grey')
+ap.add_argument('--smooth', type=int, default=0, help='median-filter the road heights over this many cells (odd, e.g. 5): where old and new layouts or patches overlap at slightly different heights, cars would otherwise bounce')
 ap.add_argument('--cell', type=float, default=2.0)
 ap.add_argument('--unit', type=float, default=1.0, help='metres per model unit')
 ap.add_argument('--decimate', default='', help="'regex=fraction;regex=fraction': simplify those materials to that share of their triangles (tools/qem.c, built to /tmp/qem)")
@@ -109,6 +110,8 @@ sd = np.where(road, -inside, outside)
 Hf = np.where(np.isfinite(H), H, np.nan)
 idx = ndimage.distance_transform_edt(~np.isfinite(Hf), return_distances=False, return_indices=True)
 Hn = Hf[idx[0], idx[1]]
+if a.smooth > 1: # median over the neighbourhood, then a light blur: steps between overlapping road pieces go, real slopes stay
+    Hn = ndimage.gaussian_filter(ndimage.median_filter(Hn, size=a.smooth), 0.7)
 y0 = float(np.nanmin(Hn))
 # walls: cells any wall triangle passes through (its corners and edge points, every half cell)
 W = np.zeros((nz, nx), np.uint8)
