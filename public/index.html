@@ -1354,6 +1354,7 @@ function clearSatellite() {
   SAT.gen++;
   if (SAT.mesh) { modelGroup.remove(SAT.mesh); realWorld.remove(SAT.realMesh); SAT.mesh.geometry.dispose(); SAT.tex.dispose(); SAT.mesh.material.dispose(); }
   if (SAT.skirt) { modelGroup.remove(SAT.skirt); SAT.skirt.geometry.dispose(); SAT.skirt = null; }
+  if (SAT.gravelModel) { modelGroup.remove(SAT.gravelModel); realWorld.remove(SAT.gravelReal); SAT.gravelModel.geometry.dispose(); SAT.gravelModel.material.dispose(); SAT.gravelModel = SAT.gravelReal = null; }
   if (SAT.trees) { for (const m of SAT.trees) { realWorld.remove(m); m.geometry.dispose(); } for (const m of SAT.treesModel || []) modelGroup.remove(m); SAT.trees = SAT.treesModel = null; }
   SAT.mesh = SAT.realMesh = SAT.tex = null; SAT.failed = false; SAT.gravel = SAT.rgbAt = SAT.heightAt = null; applyTrackVis();
   if (slab) slab.material[2] = slabMat;
@@ -1371,6 +1372,7 @@ function placeSat() {
   SAT.mesh.visible = !(App.view === 'trackside' && !App.sky);
   for (const m of SAT.treesModel || []) m.visible = App.scenery && SAT.mesh.visible; // trees go with 3D buildings and foliage, on the table and at full size
   for (const m of SAT.trees || []) m.visible = App.scenery;
+  if (SAT.gravelModel) { SAT.gravelModel.position.y = off; SAT.gravelModel.visible = SAT.mesh.visible && real; } // the table's map is too small to need it
   if (slab) slab.material[2] = SAT.mesh.visible ? noTopMat : slabMat; // the map covers the table: no green top under it to flicker through
   if (SAT.skirt) {
     SAT.skirt.visible = !real;
@@ -1668,7 +1670,46 @@ function buildGravel(tr, f, polys, mw, md) {
   }
   SAT.gravel = (fromMap + fromPhoto) ? { g, nx, nz, mw, md } : null;
   SAT.rgbAt = null; // lets the photo copy go
+  if (SAT.gravel && SAT.heightAt) gravelMesh(SAT.gravel);
   KBLog('gravel: ' + fromMap + ' cells from the map, ' + fromPhoto + ' from the photo (3 m cells)');
+}
+// Gravel drawn on the ground: a pebble texture over each gravel cell, following the ground, 4 cm above it (under the road).
+// Each cell's corners fade out where the next cell isn't gravel, so the traps have soft edges instead of 3 m steps.
+let gravelTex = null;
+function gravelTexture() {
+  if (gravelTex) return gravelTex;
+  const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N; const c = cv.getContext('2d');
+  c.fillStyle = '#b9a98c'; c.fillRect(0, 0, N, N);
+  const R = seeded(77);
+  for (let i = 0; i < 2600; i++) {
+    const x = R() * N, y = R() * N, r = 0.8 + R() * 2.6, l = 120 + R() * 95, w = R() * 18;
+    c.fillStyle = `rgb(${l + w | 0},${l + w * 0.6 - 6 | 0},${l - 22 | 0})`;
+    for (const [dx, dy] of [[0, 0], [N, 0], [-N, 0], [0, N], [0, -N]]) { c.beginPath(); c.ellipse(x + dx, y + dy, r, r * (0.6 + R() * 0.4), R() * 3, 0, 7); c.fill(); }
+  }
+  gravelTex = new THREE.CanvasTexture(cv); gravelTex.wrapS = gravelTex.wrapT = THREE.RepeatWrapping; gravelTex.anisotropy = 4;
+  return gravelTex;
+}
+function gravelMesh(G) {
+  const C = GRAV.cell, hAt = SAT.heightAt, pos = [], uv = [], col = [], idx = [];
+  const at = (i, j) => i >= 0 && j >= 0 && i < G.nx && j < G.nz && G.g[j * G.nx + i] === 1;
+  const cornerA = (i, j) => (at(i - 1, j - 1) + at(i, j - 1) + at(i - 1, j) + at(i, j)) / 4; // how much gravel meets at this corner
+  let n = 0;
+  for (let j = 0; j < G.nz; j++) for (let i = 0; i < G.nx; i++) {
+    if (!at(i, j)) continue;
+    for (const [di, dj] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+      const x = (i + di) * C - G.mw / 2, z = (j + dj) * C - G.md / 2, a = cornerA(i + di, j + dj);
+      pos.push(x, hAt(x, z) + 0.04, z); uv.push(x / 4, z / 4); col.push(1, 1, 1, a < 0.3 ? 0 : a < 0.8 ? 0.55 : 1);
+    }
+    idx.push(n, n + 2, n + 1, n, n + 3, n + 2); n += 4;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); geo.setIndex(idx);
+  const mat = new THREE.MeshBasicMaterial({ map: gravelTexture(), vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  // (three r127+ treats a 4-number colour as colour plus alpha: the soft edges)
+  SAT.gravelModel = new THREE.Mesh(geo, mat); SAT.gravelReal = new THREE.Mesh(geo, mat); onLayer(SAT.gravelReal, REAL);
+  SAT.gravelModel.renderOrder = SAT.gravelReal.renderOrder = 1; // after the ground, before see-through things
+  modelGroup.add(SAT.gravelModel); realWorld.add(SAT.gravelReal); placeSat();
 }
 window.KBGravel = (x, z) => {
   const G = SAT.gravel; if (!G) return false;
@@ -3720,7 +3761,7 @@ const TUT_VER = '4', SCREEN_VER = '23';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = Date.parse('2026-12-11T13:00:00-05:00');
-const DRIVE_VER = '46'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '47'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

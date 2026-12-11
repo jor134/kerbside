@@ -346,7 +346,7 @@ const AI_COLORS = ['#2E6FD9', '#F28A1E', '#2BB5A0', '#C9CED3', '#2F8F4E', '#E66B
 const cfg = Object.assign({
   type: 'tt', laps: 3, pace: 85, rivals: 9, skill: 88, gridPos: 'back', view: 'chase',
   touch: 'tilt', tiltInv: false, quest: 'wheel', autoThrottle: false, brakeAssist: false, steerAssist: false, handsAuto: true,
-  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'manual', slip: false, aiLevel: 'amateur'
+  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', tiltView: false, name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'manual', slip: false, aiLevel: 'amateur'
 }, store.get('drive:cfg', {}));
 const SEAT0 = { y: 0, z: 0 }; // your seat adjustment, from the car's own driver position
 const saveCfg = () => store.set('drive:cfg', cfg);
@@ -392,14 +392,27 @@ function estimateWheels(e) {
   if (v > 2) { const r = -wrapA(e.h - prev.h) / dt; want = -Math.atan(r * 3.6 / v); want = Math.max(-0.45, Math.min(0.45, want)); }
   e.wheelA = (e.wheelA || 0) + (want - (e.wheelA || 0)) * Math.min(1, dt * 8);
 }
+// Nose up or down with the road: the track's slope under the car, along the way the car points, eased so it doesn't twitch.
+const pitchV = new THREE.Vector3();
+function carPitch(ent, x, z, h) {
+  const tr = D.track; if (!tr) return 0;
+  const pr = tr.project(pitchV.set(x, 0, z), ent._ph == null ? -1 : ent._ph); ent._ph = pr.i;
+  const a = tr.pts[(pr.i - 3 + tr.N) % tr.N], b = tr.pts[(pr.i + 3) % tr.N], run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  const along = (Math.sin(h) * (b.x - a.x) + Math.cos(h) * (b.z - a.z)) / run; // +1 driving with the track, -1 against it
+  const want = -Math.atan((b.y - a.y) / run * along); // rotation.x: negative lifts the nose
+  ent._pitch = ent._pitch == null ? want : ent._pitch + (want - ent._pitch) * 0.2;
+  return ent._pitch;
+}
 function placeMesh(ent, x, y, z, h, visible) {
   if (!ent.model) return;
   ent.model.visible = ent.real.visible = visible;
   const rc = !fullSizeXR();
   const k = rc && D.view === 'rc' ? KB.modelCarLen() / KB.CAR_LEN : 1;
   ent.model.scale.setScalar(rc ? k : 1);
-  ent.model.position.set(x, y, z); ent.model.rotation.y = h;
-  ent.real.position.set(x, y, z); ent.real.rotation.y = h;
+  // your own car in the cockpit stays level unless you've turned on Tilt on hills (then the world tilts round it instead)
+  const p = visible ? carPitch(ent, x, z, h) : 0, own = ent === D.player && D.view === 'cockpit' && fullSizeXR() && !cfg.tiltView;
+  ent.model.position.set(x, y, z); ent.model.rotation.set(own ? 0 : p, h, 0, 'YXZ');
+  ent.real.position.set(x, y, z); ent.real.rotation.set(p, h, 0, 'YXZ');
   const wa = visible ? ent.wheelA || 0 : 0; KB.steerWheels(ent.model, wa); KB.steerWheels(ent.real, wa);
   const showLabel = visible && D.view === 'rc' && !fullSizeXR();
   ent.label.visible = showLabel;
@@ -765,8 +778,13 @@ const Net = {
     else if (m.t === 'pong') { const now = Date.now(), rtt = now - m.c; if (rtt < this.rttBest * 1.5) { this.rttBest = Math.min(this.rttBest, rtt); this.offset = m.s - (m.c + rtt / 2); } }
     else if (m.t === 'setup') { this.applySetup(m.setup); UI.lobby(); }
     else if (m.t === 'start') { this.startAt = m.at || null; this.grid = m.grid || []; const R = raceBets(); if (R) R.close(); startRace('online'); }
-    else if (m.t === 'seated') { if (D.kind === 'online' && !this.startAt && m.n < m.of) toast(`${m.n} of ${m.of} drivers in their cars…`, 2500); }
-    else if (m.t === 'go') { this.startAt = m.at; D.goHold = 0.6 + (m.at % 1000) / 1000 * 1.6; if (D.boarding) board(true); toast('Everyone’s in. Lights!', 2500); }
+    else if (m.t === 'seated') {
+      this.readyN = m.n; this.readyOf = m.of;
+      if (D.preStart) drawStartCard();
+      else if (D.kind === 'online' && !this.startAt && m.n < m.of) toast(`${m.n} of ${m.of} drivers ready…`, 2500);
+      if (this.isHost() && !D.preStart && D.kind === 'online' && !this.startAt && m.n >= m.of) this.send({ t: 'go' }); // a flat-screen host has no Start button: go once all are ready
+    }
+    else if (m.t === 'go') { this.startAt = m.at; D.goHold = 0.6 + (m.at % 1000) / 1000 * 1.6; if (D.boarding) board(true); endPreStart(); toast('Everyone’s ready. Lights!', 2500); }
     else if (m.t === 'lobby') { this.startAt = null; if (D.state !== 'menu') { endRace(); openMenu(); } UI.lobby(); }
     else if (m.t === 'state') {
       if (m.id === this.id) return;
@@ -901,12 +919,61 @@ function startRace(kind) {
   closeMenu();
   // In the headset you start standing beside your car and get in yourself; the lights wait for you (and, with friends,
   // for everyone). The seat is measured half a second later, once the garage has let go of where it put you.
-  D.boarding = renderer.xr.isPresenting && fullSizeXR() && D.view === 'cockpit' && !D.inCar; D.boardT = performance.now();
+  // In the headset you're put straight into your seat with a card in front of you: Recenter, Ready, and (with friends)
+  // the host's Start once everyone is ready. The lights wait. The seat is measured half a second later, once the garage
+  // has let go of where it put you.
+  D.boarding = false; D.boardT = performance.now();
+  D.preStart = renderer.xr.isPresenting && fullSizeXR() && D.view === 'cockpit'; D.ready = false; Net.readyN = 0; Net.readyOf = D.kind === 'online' ? Math.max(1, Net.peers.length) : 1;
+  if (D.preStart) { D.inCar = true; drawStartCard(); }
   if (renderer.xr.isPresenting) { D.seat = null; D.seatWait = 0.5; }
-  if (D.pro) setTimeout(() => toast(D.handsDriving ? 'Pro bots. Hand tracking keeps auto pedals and gears.' : 'Pro bots, pro rules: manual gears, no assists, wheelspin and lock-ups on.', 5000), D.boarding ? 8000 : 400);
-  if (D.boarding) setTimeout(() => toast('Get in your car: step into the cockpit, or pull a trigger (pinch) or press a thumbstick.', 7000), 600);
+  if (D.pro) setTimeout(() => toast(D.handsDriving ? 'Pro bots. Hand tracking keeps auto pedals and gears.' : 'Pro bots, pro rules: manual gears, no assists, wheelspin and lock-ups on.', 5000), D.preStart ? 6000 : 400);
+  if (D.preStart) setTimeout(() => toast('Sit comfortably. Recenter if the car isn’t round you, then press Ready.', 6000), 600);
   else if (D.kind === 'online' && !Net.startAt) Net.send({ t: 'seated' });
   UI.hud(true);
+}
+/* ---- the card in front of you before the start (headset, cockpit) ---- */
+if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h) { this.rect(x, y, w, h); }; // older browsers: square corners
+const SCW = 1024, SCH = 500, scCv = document.createElement('canvas'); scCv.width = SCW; scCv.height = SCH;
+const scTex = new THREE.CanvasTexture(scCv);
+const startCard = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.66 * SCH / SCW), new THREE.MeshBasicMaterial({ map: scTex, transparent: true, depthTest: false }));
+startCard.renderOrder = 1001; startCard.visible = false; scene.add(startCard);
+let scHits = [], scHover = -1;
+function drawStartCard() {
+  const c = scCv.getContext('2d'), online = D.kind === 'online', host = online && Net.isHost(), n = Net.readyN || 0, of = Net.readyOf || 1, all = n >= of;
+  c.clearRect(0, 0, SCW, SCH);
+  c.fillStyle = 'rgba(10,14,18,0.9)'; c.beginPath(); c.roundRect(0, 0, SCW, SCH, 36); c.fill();
+  scHits = [];
+  const b = (x, y, w, h, label, on, enabled, fn) => {
+    const k = scHits.length; scHits.push({ x, y, w, h, fn: enabled ? fn : null });
+    c.fillStyle = !enabled ? '#2a3238' : on ? '#2fd27a' : scHover === k ? '#3a4a55' : '#26323a'; c.beginPath(); c.roundRect(x, y, w, h, 24); c.fill();
+    c.strokeStyle = enabled ? (on ? '#2fd27a' : '#3ff4ff') : '#3a444a'; c.lineWidth = 4; c.stroke();
+    c.fillStyle = !enabled ? '#6b777e' : on ? '#06140c' : '#F2F5F7'; c.font = '700 64px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(label, x + w / 2, y + h / 2 + 2);
+  };
+  b(36, 36, 460, 200, '⟲ Recenter', false, true, () => { recenter(); toast('Recentred.', 1500); });
+  b(528, 36, 460, 200, D.ready ? '✓ Ready' : 'Ready', D.ready, true, pressReady);
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#C9D3D8'; c.font = '500 40px Barlow, sans-serif';
+  if (host) b(36, 268, 952, 196, all ? 'Start race' : `Start race (${n} of ${of} ready)`, false, all, () => Net.send({ t: 'go' }));
+  else if (online) c.fillText(D.ready ? `${n} of ${of} ready · the host starts the race` : `${n} of ${of} ready · press Ready when you’re set`, SCW / 2, 366);
+  else c.fillText('Press Ready to start the lights', SCW / 2, 366);
+  scTex.needsUpdate = true;
+}
+function pressReady() {
+  if (window.KBSfx) KBSfx('click');
+  if (D.kind !== 'online') { endPreStart(); return; } // on your own: the lights start now
+  D.ready = !D.ready; Net.send({ t: D.ready ? 'seated' : 'unseated' }); drawStartCard();
+}
+function endPreStart() { if (!D.preStart) return; D.preStart = false; startCard.visible = false; }
+function startCardTick() {
+  if (!D.preStart || !D.seat || !renderer.xr.isPresenting) { startCard.visible = false; return; }
+  seatTo(0, -0.04, 0.85, startCard.position); startCard.lookAt(D.seat.pos); startCard.visible = true;
+}
+function startCardHit(ctl) {
+  rm.identity().extractRotation(ctl.matrixWorld);
+  ray.ray.origin.setFromMatrixPosition(ctl.matrixWorld); ray.ray.direction.set(0, 0, -1).applyMatrix4(rm);
+  const hit = startCard.visible ? ray.intersectObject(startCard, false)[0] : null; if (!hit || !hit.uv) return { hit: null, k: -1 };
+  const px = hit.uv.x * SCW, py = (1 - hit.uv.y) * SCH;
+  return { hit, k: scHits.findIndex(q => px >= q.x && px <= q.x + q.w && py >= q.y && py <= q.y + q.h) };
 }
 function board(force) {
   if (!D.boarding || (!force && performance.now() - (D.boardT || 0) < 900)) return; // not the same click that pressed Start
@@ -914,7 +981,7 @@ function board(force) {
   if (window.KBSfx) KBSfx('click');
   if (D.kind === 'online' && !Net.startAt) { Net.send({ t: 'seated' }); toast('You’re in. Waiting for the others…', 3000); }
 }
-function endRace() { D.state = 'menu'; Snd.stop(); clearField(); UI.hud(false); UI.lights(-1); }
+function endRace() { endPreStart(); D.state = 'menu'; Snd.stop(); clearField(); UI.hud(false); UI.lights(-1); }
 function togglePause() {
   if (!D.active) return;
   if (D.state === 'race' || D.state === 'lights' || D.state === 'finished') {
@@ -957,7 +1024,7 @@ function smooth(ents, a) {
 function unsmooth(ents) { for (const e of ents) if (e._t) { if (e.x !== e._s) { e._t = null; continue; } /* moved by something else (a reset): keep that */ e.x = e._t[0]; e.y = e._t[1]; e.z = e._t[2]; e.h = e._t[3]; e._t = null; } }
 function simStep(dt, inp) {
   const tr = D.track, L = tr.length, P = D.prof, c = D.player;
-  if (D.boarding) { if (D.state === 'lights') UI.lights(0); return; } // everything waits while you get in
+  if (D.boarding || D.preStart) { if (D.state === 'lights') UI.lights(0); return; } // everything waits until you're ready
   if (D.state === 'lights') {
     let lt;
     if (D.kind === 'online' && Net.startAt) lt = (Net.now() - Net.startAt) / 1000;
@@ -1066,13 +1133,21 @@ const seatTo = (x, y, z, out) => {
   return out.set(s.pos.x + x * c + z * n, s.pos.y + y, s.pos.z - x * n + z * c);
 };
 let xrYaw = 0;
+const tiltQ = new THREE.Quaternion(), tiltQ2 = new THREE.Quaternion(), tiltQ3 = new THREE.Quaternion(), tiltE = new THREE.Vector3(), yAxis = new THREE.Vector3(0, 1, 0), xAxis = new THREE.Vector3(1, 0, 0);
 function placeWorldXR(dt) {
   const c = D.player; if (!c || !D.seat) return;
   if (D.view === 'cockpit') xrYaw = c.h; else xrYaw += wrapA(c.h - xrYaw) * Math.min(1, dt * 4);
   const E = eyeFor(D.view, c, xrYaw, new THREE.Vector3());
   if (D.boarding) E.set(c.x + Math.cos(c.h) * 1.5 - Math.sin(c.h) * 0.3, c.y + 1.55, c.z - Math.sin(c.h) * 1.5 - Math.cos(c.h) * 0.3); // standing beside the cockpit, on the car's left
   const th = D.seat.yaw - xrYaw, g = KB.modelGroup;
-  g.scale.setScalar(1); g.rotation.set(0, th, 0);
+  g.scale.setScalar(1);
+  if (cfg.tiltView && D.view === 'cockpit' && !D.preStart && c._pitch) { // the car stays level in front of you and the world pitches round it
+    tiltQ.setFromAxisAngle(yAxis, D.seat.yaw).multiply(tiltQ2.setFromAxisAngle(xAxis, -c._pitch)).multiply(tiltQ3.setFromAxisAngle(yAxis, -xrYaw));
+    g.quaternion.copy(tiltQ); tiltE.copy(E).applyQuaternion(tiltQ);
+    g.position.set(D.seat.pos.x - tiltE.x, D.seat.pos.y - tiltE.y, D.seat.pos.z - tiltE.z);
+    return;
+  }
+  g.rotation.set(0, th, 0);
   const cs = Math.cos(th), sn = Math.sin(th);
   g.position.set(D.seat.pos.x - (E.x * cs + E.z * sn), D.seat.pos.y - E.y, D.seat.pos.z - (-E.x * sn + E.z * cs));
 }
@@ -1387,6 +1462,7 @@ function drawXrMenu() {
     let x = 32;
     for (const [v, l] of [['cockpit', 'Cockpit'], ['chase', 'Chase'], ['rc', 'Table (RC)']]) { btn(x, y, 200, l, D.view === v, () => setView(v)); x += 214; }
     if (D.view === 'rc') btn(x, y, 230, 'Place table', App.placing, () => { App.placing = true; App.placed = false; });
+    else if (D.view === 'cockpit') btn(x, y, 318, cfg.tiltView ? 'Tilt on hills: on' : 'Tilt on hills: off', cfg.tiltView, () => { cfg.tiltView = !cfg.tiltView; saveCfg(); toast(cfg.tiltView ? 'Your view now pitches with the car on hills. Turn it off here if it feels uncomfortable.' : 'Your view stays level on hills.', 4000); });
     y += 108;
     c.fillStyle = '#94A1A8'; c.fillText('Steering', 32, y - 8);
     x = 32;
@@ -1498,11 +1574,17 @@ function xrPointerTick() {
     ctl.userData.line.scale.z = hit ? hit.distance : 2;
     if (hit && hit.object === xrMenuMesh && hit.uv) hp = { x: hit.uv.x * XW, y: (1 - hit.uv.y) * XH };
   }
+  if (D.preStart && !D.xrMenu) { // the start card: pointer lines to it and hover
+    let hk = -1;
+    for (const ctl of KB.controllers) { const r = startCardHit(ctl); if (r.hit) { ctl.userData.line.scale.z = r.hit.distance; if (r.k >= 0) hk = r.k; } }
+    if (hk !== scHover) { scHover = hk; drawStartCard(); }
+  }
   const k = hp ? xmHits.findIndex(b => hp.x >= b.x && hp.x <= b.x + b.w && hp.y >= b.y && hp.y <= b.y + b.h) : -2;
   xmHover = hp;
   if (k !== D.hoverKey) { D.hoverKey = k; if (D.xrMenu) drawXrMenu(); }
 }
 function onSelectXR(e) {
+  if (D.preStart && !D.xrMenu) { const { k } = startCardHit(e.target); if (k >= 0 && scHits[k].fn) { scHits[k].fn(); if (D.preStart) drawStartCard(); } return; }
   if (D.boarding && !D.xrMenu) { board(); return; }
   if (!D.xrMenu && fullSizeXR()) return; // driving: the triggers (and pinches) are throttle and brake, never clicks. B / Y or the wrist button open the menu
   const ctl = e.target;
@@ -1719,6 +1801,7 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
     h += `<label class="chk"><input type="checkbox" id="dSteer" ${cfg.steerAssist ? 'checked' : ''}> Steering assist</label>`;
     h += `<label class="chk"><input type="checkbox" id="dSlip" ${cfg.slip ? 'checked' : ''}> Wheelspin and lock-ups (too much throttle spins the rear, too much brake locks the fronts)</label>`;
     h += `<label class="chk"><input type="checkbox" id="dSound" ${cfg.sound ? 'checked' : ''}> Engine sound</label>`;
+    h += `<label class="chk"><input type="checkbox" id="dTilt" ${cfg.tiltView ? 'checked' : ''}> Tilt on hills (headset cockpit view pitches with the car; off is more comfortable)</label>`;
     h += `<h4>Circuit display</h4><label class="chk"><input type="checkbox" id="dTrack" ${cfg.drawTrack ? 'checked' : ''}> Draw the track</label>`;
     h += `<label class="chk"><input type="checkbox" id="dBoards" ${cfg.boards ? 'checked' : ''}> Braking boards (200, 100, 50 m)</label>`;
     if (tr && D.boards) h += `<p class="sub">${D.boardCorners ? `Boards before ${D.boardCorners} braking corner${D.boardCorners > 1 ? 's' : ''} on this circuit.` : 'No corners here need heavy braking, so there are no boards.'}</p>`;
@@ -1760,6 +1843,7 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
     on('dSteer', 'onchange', e => { cfg.steerAssist = e.target.checked; saveCfg(); });
     on('dSound', 'onchange', e => { cfg.sound = e.target.checked; saveCfg(); if (!cfg.sound) Snd.stop(); });
     on('dTrack', 'onchange', e => setDrawTrack(e.target.checked));
+    on('dTilt', 'onchange', e => { cfg.tiltView = e.target.checked; saveCfg(); });
     on('dBoards', 'onchange', e => setBoards(e.target.checked));
     m.querySelectorAll('[data-col]').forEach(b => b.onclick = () => { cfg.color = b.dataset.col; saveCfg(); if (Net.ws) Net.send({ t: 'hello', name: playerName(), color: cfg.color }); this.refresh(); });
     on('dCreate', 'onclick', () => {
@@ -1822,9 +1906,10 @@ function frame(dt, xrFrame) {
     }
     KB.placementTick(xrFrame);
     xrPointerTick();
-    const showRays = !fullSizeXR() || D.xrMenu; // hide pointer lines while driving full size
+    startCardTick();
+    const showRays = !fullSizeXR() || D.xrMenu || D.preStart; // hide pointer lines while driving full size
     for (const c of KB.controllers) c.userData.line.visible = showRays;
-  } else if (D.wasXR) { D.wasXR = false; D.seat = null; D.inCar = false; D.boarding = false; xrMenuMesh.visible = hudMesh.visible = vig.visible = false; applyViewMode(); UI.touchControls(); }
+  } else if (D.wasXR) { D.wasXR = false; D.seat = null; D.inCar = false; D.boarding = false; endPreStart(); xrMenuMesh.visible = hudMesh.visible = vig.visible = false; applyViewMode(); UI.touchControls(); }
   const xin = xr ? xrInput(xrFrame) : null;
   const running = tr && D.player && (D.state === 'race' || D.state === 'lights' || D.state === 'finished') && !D.paused;
   if (running) {
@@ -1930,8 +2015,7 @@ async function carRace(o) {
   Net.publishSetup();
   await new Promise(r => setTimeout(r, 600)); // friends build the circuit first
   closeMenu();
-  Net.send({ t: 'start', hold: true, bots: o.bots ? Math.max(0, 10 - Net.peers.length) : 0 }); // lights wait until everyone is in their car
-  setTimeout(() => { if (D.kind === 'online' && !Net.startAt && Net.isHost()) { Net.send({ t: 'go' }); toast('Starting without the drivers still outside their cars.', 4000); } }, 90000);
+  Net.send({ t: 'start', hold: true, bots: o.bots ? Math.max(0, 10 - Net.peers.length) : 0 }); // lights wait until everyone is ready and the host starts
 }
 
 /* Car setup from the garage car (garage.js): the same settings as the race menu, with your wheel shown in the show car

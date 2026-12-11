@@ -716,12 +716,12 @@ export class RaceRoom extends DurableObject {
     this.broadcast(this.roster());
     if (this.seated) { this.seated.delete(id); this.checkSeated(); }
   }
-  // Held starts: everyone spawns beside their car and the lights only begin once all of them have got in.
+  // Held starts: everyone starts in their car and presses Ready; the host starts the lights once all of them are ready.
+  allReady() { return !!this.seated && [...this.peers.keys()].every(k => this.seated.has(k)); }
   checkSeated() {
     if (!this.seated) return;
     const n = [...this.peers.keys()].filter(k => this.seated.has(k)).length;
     this.broadcast({ t: 'seated', n, of: this.peers.size });
-    if (n >= this.peers.size) this.go();
   }
   go() { this.seated = null; this.broadcast({ t: 'go', at: Date.now() + 4000 }); }
   onMsg(id, raw) {
@@ -749,11 +749,14 @@ export class RaceRoom extends DurableObject {
         this.broadcast({ t: 'start', at: m.hold ? 0 : Date.now() + 4000, grid: [...this.peers.keys(), ...Array.from({ length: nb }, (_, i) => 'b' + (i + 1))] });
         break;
       }
-      case 'seated': // this driver has got into their car
+      case 'seated': // this driver is ready
         if (this.seated) { this.seated.add(id); this.checkSeated(); }
         break;
-      case 'go': // the host starts the lights without waiting for the rest
-        if (id === this.host && this.seated) this.go();
+      case 'unseated': // not ready after all
+        if (this.seated) { this.seated.delete(id); this.checkSeated(); }
+        break;
+      case 'go': // the host starts the lights, once everyone is ready
+        if (id === this.host && this.allReady()) this.go();
         break;
       case 'bots': // the host's bots: where they are, passed to everyone else
         if (id !== this.host || !Array.isArray(m.b) || m.b.length > 12) return;
