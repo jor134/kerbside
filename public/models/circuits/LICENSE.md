@@ -11,3 +11,4 @@ as PITSIDE boards, textures resized and recompressed, geometry stored more compa
 - monza.glb: "Autodromo Nazionale Monza Circuit 2020 layout"
 - melbourne.glb: "Albert Park Circuit Melbourne 2018 layout" (sponsor boards repainted as PITSIDE boards)
 - barcelona.glb: "Barcelona-Catalunya Grand Prix 2023 layout" (sponsor boards repainted as PITSIDE boards)
+- imola.glb: "Imola Circuit 2024 layout" (sponsor boards repainted as PITSIDE boards)
