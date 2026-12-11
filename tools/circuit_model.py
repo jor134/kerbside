@@ -1,0 +1,167 @@
+# A whole circuit for race mode, from one of Dave Love's circuit models (Sketchfab, CC BY 4.0).
+# Kept in the model's own frame (metres, y up); the app lines it up with the track from the timing data when a race
+# loads (index.html, CIRCUIT_MODELS). Also writes a road grid next to it, which is what the app lines it up with:
+#   <name>.road.bin: header int32[4] = nx, nz, cell (cm), 0; float32[4] = x0, z0 (model metres, cell 0's corner), y0, 0;
+#   then int16[nz*nx] signed distance to the road edge in decimetres (minus = on the road, that far in from its edge),
+#   then int16[nz*nx] road height in centimetres above y0 (where there's road; elsewhere the nearest road's).
+# Materials named in DROP are left out (grass tufts, the people, the densest fences), to keep it light enough for a
+# headset; materials named in ROAD are the racing surface. Textures are cut to MAXTEX px; ones with no transparency
+# become JPEGs. Normals are signed bytes (the app's own reader expects that, garage.js loadSpa).
+# usage: python3 tools/circuit_model.py src.glb public/models/circuits/<name>.glb --road 'Asphalt|groove' --drop 'grass_straws|Gitter'
+import json, struct, sys, io, re, argparse
+import numpy as np
+from PIL import Image
+from scipy import ndimage
+
+ap = argparse.ArgumentParser()
+ap.add_argument('src'); ap.add_argument('dst')
+ap.add_argument('--road', required=True, help='regex of the racing-surface material names')
+ap.add_argument('--drop', default='', help='regex of material names to leave out')
+ap.add_argument('--maxtex', type=int, default=1024)
+ap.add_argument('--cell', type=float, default=2.0)
+ap.add_argument('--unit', type=float, default=1.0, help='metres per model unit')
+a = ap.parse_args()
+
+b = open(a.src, 'rb').read(); L = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + L]); B = b[20 + L + 8:]
+CT = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5122: np.int16, 5121: np.uint8, 5120: np.int8}
+NC = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}
+def acc(i):
+    x = j['accessors'][i]; bv = j['bufferViews'][x['bufferView']]; dt = CT[x['componentType']]; n = NC[x['type']]
+    st = bv.get('byteStride'); off = bv.get('byteOffset', 0) + x.get('byteOffset', 0); isz = np.dtype(dt).itemsize
+    if st and st != n * isz:
+        raw = np.frombuffer(B, np.uint8, st * (x['count'] - 1) + n * isz, off)
+        out = np.lib.stride_tricks.as_strided(raw, (x['count'], n * isz), (st, 1)).copy().view(dt).reshape(-1, n)
+    else: out = np.frombuffer(B, dt, x['count'] * n, off).reshape(-1, n)
+    if x.get('normalized'): out = out.astype(np.float32) / np.iinfo(dt).max
+    return out
+def nmat(n):
+    if 'matrix' in n: return np.array(n['matrix']).reshape(4, 4).T
+    M = np.eye(4)
+    if 'scale' in n: M = np.diag(list(n['scale']) + [1]) @ M
+    if 'rotation' in n:
+        x, y, z, w = n['rotation']; R = np.eye(4)
+        R[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+        M = R @ M
+    if 'translation' in n: T = np.eye(4); T[:3, 3] = n['translation']; M = T @ M
+    return M
+parts = []
+def walk(ni, M):
+    n = j['nodes'][ni]; W = M @ nmat(n)
+    if 'mesh' in n:
+        for p in j['meshes'][n['mesh']]['primitives']:
+            if p.get('mode', 4) != 4: continue
+            P = acc(p['attributes']['POSITION']).astype(float); P = (np.c_[P, np.ones(len(P))] @ W.T)[:, :3] * a.unit
+            N = acc(p['attributes']['NORMAL']).astype(float) @ np.linalg.inv(W[:3, :3]).T if 'NORMAL' in p['attributes'] else np.tile([0, 1.0, 0], (len(P), 1))
+            N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-12
+            UV = acc(p['attributes']['TEXCOORD_0']).astype(np.float32) if 'TEXCOORD_0' in p['attributes'] else np.zeros((len(P), 2), np.float32)
+            I = acc(p['indices']).reshape(-1, 3).astype(np.int64) if 'indices' in p else np.arange(len(P)).reshape(-1, 3)
+            parts.append(dict(mi=p.get('material', -1), P=P, N=N, UV=UV, I=I))
+    for c in n.get('children', []): walk(c, W)
+for r in j['scenes'][j.get('scene', 0)]['nodes']: walk(r, np.eye(4))
+mname = lambda mi: j['materials'][mi].get('name', 'm%d' % mi) if mi >= 0 else 'none'
+road_re, drop_re = re.compile(a.road), re.compile(a.drop) if a.drop else None
+
+# ---- the road grid ----
+RT = np.vstack([p['P'][p['I']] for p in parts if road_re.search(mname(p['mi']))]) # triangles, (n, 3, 3)
+x0, z0 = RT[:, :, 0].min() - 40, RT[:, :, 2].min() - 40; x1, z1 = RT[:, :, 0].max() + 40, RT[:, :, 2].max() + 40
+C = a.cell; nx, nz = int(np.ceil((x1 - x0) / C)), int(np.ceil((z1 - z0) / C))
+H = np.full((nz, nx), -np.inf)
+for t in RT: # rasterise each road triangle: cell centres inside it get its height
+    xs, zs = (t[:, 0] - x0) / C - 0.5, (t[:, 2] - z0) / C - 0.5
+    i0, i1 = max(0, int(np.floor(xs.min()))), min(nx - 1, int(np.ceil(xs.max()))); k0, k1 = max(0, int(np.floor(zs.min()))), min(nz - 1, int(np.ceil(zs.max())))
+    if i1 < i0 or k1 < k0: continue
+    gx, gz = np.meshgrid(np.arange(i0, i1 + 1), np.arange(k0, k1 + 1))
+    ax, az, bx, bz, cx, cz = xs[0], zs[0], xs[1], zs[1], xs[2], zs[2]
+    d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz)
+    if abs(d) < 1e-9: # a sliver: mark the cells under its corners
+        for q in range(3):
+            ii, kk = int(round(xs[q])), int(round(zs[q]))
+            if 0 <= ii < nx and 0 <= kk < nz: H[kk, ii] = max(H[kk, ii], t[q, 1])
+        continue
+    l1 = ((bz - cz) * (gx - cx) + (cx - bx) * (gz - cz)) / d; l2 = ((cz - az) * (gx - cx) + (ax - cx) * (gz - cz)) / d; l3 = 1 - l1 - l2
+    m = (l1 >= -0.05) & (l2 >= -0.05) & (l3 >= -0.05)
+    if m.any():
+        y = l1 * t[0, 1] + l2 * t[1, 1] + l3 * t[2, 1]
+        sub = H[k0:k1 + 1, i0:i1 + 1]; sub[m] = np.maximum(sub[m], y[m])
+road = np.isfinite(H)
+road = ndimage.binary_closing(road, iterations=1) | road # fill pinholes between triangles
+outside = ndimage.distance_transform_edt(~road) * C; inside = ndimage.distance_transform_edt(road) * C
+sd = np.where(road, -inside, outside)
+# height everywhere = the nearest road cell's height (so a point just off the road still gets a sensible height)
+Hf = np.where(np.isfinite(H), H, np.nan)
+idx = ndimage.distance_transform_edt(~np.isfinite(Hf), return_distances=False, return_indices=True)
+Hn = Hf[idx[0], idx[1]]
+y0 = float(np.nanmin(Hn))
+grid = struct.pack('<4i', nx, nz, int(round(C * 100)), 0) + struct.pack('<4f', x0, z0, y0, 0)
+grid += np.clip(np.round(sd * 10), -32767, 32767).astype('<i2').tobytes() + np.clip(np.round((Hn - y0) * 100), -32767, 32767).astype('<i2').tobytes()
+gdst = re.sub(r'\.glb$', '', a.dst) + '.road.bin'; open(gdst, 'wb').write(grid)
+print('road grid %dx%d at %.1f m: %d road cells (%.1f km² of road), height %.1f to %.1f m -> %s (%d KB)' % (nx, nz, C, road.sum(), road.sum() * C * C / 1e6, y0, float(np.nanmax(Hn)), gdst, len(grid) // 1024))
+
+# ---- the model ----
+bin_ = bytearray(); views = []; accs = []
+def put(data, target=None):
+    while len(bin_) % 4: bin_.append(0)
+    vv = {'buffer': 0, 'byteOffset': len(bin_), 'byteLength': len(data)}
+    if target: vv['target'] = target
+    views.append(vv); bin_.extend(data); return len(views) - 1
+def acc_put(arr, ctype, typ, minmax=False, target=34962):
+    x = {'bufferView': put(arr.tobytes(), target), 'componentType': ctype, 'count': len(arr), 'type': typ}
+    if minmax: x['min'] = arr.min(0).tolist(); x['max'] = arr.max(0).tolist()
+    accs.append(x); return len(accs) - 1
+def image(i):
+    im = j['images'][i]; bv = j['bufferViews'][im['bufferView']]; o = bv.get('byteOffset', 0); return Image.open(io.BytesIO(B[o:o + bv['byteLength']]))
+img_of = {}; images = []
+def texture(ti):
+    s = j['textures'][ti]['source']
+    if s in img_of: return img_of[s]
+    im = image(s); im.load()
+    if max(im.size) > a.maxtex: k = a.maxtex / max(im.size); im = im.resize((max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k))), Image.LANCZOS)
+    has_a = im.mode in ('RGBA', 'LA', 'P') and im.convert('RGBA').getchannel('A').getextrema()[0] < 250
+    bio = io.BytesIO()
+    if has_a: im.convert('RGBA').save(bio, 'PNG', optimize=True); mime = 'image/png'
+    else: im.convert('RGB').save(bio, 'JPEG', quality=80); mime = 'image/jpeg'
+    images.append({'bufferView': put(bio.getvalue()), 'mimeType': mime}); img_of[s] = (len(images) - 1, has_a); return img_of[s]
+
+by_mat = {}; dropped = kept = 0
+for p in parts:
+    if drop_re and drop_re.search(mname(p['mi'])): dropped += len(p['I']); continue
+    kept += len(p['I']); by_mat.setdefault(p['mi'], []).append(p)
+materials = []; meshes = []; nodes = []
+for mi, lst in by_mat.items():
+    m = j['materials'][mi] if mi >= 0 else {}; name = mname(mi); pbr = m.get('pbrMetallicRoughness', {})
+    P = np.vstack([p['P'] for p in lst]).astype(np.float32); N = np.vstack([p['N'] for p in lst]).astype(np.float32); UV = np.vstack([p['UV'] for p in lst]).astype(np.float32)
+    off = np.cumsum([0] + [len(p['P']) for p in lst[:-1]]); I = np.vstack([p['I'] + o for p, o in zip(lst, off)])
+    used = np.unique(I); remap = -np.ones(len(P), np.int64); remap[used] = np.arange(len(used)); I = remap[I]; P, N, UV = P[used], N[used], UV[used]
+    mat = {'name': name, 'doubleSided': True, 'pbrMetallicRoughness': {'metallicFactor': 0, 'roughnessFactor': 0.9}}
+    blend = 'opaque'
+    if 'baseColorTexture' in pbr:
+        ii, has_a = texture(pbr['baseColorTexture']['index']); mat['pbrMetallicRoughness']['baseColorTexture'] = {'index': ii}
+        if has_a and m.get('alphaMode') in ('BLEND', 'MASK'):
+            ground = re.search(r'(?i)road|asphalt|kerb|groove|mark|line|grass|gravel|sand|runoff|beton|rmbl|grvl|gbrm|tarmac|paint', name)
+            blend = 'overlay' if (m.get('alphaMode') == 'BLEND' and ground) else 'cutout'
+    if 'baseColorFactor' in pbr: mat['pbrMetallicRoughness']['baseColorFactor'] = pbr['baseColorFactor']
+    mat['extras'] = {'draw': blend, 'road': bool(road_re.search(name))}
+    mat['alphaMode'] = 'MASK' if blend == 'cutout' else 'BLEND' if blend == 'overlay' else 'OPAQUE'
+    materials.append(mat)
+    # in pieces of up to 20,000 triangles (so 16-bit indices do); positions as 16-bit steps from the piece's corner
+    # (extras.q = [x, y, z, step]), texture coordinates as half floats stored in 16 bits (extras.uvHalf)
+    prims = []
+    for lo in range(0, len(I), 20000):
+        Ic = I[lo:lo + 20000]; u = np.unique(Ic); rm = -np.ones(len(P), np.int64); rm[u] = np.arange(len(u)); Ic = rm[Ic]
+        Pc, Nc, Uc = P[u], N[u], UV[u]
+        half = bool(np.abs(Uc).max() < 16) # half floats are fine for coordinates near 0..1, too coarse for long tiled ones
+        mn = Pc.min(0); step = max(float((Pc.max(0) - mn).max()) / 65000, 1e-4)
+        q = np.round((Pc - mn) / step - 32500).astype(np.int16)
+        prims.append({'attributes': {'POSITION': acc_put(q, 5122, 'VEC3', minmax=True), 'NORMAL': acc_put(np.round(Nc * 127).astype(np.int8), 5120, 'VEC3'),
+                                     'TEXCOORD_0': acc_put(Uc.astype(np.float16).view(np.uint16), 5123, 'VEC2') if half else acc_put(Uc, 5126, 'VEC2')},
+                      'indices': acc_put(Ic.reshape(-1).astype(np.uint16), 5123, 'SCALAR', target=34963), 'material': len(materials) - 1,
+                      'extras': {'q': [float(mn[0] + 32500 * step), float(mn[1] + 32500 * step), float(mn[2] + 32500 * step), step], 'uvHalf': half}})
+    meshes.append({'name': name, 'primitives': prims}); nodes.append({'name': name, 'mesh': len(meshes) - 1})
+while len(bin_) % 4: bin_.append(0)
+credit = dict(j['asset'].get('extras', {}), changes='simplified for PitSide: some detail left out, textures resized and recompressed')
+g = {'asset': {'version': '2.0', 'generator': 'kerbside tools/circuit_model.py', 'extras': credit}, 'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}], 'nodes': nodes, 'meshes': meshes,
+     'materials': materials, 'textures': [{'source': i, 'sampler': 0} for i in range(len(images))], 'samplers': [{'magFilter': 9729, 'minFilter': 9987, 'wrapS': 10497, 'wrapT': 10497}],
+     'images': images, 'accessors': accs, 'bufferViews': views, 'buffers': [{'byteLength': len(bin_)}]}
+js = json.dumps(g, separators=(',', ':')).encode(); js += b' ' * ((4 - len(js) % 4) % 4)
+open(a.dst, 'wb').write(struct.pack('<III', 0x46546C67, 2, 28 + len(js) + len(bin_)) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(bin_), 0x004E4942) + bytes(bin_))
+print('kept %d triangles, left out %d; %d materials, %d textures; %d KB' % (kept, dropped, len(materials), len(images), len(bin_) // 1024))
