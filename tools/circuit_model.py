@@ -31,6 +31,12 @@ ap.add_argument('--decimate', default='', help="'regex=fraction;regex=fraction':
 a = ap.parse_args()
 
 b = open(a.src, 'rb').read(); L = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + L]); B = b[20 + L + 8:]
+# some exports give every material the same name: then each becomes name#index (its place in the file), so the
+# options below can still pick them out one by one
+_names = [m_.get('name', '') for m_ in j['materials']]
+if len(set(_names)) < len(_names):
+    for i_, m_ in enumerate(j['materials']): m_['name'] = '%s#%d' % (m_.get('name', 'm'), i_)
+    print('material names repeat: renamed to name#index')
 CT = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5122: np.int16, 5121: np.uint8, 5120: np.int8}
 NC = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}
 def acc(i):
@@ -154,11 +160,26 @@ img_of = {}; images = []
 from PIL import ImageDraw, ImageFont
 REB = {}
 for part in [x for x in a.rebrand.split('|') if x]:
-    mn_, rects = part.split(':', 1); REB[mn_] = [tuple(int(v) for v in r.split(',')) for r in rects.split(';') if r]
+    mn_, rects = part.rsplit(':', 1); REB[mn_] = [('full',) if r == 'full' else tuple(int(v) for v in r.split(',')) for r in rects.split(';') if r] # 'full' = the whole texture is one board
 REB_SRC = {}
 for mi_, m_ in enumerate(j['materials']):
     t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
     if t_ and m_.get('name') in REB: REB_SRC.setdefault(j['textures'][t_['index']]['source'], []).extend(REB[m_['name']])
+# fences, grilles and nets drawn as bars on solid black (no transparency in the texture): the black is the gaps, so it
+# becomes see-through, found by name and a mostly-black texture
+AUTO_KEY = set()
+for m_ in j['materials']:
+    t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture'); nm_ = m_.get('name', '')
+    if not t_ or m_.get('alphaMode') in ('BLEND', 'MASK'): continue
+    im_ = image(j['textures'][t_['index']]['source'])
+    if im_.mode in ('RGBA', 'LA') and im_.convert('RGBA').getchannel('A').getextrema()[0] < 250: continue
+    px_ = np.asarray(im_.convert('RGB').resize((64, 64))).astype(int); blk_ = px_.max(axis=2) < 14; fr_ = blk_.mean()
+    if re.search(r'(?i)fence|grill|grid|net|mesh|wire|(?<!tent)rail|gitter|barbed|scaffold', nm_) and (px_.max(axis=2) < 22).mean() > 0.25:
+        AUTO_KEY.add(nm_); print('  bars on black -> see-through: ' + nm_); continue
+    # trees and bushes cut out on a black background instead of with transparency: the black border is the gaps
+    if 0.2 < fr_ < 0.9 and blk_[0].mean() + blk_[-1].mean() + blk_[:, 0].mean() + blk_[:, -1].mean() > 2.4:
+        rest_ = px_[~blk_].mean(0)
+        if rest_[1] > rest_[0] + 4 and rest_[1] > rest_[2] + 4: AUTO_KEY.add(nm_); print('  plants on black -> see-through: ' + nm_)
 STEEL_SRC = set()
 for m_ in j['materials']:
     t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
@@ -167,7 +188,7 @@ for m_ in j['materials']:
 # whatever the finish, only looked right with reflections; flat black reads as a hole, so it goes grey too
 for m_ in j['materials']:
     t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture'); nm_ = m_.get('name', '')
-    if not t_ or road_re.search(nm_) or (a.keyblack and re.search(a.keyblack, nm_)) or m_.get('alphaMode') in ('BLEND', 'MASK'): continue
+    if not t_ or road_re.search(nm_) or nm_ in AUTO_KEY or (a.keyblack and re.search(a.keyblack, nm_)) or m_.get('alphaMode') in ('BLEND', 'MASK'): continue
     src_ = j['textures'][t_['index']]['source']
     if src_ in STEEL_SRC: continue
     px_ = np.asarray(image(src_).convert('RGB').resize((64, 64))).max(axis=2); black_ = (px_ < 22).mean()
@@ -181,11 +202,15 @@ def steel(im): # near-black -> galvanised grey, shading kept; colours already li
     return Image.fromarray(A.clip(0, 255).astype(np.uint8), 'RGBA')
 def rebrand(im, rects):
     im = im.convert('RGBA'); d = ImageDraw.Draw(im)
-    for x, y, w, h in rects:
+    for r_ in rects:
+        x, y, w, h = (0, 0) + im.size if r_ == ('full',) else r_
         edge = np.concatenate([np.array(im.crop((x, y, x + w, y + 2))).reshape(-1, 4), np.array(im.crop((x, y + h - 2, x + w, y + h))).reshape(-1, 4)])
         q = (edge[:, :3] // 32).astype(int); k = q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2]; bg = tuple(int(v) for v in edge[k == np.bincount(k).argmax()][:, :3].mean(0))
-        d.rectangle((x, y, x + w - 1, y + h - 1), fill=bg + (255,))
-        lum = 0.3 * bg[0] + 0.59 * bg[1] + 0.11 * bg[2]; fg = (20, 22, 24, 255) if lum > 150 else (255, 255, 255, 255)
+        if edge[:, 3].mean() < 128: # a logo painted on a see-through decal: clear it and letter PITSIDE in white the same way
+            d.rectangle((x, y, x + w - 1, y + h - 1), fill=(0, 0, 0, 0)); fg = (255, 255, 255, 255)
+        else:
+            d.rectangle((x, y, x + w - 1, y + h - 1), fill=bg + (255,))
+            lum = 0.3 * bg[0] + 0.59 * bg[1] + 0.11 * bg[2]; fg = (20, 22, 24, 255) if lum > 150 else (255, 255, 255, 255)
         size = max(8, int(h * 0.5))
         try: font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', size)
         except Exception: font = ImageFont.load_default()
@@ -239,7 +264,7 @@ for mi, lst in by_mat.items():
     mat = {'name': name, 'doubleSided': True, 'pbrMetallicRoughness': {'metallicFactor': 0, 'roughnessFactor': 0.9}}
     blend = 'opaque'
     if 'baseColorTexture' in pbr:
-        kb = bool(a.keyblack) and bool(re.search(a.keyblack, name))
+        kb = (bool(a.keyblack) and bool(re.search(a.keyblack, name))) or name in AUTO_KEY
         ii, has_a = texture(pbr['baseColorTexture']['index'], kb); mat['pbrMetallicRoughness']['baseColorTexture'] = {'index': ii}
         if kb: blend = 'cutout'
         elif has_a and m.get('alphaMode') in ('BLEND', 'MASK'):
