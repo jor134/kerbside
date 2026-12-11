@@ -371,8 +371,18 @@
       sites = sites.filter(x => x.url !== t.url); sites.unshift({ name, url: t.url }); sites = sites.slice(0, 8); saveSites(); drawKb(); toast('Saved ' + name + '.', 2500);
     } catch (e) { toast('Couldn’t read the page address to save it.', 3000); }
   }
-  function openBrowser() { if (!canUse()) return;
-    if (!window.KBHang || !KBHang.active()) { toast('Start or join a room first (Play poker or Watch with friends): the screen is shared with everyone in it.', 5000); return; }
+  // The screen is shared through a room. Not in one yet? Start a friends-only room (you're its host), then carry on.
+  async function ensureRoom() {
+    if (!window.KBHang) return false;
+    if (KBHang.active()) return true;
+    toast('Starting a room for the screen (friends only, invite people from the Rooms page)…', 4000);
+    try { await KBHang.social.createRoom(false); } catch (e) { window.KBLog && KBLog('screen: room start failed: ' + (e && e.message)); }
+    for (let i = 0; i < 40 && !KBHang.active(); i++) await new Promise(r => setTimeout(r, 200)); // up to 8 s for the room to say hello
+    if (!KBHang.active()) { toast('Couldn’t start a room just now. Check your connection and try again.', 5000); return false; }
+    return true;
+  }
+  async function openBrowser() { if (!canUse()) return;
+    if (!(await ensureRoom())) return;
     if (KBHang.sharing()) KBHang.stopShare();
     sendScreen({ a: 'browser' }); toast('Starting the room browser…', 2500);
   }
@@ -434,9 +444,10 @@
   function setVol(v) { S.vol = Math.max(0, Math.min(1, Math.round(v * 20) / 20)); S.mute = false; S.needTap = false; saveVol(); applySound(); if (S.video && S.video.paused && S.s && S.s.mode !== 'browser') play(); drawStrip(); }
   function toggleSound() { if (S.needTap) { S.needTap = false; S.mute = false; } else S.mute = !S.mute; saveVol(); applySound(); for (const el of [S.video, S.hbAudio]) if (el && S.s) el.play().catch(() => {}); drawStrip(); }
   function sendScreen(m) { if (!window.KBHang || !KBHang.active()) { toast('Start or join a room first (Play poker or Watch with friends): the screen is shared with everyone in it.', 5000); return false; } KBHang.send(Object.assign({ t: 'screen' }, /^(browser|link|share)$/.test(m.a) && window.KBUnlock ? KBUnlock.creds() : {}, m)); return true; } // the room checks the unlock (src/unlock.js)
-  function playLink(u) { if (!canUse()) return;
+  async function playLink(u) { if (!canUse()) return;
     u = String(u || '').trim(); if (!u) return;
     if (!/^https?:\/\//i.test(u)) { toast('That doesn’t look like a web address (it should start with https://).', 5000); return; }
+    if (!(await ensureRoom())) return;
     if (window.KBHang && KBHang.sharing()) KBHang.stopShare();
     sendScreen({ a: 'link', url: u });
   }
