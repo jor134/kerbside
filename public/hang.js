@@ -958,7 +958,8 @@ async function inviteFromHeadset() {
 const Hang = {
   open(prefill) { UI.build(); if (prefill) H.pending = String(prefill).toUpperCase(); UI.show(true); },
   hangBuild: HANG_BUILD, join, leave, frame, onSelect, publishEnv, send, pid: () => pid, myId: () => H.id, invite: inviteFromHeadset, code: () => (H.joined ? H.code : ''), others: () => H.peers.filter(p => p.id !== H.id).length, name: () => myName(),
-  active() { return H.joined; }, refresh: () => UI.render(), startShare, stopShare: () => stopShare(), sharing: () => !!H.share, shareStream: () => H.share, screen: () => H.screen,
+  active() { return H.joined; }, connected: () => !!(H.ws && H.ws.readyState === 1 && H.id != null), // joined is set the moment you ask; connected once the room has said hello
+ refresh: () => UI.render(), startShare, stopShare: () => stopShare(), sharing: () => !!H.share, shareStream: () => H.share, screen: () => H.screen,
   isHost, social,
   _H: H
 };

@@ -1132,7 +1132,13 @@ function away() { return !!spot && App.env === 'garage'; }
 function atPitwall() { return spot === PITWALL && App.env === 'garage'; }
 // Poker seats: you stand at the rail (headset) or look on from your chair (flat screen).
 function seatAt(i, again) {
-  if (i == null || i < 0) { if (spot && spot.seat != null) setSpot(null); return; }
+  if (i == null || i < 0) { // leaving the table: stand just behind the chair you were in, facing the table (not back at the room's origin, which can be out on the pit lane)
+    if (spot && spot.seat != null) {
+      const f = seatSpot(spot.seat, POKER.rx + CHAIR_R + 0.75, POKER.rz + CHAIR_R + 0.75);
+      setSpot(allowedFloor(f.x, f.z) ? { pos: new THREE.Vector3(f.x, 0, f.z), yaw: f.yaw, eye: 1.62, pitch: -0.14, free: true } : null);
+    }
+    return;
+  }
   if (spot && spot.seat === i && !again) return; // already there: keep the same spot, so you aren't moved again
   const f = seatSpot(i, POKER.rx + CHAIR_R - 0.06, POKER.rz + CHAIR_R - 0.06); // your eyes, just ahead of the chair's cushion
   setSpot({ pos: new THREE.Vector3(f.x, 0, f.z), yaw: f.yaw, eye: 1.25, pitch: -0.62, seat: i });

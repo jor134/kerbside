@@ -371,13 +371,20 @@
     } catch (e) { toast('Couldn’t read the page address to save it.', 3000); }
   }
   // The screen is shared through a room. Not in one yet? Start a friends-only room (you're its host), then carry on.
+  // Before: this went ahead the moment a room was *asked for*, so "start the browser" went out before the room had
+  // connected and was lost. Now it loads the room code if needed and waits until the room has actually said hello.
   async function ensureRoom() {
-    if (!window.KBHang) return false;
-    if (KBHang.active()) return true;
-    toast('Starting a room for the screen (friends only, invite people from the Rooms page)…', 4000);
-    try { await KBHang.social.createRoom(false); } catch (e) { window.KBLog && KBLog('screen: room start failed: ' + (e && e.message)); }
-    for (let i = 0; i < 40 && !KBHang.active(); i++) await new Promise(r => setTimeout(r, 200)); // up to 8 s for the room to say hello
-    if (!KBHang.active()) { toast('Couldn’t start a room just now. Check your connection and try again.', 5000); return false; }
+    if (!window.KBHang) { try { await window.loadHang(); } catch (e) { toast('Couldn’t load rooms: ' + (e && e.message) + '.', 5000); return false; } }
+    const ok = () => (KBHang.connected ? KBHang.connected() : KBHang.active());
+    if (KBHang.active() && ok()) return true;
+    if (!KBHang.active()) {
+      toast('Starting a room for the screen (friends only, invite people from the Rooms page)…', 4000);
+      try { await KBHang.social.createRoom(false); } catch (e) { window.KBLog && KBLog('screen: room start failed: ' + (e && e.message)); }
+    }
+    for (let i = 0; i < 60 && !ok(); i++) await new Promise(r => setTimeout(r, 200)); // up to 12 s for the room to connect
+    window.KBLog && KBLog('screen: room ' + (ok() ? 'connected' : 'did not connect'));
+    if (!ok()) { toast('Couldn’t start a room just now. Check your connection and try again.', 5000); return false; }
+    await new Promise(r => setTimeout(r, 400)); // the room's roster (who hosts) arrives just after hello
     return true;
   }
   async function openBrowser() { if (!canUse()) return;
