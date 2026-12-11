@@ -50,6 +50,28 @@ async function videoProxy(request, url) {
 // small and kept for 30 days, so each circuit asks Overpass about once a month.
 // several public Overpass servers: the main one often turns away cloud-hosted callers when busy
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+// Numbered corners of a circuit (MultiViewer's public circuit API, the same x/y frame as the timing positions, in
+// decimetres): [{ n, l, x, y }] in metres. Kept for 30 days in the same store as the map data.
+async function cornerList(url, env, ctx) {
+  const ck = parseInt(url.searchParams.get('circuit'), 10);
+  const json = (o, st) => new Response(JSON.stringify(o), { status: st || 200, headers: { ...CORS, 'content-type': 'application/json' } });
+  if (!(ck > 0 && ck < 10000)) return json({ error: 'bad circuit' }, 400);
+  const store = env.SOCIAL.get(env.SOCIAL.idFromName('osm-cache')), key = 'corners:' + ck;
+  try { const hit = await store.osmGet(key); if (hit) return new Response(hit, { headers: { ...CORS, 'content-type': 'application/json', 'x-cache': 'hit' } }); } catch (e) {}
+  const errs = [], y0 = new Date().getUTCFullYear();
+  for (let y = y0; y >= y0 - 4; y--) {
+    try {
+      const r = await fetch(`https://api.multiviewer.app/api/v1/circuits/${ck}/${y}`, { headers: { accept: 'application/json', 'user-agent': 'PitSide/1.0 (brecciastudiogames@gmail.com)' } });
+      if (!r.ok) { errs.push(y + ' ' + r.status); continue; }
+      const d = await r.json(), cs = (d.corners || []).map(c => ({ n: c.number, l: c.letter || '', x: c.trackPosition.x / 10, y: c.trackPosition.y / 10 }));
+      if (!cs.length) { errs.push(y + ' none'); continue; }
+      const body = JSON.stringify({ year: y, corners: cs });
+      const put = store.osmPut(key, body).catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(put);
+      return new Response(body, { headers: { ...CORS, 'content-type': 'application/json' } });
+    } catch (e) { errs.push(y + ' ' + String(e && e.message || e).slice(0, 40)); }
+  }
+  return json({ error: errs.join(', ') }, 502);
+}
 async function osmShapes(request, url, env, ctx) {
   const q = ['s', 'w', 'n', 'e'].map(k => Number(url.searchParams.get(k)));
   if (q.some(v => !isFinite(v)) || q[2] - q[0] <= 0 || q[3] - q[1] <= 0 || q[2] - q[0] > 0.12 || q[3] - q[1] > 0.18) return new Response(JSON.stringify({ error: 'bad box' }), { status: 400, headers: { ...CORS, 'content-type': 'application/json' } });
@@ -141,7 +163,7 @@ export default {
       return new Response(JSON.stringify({ error: 'PitSide runs on Meta Quest headsets only.' }), { status: 403, headers: { ...CORS, 'content-type': 'application/json' } });
     const keys = String(env.RELAY_KEY || '').split(',').map(k => k.trim()).filter(Boolean);
     // Circuit outlines aren't secret: anyone using the app can read them, so Replay works without a key.
-    const open = request.method === 'GET' && ['/track', '/tracks', '/weather', '/push/key', '/api/osm'].includes(url.pathname); // /api/osm: public map data
+    const open = request.method === 'GET' && ['/track', '/tracks', '/weather', '/push/key', '/api/osm', '/api/corners'].includes(url.pathname); // /api/osm: public map data
     if (!open && keys.length && !keys.includes(url.searchParams.get('key'))) {
       return new Response('Wrong or missing relay key', { status: 401, headers: CORS });
     }
@@ -155,6 +177,7 @@ export default {
       const r = await env.SOCIAL.get(env.SOCIAL.idFromName('social')).fetch(request);
       return new Response(r.body, { status: r.status, headers: { ...CORS, 'content-type': 'application/json' } });
     }
+    if (url.pathname === '/api/corners' && request.method === 'GET') return cornerList(url, env, ctx); // numbered corners, for hand-placed grandstands
     if (url.pathname === '/api/osm' && request.method === 'GET') return osmShapes(request, url, env, ctx); // real buildings, stands and gravel near a circuit
     if (url.pathname === '/api/screen-pass' && request.method === 'POST') return passRequest(request, env); // the room screen unlock (src/unlock.js)
     if (url.pathname === '/api/unlock' && request.method === 'POST') return devUnlock(request, env);
