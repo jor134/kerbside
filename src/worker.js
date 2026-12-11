@@ -48,7 +48,8 @@ async function videoProxy(request, url) {
 // Race-mode scenery from OpenStreetMap (via the public Overpass API, data (c) OpenStreetMap contributors, ODbL): building
 // outlines with heights where mapped, grandstands, and gravel / sand areas, inside a small box around a circuit. Packed
 // small and kept for 30 days, so each circuit asks Overpass about once a month.
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+// several public Overpass servers: the main one often turns away cloud-hosted callers when busy
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 async function osmShapes(request, url, env, ctx) {
   const q = ['s', 'w', 'n', 'e'].map(k => Number(url.searchParams.get(k)));
   if (q.some(v => !isFinite(v)) || q[2] - q[0] <= 0 || q[3] - q[1] <= 0 || q[2] - q[0] > 0.12 || q[3] - q[1] > 0.18) return new Response(JSON.stringify({ error: 'bad box' }), { status: 400, headers: { ...CORS, 'content-type': 'application/json' } });
@@ -57,13 +58,16 @@ async function osmShapes(request, url, env, ctx) {
   const store = env.SOCIAL.get(env.SOCIAL.idFromName('osm-cache'));
   try { const hit = await store.osmGet(box); if (hit) return new Response(hit, { headers: { ...CORS, 'content-type': 'application/json', 'x-osm': 'cache' } }); } catch (e) {}
   const query = `[out:json][timeout:40];(way["building"](${box});way["leisure"="stadium"](${box});way["surface"~"^(gravel|fine_gravel|sand|pebblestone)$"](${box});way["natural"="sand"](${box});way["landuse"="sand"](${box}););out tags geom;`;
-  let data = null, err = '';
+  let data = null; const errs = [];
   for (const ep of OVERPASS) {
+    const host = new URL(ep).host;
     try {
-      const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'PitSide/1.0 (brecciastudiogames@gmail.com)' } });
-      if (r.ok) { data = await r.json(); break; } err = 'overpass ' + r.status;
-    } catch (e) { err = String(e && e.message || e); }
+      const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'content-type': 'application/x-www-form-urlencoded', 'accept': 'application/json', 'user-agent': 'PitSide/1.0 (+https://pitside.jor134.workers.dev; brecciastudiogames@gmail.com)' } });
+      if (r.ok) { const t = await r.text(); try { data = JSON.parse(t); break; } catch (e) { errs.push(host + ' not JSON'); continue; } }
+      errs.push(host + ' ' + r.status);
+    } catch (e) { errs.push(host + ' ' + String(e && e.message || e).slice(0, 40)); }
   }
+  const err = errs.join(', ');
   if (!data) return new Response(JSON.stringify({ error: err || 'no data' }), { status: 502, headers: { ...CORS, 'content-type': 'application/json' } });
   const out = { b: [], s: [], g: [] }; // b: [height, lat,lon, lat,lon…] buildings; s: grandstands (same); g: [lat,lon…] gravel / sand
   const num = v => { const m = /^\s*([\d.]+)/.exec(String(v || '')); return m ? parseFloat(m[1]) : NaN; };

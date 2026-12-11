@@ -1609,7 +1609,8 @@ async function fetchOSM(tr, f, mw, md) {
   for (const [x, z] of [[-mw / 2, -md / 2], [mw / 2, -md / 2], [mw / 2, md / 2], [-mw / 2, md / 2]]) { const [la, lo] = localToLatLon(f, x, z); s = Math.min(s, la); n = Math.max(n, la); w = Math.min(w, lo); e = Math.max(e, lo); }
   const q = `s=${s.toFixed(4)}&w=${w.toFixed(4)}&n=${n.toFixed(4)}&e=${e.toFixed(4)}`;
   if (osmMem[q]) return osmMem[q];
-  const r = await fetch(location.origin + '/api/osm?' + q); if (!r.ok) throw new Error('map data ' + r.status);
+  const r = await fetch(location.origin + '/api/osm?' + q);
+  if (!r.ok) { let why = ''; try { why = (await r.json()).error || ''; } catch (e) {} throw new Error(r.status + (why ? ' (' + why + ')' : '')); }
   return (osmMem[q] = await r.json());
 }
 function realScenery(tr, f, raw, mw, md) {
