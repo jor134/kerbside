@@ -56,12 +56,11 @@
     if (S.lock) { // locked: only volume, sound and unlocking work
       c.fillStyle = '#c9a13b'; c.font = '600 30px "Barlow Condensed", sans-serif'; c.fillText(`🔒 Screen locked${S.lock.name ? ' by ' + S.lock.name : ''}, so nobody changes it by accident`, 24, 56);
     } else if (browsing()) {
-      b(12, 10, 150, '◀ Back', () => hbDo(h => h.tabs.goBack()));
-      b(170, 10, 150, 'Forward ▶', () => hbDo(h => h.tabs.goForward()));
-      b(328, 10, 140, '⟳ Reload', () => hbDo(h => h.tabs.reload()));
-      b(476, 10, 140, '▲ Scroll', () => hbInput({ type: 'wheel', deltaY: -400 }));
-      b(624, 10, 140, '▼ Scroll', () => hbInput({ type: 'wheel', deltaY: 400 }));
-      b(772, 10, 240, '⌨ Type address', () => { if (canUse()) imeOpen('address'); });
+      b(12, 10, 190, '◀ Back', () => hbDo(h => h.tabs.goBack()));
+      b(210, 10, 190, 'Forward ▶', () => hbDo(h => h.tabs.goForward()));
+      b(408, 10, 190, '⟳ Reload', () => hbDo(h => h.tabs.reload()));
+      b(606, 10, 199, '▲ Scroll', () => hbInput({ type: 'wheel', deltaY: -400 }));
+      b(813, 10, 199, '▼ Scroll', () => hbInput({ type: 'wheel', deltaY: 400 }));
     } else {
       b(12, 10, 244, '🌐 Open browser', openBrowser, true); // everything for the screen is here now (it's on the menu too)
       b(264, 10, 244, 'Paste link', pasteLink);
