@@ -1610,8 +1610,34 @@ async function fetchOSM(tr, f, mw, md) {
   const q = `s=${s.toFixed(4)}&w=${w.toFixed(4)}&n=${n.toFixed(4)}&e=${e.toFixed(4)}`;
   if (osmMem[q]) return osmMem[q];
   const r = await fetch(location.origin + '/api/osm?' + q);
-  if (!r.ok) { let why = ''; try { why = (await r.json()).error || ''; } catch (e) {} throw new Error(r.status + (why ? ' (' + why + ')' : '')); }
-  return (osmMem[q] = await r.json());
+  if (r.ok) return (osmMem[q] = await r.json());
+  let why = ''; try { why = (await r.json()).error || ''; } catch (e) {}
+  KBLog('map data: server copy failed ' + r.status + (why ? ' (' + why + ')' : '') + ', asking OpenStreetMap from the headset');
+  return (osmMem[q] = await osmDirect(s, w, n, e)); // the map servers sometimes turn away cloud servers but not players
+}
+// The same query and packing as the Worker's osmShapes (src/worker.js), straight from the headset (Overpass allows this).
+async function osmDirect(s, w, n, e) {
+  const box = [s, w, n, e].map(v => v.toFixed(4)).join(',');
+  const query = `[out:json][timeout:40];(way["building"](${box});way["leisure"="stadium"](${box});way["surface"~"^(gravel|fine_gravel|sand|pebblestone)$"](${box});way["natural"="sand"](${box});way["landuse"="sand"](${box}););out tags geom;`;
+  let data = null; const errs = [];
+  for (const ep of ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter']) {
+    try { const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'content-type': 'application/x-www-form-urlencoded' } }); if (r.ok) { data = await r.json(); break; } errs.push(new URL(ep).host + ' ' + r.status); }
+    catch (er) { errs.push(new URL(ep).host + ' ' + (er && er.message || er)); }
+  }
+  if (!data) throw new Error('OpenStreetMap unreachable: ' + errs.join(', '));
+  const out = { b: [], s: [], g: [] };
+  const num = v => { const m = /^\s*([\d.]+)/.exec(String(v || '')); return m ? parseFloat(m[1]) : NaN; };
+  for (const el of data.elements || []) {
+    const t = el.tags || {}, gm = el.geometry; if (!gm || gm.length < 4) continue;
+    const a = gm[0], z = gm[gm.length - 1]; if (Math.abs(a.lat - z.lat) > 1e-7 || Math.abs(a.lon - z.lon) > 1e-7) continue;
+    const pts = []; for (const p of gm.slice(0, -1)) pts.push(+p.lat.toFixed(6), +p.lon.toFixed(6));
+    if ((t.surface || t.natural === 'sand' || t.landuse === 'sand') && !t.building) { out.g.push(pts); continue; }
+    const stand = t.building === 'grandstand' || t.leisure === 'stadium' || /grand ?stand|tribune/i.test(t.name || '');
+    let h = num(t.height); if (!isFinite(h)) { const lv = num(t['building:levels']); h = isFinite(lv) ? lv * 3.2 : stand ? 12 : 8; }
+    if (t.leisure === 'stadium' && !t.building) h = 12;
+    (stand ? out.s : out.b).push([Math.round(Math.min(120, Math.max(3, h)) * 10) / 10, ...pts]);
+  }
+  return out;
 }
 function realScenery(tr, f, raw, mw, md) {
   const hAt = SAT.heightAt; if (!hAt) return;
