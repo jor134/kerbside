@@ -20,6 +20,7 @@ ap.add_argument('--road', required=True, help='regex of the racing-surface mater
 ap.add_argument('--drop', default='', help='regex of material names to leave out')
 ap.add_argument('--walls', default='', help='regex of the wall / guardrail / tyre-wall material names (the cars bounce off them)')
 ap.add_argument('--maxtex', type=int, default=1024)
+ap.add_argument('--rebrand', default='', help="'Material:x,y,w,h;x,y,w,h|Material2:...': sponsor boards in that material's texture (pixels, at the original size) painted over with plain PITSIDE boards")
 ap.add_argument('--cell', type=float, default=2.0)
 ap.add_argument('--unit', type=float, default=1.0, help='metres per model unit')
 ap.add_argument('--decimate', default='', help="'regex=fraction;regex=fraction': simplify those materials to that share of their triangles (tools/qem.c, built to /tmp/qem)")
@@ -138,10 +139,34 @@ def acc_put(arr, ctype, typ, minmax=False, target=34962):
 def image(i):
     im = j['images'][i]; bv = j['bufferViews'][im['bufferView']]; o = bv.get('byteOffset', 0); return Image.open(io.BytesIO(B[o:o + bv['byteLength']]))
 img_of = {}; images = []
+# Sponsor logos in the circuits' advertising boards are other companies' trademarks: each listed board is painted over
+# in its own background colour (the most common colour along its edge) with PITSIDE across it.
+from PIL import ImageDraw, ImageFont
+REB = {}
+for part in [x for x in a.rebrand.split('|') if x]:
+    mn_, rects = part.split(':', 1); REB[mn_] = [tuple(int(v) for v in r.split(',')) for r in rects.split(';') if r]
+REB_SRC = {}
+for mi_, m_ in enumerate(j['materials']):
+    t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
+    if t_ and m_.get('name') in REB: REB_SRC.setdefault(j['textures'][t_['index']]['source'], []).extend(REB[m_['name']])
+def rebrand(im, rects):
+    im = im.convert('RGBA'); d = ImageDraw.Draw(im)
+    for x, y, w, h in rects:
+        edge = np.concatenate([np.array(im.crop((x, y, x + w, y + 2))).reshape(-1, 4), np.array(im.crop((x, y + h - 2, x + w, y + h))).reshape(-1, 4)])
+        q = (edge[:, :3] // 32).astype(int); k = q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2]; bg = tuple(int(v) for v in edge[k == np.bincount(k).argmax()][:, :3].mean(0))
+        d.rectangle((x, y, x + w - 1, y + h - 1), fill=bg + (255,))
+        lum = 0.3 * bg[0] + 0.59 * bg[1] + 0.11 * bg[2]; fg = (20, 22, 24, 255) if lum > 150 else (255, 255, 255, 255)
+        size = max(8, int(h * 0.5))
+        try: font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', size)
+        except Exception: font = ImageFont.load_default()
+        while size > 8 and d.textlength('PITSIDE', font=font) > w * 0.86: size -= 1; font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', size)
+        d.text((x + w / 2, y + h / 2), 'PITSIDE', fill=fg, font=font, anchor='mm')
+    return im
 def texture(ti):
     s = j['textures'][ti]['source']
     if s in img_of: return img_of[s]
     im = image(s); im.load()
+    if s in REB_SRC: im = rebrand(im, REB_SRC[s])
     if max(im.size) > a.maxtex: k = a.maxtex / max(im.size); im = im.resize((max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k))), Image.LANCZOS)
     has_a = im.mode in ('RGBA', 'LA', 'P') and im.convert('RGBA').getchannel('A').getextrema()[0] < 250
     bio = io.BytesIO()
