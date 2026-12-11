@@ -22,6 +22,8 @@ ap.add_argument('--walls', default='', help='regex of the wall / guardrail / tyr
 ap.add_argument('--maxtex', type=int, default=1024)
 ap.add_argument('--rebrand', default='', help="'Material:x,y,w,h;x,y,w,h|Material2:...': sponsor boards in that material's texture (pixels, at the original size) painted over with plain PITSIDE boards")
 ap.add_argument('--keyblack', default='', help='regex of material names whose textures have a black background instead of transparency (bushes, decals): black becomes see-through')
+ap.add_argument('--cut', default='', help="'x,y,z,r;...': leave out every triangle centred within r metres of those points (stray pieces, e.g. a placeholder cube on the track)")
+ap.add_argument('--steel', default='', help='regex of shiny-metal material names (guardrails, steelwork) whose near-black texture areas only looked like metal through reflections the app does not draw: lifted to galvanised grey')
 ap.add_argument('--cell', type=float, default=2.0)
 ap.add_argument('--unit', type=float, default=1.0, help='metres per model unit')
 ap.add_argument('--decimate', default='', help="'regex=fraction;regex=fraction': simplify those materials to that share of their triangles (tools/qem.c, built to /tmp/qem)")
@@ -69,6 +71,10 @@ def walk(ni, M):
             parts.append(dict(mi=p.get('material', -1), P=P, N=N, UV=UV, I=I))
     for c in n.get('children', []): walk(c, W)
 for r in j['scenes'][j.get('scene', 0)]['nodes']: walk(r, np.eye(4))
+for cx, cy, cz, cr in [tuple(map(float, x.split(','))) for x in a.cut.split(';') if x]:
+    for p in parts:
+        cen = p['P'][p['I']].mean(1); far = np.linalg.norm(cen - [cx, cy, cz], axis=1) > cr
+        if not far.all(): print('cut %d triangles of %s near %g,%g,%g' % ((~far).sum(), j['materials'][p['mi']].get('name') if p['mi'] >= 0 else '-', cx, cy, cz)); p['I'] = p['I'][far]
 mname = lambda mi: j['materials'][mi].get('name', 'm%d' % mi) if mi >= 0 else 'none'
 road_re, drop_re = re.compile(a.road), re.compile(a.drop) if a.drop else None
 DEC = [tuple(x.rsplit('=', 1)) for x in a.decimate.split(';') if x]
@@ -150,6 +156,15 @@ REB_SRC = {}
 for mi_, m_ in enumerate(j['materials']):
     t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
     if t_ and m_.get('name') in REB: REB_SRC.setdefault(j['textures'][t_['index']]['source'], []).extend(REB[m_['name']])
+STEEL_SRC = set()
+for m_ in j['materials']:
+    t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
+    if t_ and a.steel and re.search(a.steel, m_.get('name', '')): STEEL_SRC.add(j['textures'][t_['index']]['source'])
+def steel(im): # near-black -> galvanised grey, shading kept; colours already lighter than the grey stay as they are
+    A = np.asarray(im.convert('RGBA')).astype(np.float32); rgb = A[..., :3]; lum = rgb.mean(2, keepdims=True)
+    grey = np.array([132, 138, 142], np.float32) * (0.85 + 0.15 * np.clip(lum / 40, 0, 1))
+    w = np.clip(1 - lum / 70, 0, 1); A[..., :3] = rgb * (1 - w) + np.maximum(rgb, grey) * w
+    return Image.fromarray(A.clip(0, 255).astype(np.uint8), 'RGBA')
 def rebrand(im, rects):
     im = im.convert('RGBA'); d = ImageDraw.Draw(im)
     for x, y, w, h in rects:
@@ -171,6 +186,7 @@ def texture(ti, key=False):
         rgb = im.convert('RGB'); mx = np.asarray(rgb).max(axis=2).astype(np.float32)
         al = np.clip((mx - 12) * 12, 0, 255).astype(np.uint8); im = rgb.convert('RGBA'); im.putalpha(Image.fromarray(al))
     if s in REB_SRC: im = rebrand(im, REB_SRC[s])
+    if s in STEEL_SRC and not key: im = steel(im)
     if max(im.size) > a.maxtex: k = a.maxtex / max(im.size); im = im.resize((max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k))), Image.LANCZOS)
     has_a = im.mode in ('RGBA', 'LA', 'P') and im.convert('RGBA').getchannel('A').getextrema()[0] < 250
     bio = io.BytesIO()
