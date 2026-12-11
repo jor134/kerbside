@@ -4248,7 +4248,7 @@ const TUT_VER = '7', SCREEN_VER = '24';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = Date.parse('2027-01-31T23:59:00-05:00'); // free while Meta's purchase error is open: set back to a real end date once the PitSide Pass can be bought
-const DRIVE_VER = '52'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '53'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

@@ -419,66 +419,41 @@ function carPitch(ent, x, z, h) {
   ent._pitch = ent._pitch == null ? want : ent._pitch + (want - ent._pitch) * 0.2;
   return ent._pitch;
 }
-/* Your own front wheels look like they're turning: from the cockpit you see the top of the tyres, so each front tyre gets
-   a tread band (slick rubber with light scuffs and marks) and sidewalls (a coloured compound stripe and lettering), all
-   turned at road speed. Past about 30 km/h the real rate would strobe at the headset's frame rate, so they swap to a
-   motion-blurred look turning at a steady rate, the way wheels look on camera. Your car only, in the cockpit. */
-const SPIN = { ang: 0, t: 0, tex: null };
-function spinTextures() {
-  const band = blur => {
-    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 64; const c = cv.getContext('2d');
-    c.fillStyle = '#17191b'; c.fillRect(0, 0, 512, 64);
-    const R = (n => () => (n = (n * 16807) % 2147483647) / 2147483647)(7);
-    if (blur) { const g = c.createLinearGradient(0, 0, 512, 0); for (let k = 0; k <= 8; k++) g.addColorStop(k / 8, k % 2 ? '#202326' : '#2a2e31'); c.fillStyle = g; c.fillRect(0, 6, 512, 52); }
-    else {
-      for (let k = 0; k < 6; k++) { const x = k * 512 / 6; c.fillStyle = '#3a3f44'; c.fillRect(x, 10, 10, 44); c.fillStyle = '#2c3034'; c.fillRect(x + 30, 18, 26, 6); c.fillRect(x + 40, 40, 18, 5); }
-      for (let k = 0; k < 120; k++) { c.fillStyle = `rgba(90,96,102,${0.25 + R() * 0.3})`; c.fillRect(R() * 512, 4 + R() * 56, 2 + R() * 6, 1 + R() * 2); }
-    }
-    c.fillStyle = '#d8b02a'; c.fillRect(0, 0, 512, 4); c.fillRect(0, 60, 512, 4); // compound colour at the edges
-    const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4; return t;
-  };
-  const side = blur => {
-    const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N; const c = cv.getContext('2d'), m = N / 2;
-    c.fillStyle = '#141618'; c.beginPath(); c.arc(m, m, m, 0, 7); c.fill();
-    c.strokeStyle = '#d8b02a'; c.lineWidth = 7; c.beginPath(); c.arc(m, m, m * 0.84, 0, 7); c.stroke();
-    if (!blur) { c.fillStyle = '#cfd4d8'; c.font = `700 ${N * 0.075}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
-      for (let k = 0; k < 2; k++) { c.save(); c.translate(m, m); c.rotate(k * Math.PI); c.fillText('P I T S I D E', 0, -m * 0.72); c.restore(); } }
-    else { c.strokeStyle = 'rgba(200,205,210,0.35)'; c.lineWidth = 9; c.beginPath(); c.arc(m, m, m * 0.72, 0, 7); c.stroke(); }
-    c.fillStyle = '#3b4148'; c.beginPath(); c.arc(m, m, m * 0.6, 0, 7); c.fill();
-    const spokes = (al, off) => { c.globalAlpha = al; c.fillStyle = '#c7ccd1'; for (let k = 0; k < 5; k++) { c.save(); c.translate(m, m); c.rotate(off + k * 1.2566); c.fillRect(-m * 0.06, -m * 0.58, m * 0.12, m * 0.44); c.restore(); } c.globalAlpha = 1; };
-    if (blur) for (let k = 0; k < 24; k++) spokes(0.09, k * 0.05); else spokes(1, 0);
-    c.fillStyle = '#16181a'; c.beginPath(); c.arc(m, m, m * 0.13, 0, 7); c.fill();
-    const t = new THREE.CanvasTexture(cv); t.anisotropy = 4; return t;
-  };
-  return { band: band(false), bandBlur: band(true), side: side(false), sideBlur: side(true) };
+/* Your own front wheels look like they're turning: the tyres keep their plain look, with a faint glossy sheen over the
+   tread (a few soft light streaks, added on top) that rolls round at road speed. Past about 30 km/h the real rate would
+   strobe at the headset's frame rate, so the streaks blur into a steady shimmer that turns at a fixed rate instead.
+   Your car only, in the cockpit. */
+const SPIN = { ang: 0, t: 0, tex: null, blur: null };
+function sheenTexture(blur) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 32; const c = cv.getContext('2d');
+  c.fillStyle = '#000'; c.fillRect(0, 0, 512, 32);
+  const n = blur ? 12 : 5;
+  for (let k = 0; k < n; k++) {
+    const x = (k + 0.5) * 512 / n, w = blur ? 40 : 18, a = blur ? 0.22 : 0.55;
+    const g = c.createLinearGradient(x - w, 0, x + w, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = g; c.fillRect(x - w, 3, 2 * w, 26);
+  }
+  const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; return t;
 }
 function spinWheels(ent, visible) {
   const host = ent.model, w = host && host.userData.wheels; if (!w) return;
   const show = visible && D.view === 'cockpit' && fullSizeXR();
-  if (!host.userData.spin) {
+  if (!host.userData.sheen) {
     if (!show) return;
-    if (!SPIN.tex) SPIN.tex = spinTextures();
-    host.userData.spin = w.map(wm => {
+    if (!SPIN.tex) { SPIN.tex = sheenTexture(false); SPIN.blur = sheenTexture(true); }
+    host.userData.sheen = w.map(wm => {
       const g = wm.geometry; g.computeBoundingBox(); const b = g.boundingBox;
-      const R = (b.max.y - b.min.y) / 2, W = b.max.x - b.min.x, cx = (b.min.x + b.max.x) / 2;
-      const rig = new THREE.Group(); rig.position.set(cx, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
-      const bandGeo = new THREE.CylinderGeometry(R * 1.006, R * 1.006, W * 0.96, 48, 1, true); bandGeo.rotateZ(Math.PI / 2);
-      const band = new THREE.Mesh(bandGeo, new THREE.MeshLambertMaterial({ map: SPIN.tex.band, side: THREE.DoubleSide })); rig.add(band);
-      for (const sg of [1, -1]) { // both sidewalls: the outer one and the one you see from the cockpit
-        const dg = new THREE.CircleGeometry(R * 0.995, 40); dg.rotateY(sg * Math.PI / 2);
-        const d = new THREE.Mesh(dg, new THREE.MeshLambertMaterial({ map: SPIN.tex.side, side: THREE.DoubleSide })); d.position.x = sg * (W / 2 + 0.004); rig.add(d);
-      }
-      rig.userData.R = R; wm.add(rig); return rig;
+      const R = (b.max.y - b.min.y) / 2, W = b.max.x - b.min.x;
+      const geo = new THREE.CylinderGeometry(R * 1.004, R * 1.004, W * 0.9, 48, 1, true); geo.rotateZ(Math.PI / 2);
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: SPIN.tex, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+      m.position.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2); m.userData.R = R; m.renderOrder = 2;
+      wm.add(m); return m;
     });
   }
   const now = performance.now() / 1000, dt = Math.min(0.1, now - (SPIN.t || now)); SPIN.t = now;
-  const rigs = host.userData.spin, R = rigs[0].userData.R || 0.33, wr = (ent.v || 0) / R, fast = Math.abs(wr) > 25;
-  SPIN.ang += (fast ? Math.sign(wr) * 9 : wr) * dt;
-  for (const r of rigs) {
-    r.visible = show; r.rotation.x = SPIN.ang; // top of the tyre moving forward
-    r.children[0].material.map = fast ? SPIN.tex.bandBlur : SPIN.tex.band;
-    r.children[1].material.map = r.children[2].material.map = fast ? SPIN.tex.sideBlur : SPIN.tex.side;
-  }
+  const sh = host.userData.sheen, R = sh[0].userData.R || 0.33, wr = (ent.v || 0) / R, fast = Math.abs(wr) > 25;
+  SPIN.ang += (fast ? Math.sign(wr) * 6 : wr) * dt;
+  for (const m of sh) { m.visible = show && Math.abs(ent.v || 0) > 0.3; m.rotation.x = SPIN.ang; m.material.map = fast ? SPIN.blur : SPIN.tex; }
 }
 function placeMesh(ent, x, y, z, h, visible) {
   if (!ent.model) return;
