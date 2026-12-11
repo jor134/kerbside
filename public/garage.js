@@ -1107,7 +1107,7 @@ function teleportStick() {
   if (tp.src || App.sticks || !canTeleport()) return;
   for (const c of KB.controllers) {
     const src = c.userData.src; if (!src || src.hand || !src.gamepad) continue;
-    if (!padHinted) { padHinted = true; KB.toast(MOVE.mode === 'smooth' ? 'Controllers: walk with the left thumbstick. Flick the right one left or right to turn, push it forward to teleport. The grip button picks up cards and chips. Teleport only: Move on the wall menu.' : 'Controllers: push a thumbstick forward (or hold the trigger), aim at the floor and let go to teleport. Flick it left or right to turn. The grip button picks up cards and chips.', 9000); }
+    if (!padHinted) { padHinted = true; KB.toast(MOVE.mode === 'smooth' ? 'Controllers: walk with the left thumbstick. Flick the right one left or right to turn, push it forward to teleport. The grip button picks up cards and chips. Teleport only: Move on the menu.' : 'Controllers: push a thumbstick forward (or hold the trigger), aim at the floor and let go to teleport. Flick it left or right to turn. The grip button picks up cards and chips.', 9000); }
     if (isWalkStick(c)) continue;
     if (stickY(c) < -0.7) { tp.src = c; tp.stick = true; tp.t0 = performance.now() - 400; tp.ok = false; return; }
   }
