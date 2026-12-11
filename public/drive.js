@@ -419,42 +419,6 @@ function carPitch(ent, x, z, h) {
   ent._pitch = ent._pitch == null ? want : ent._pitch + (want - ent._pitch) * 0.2;
   return ent._pitch;
 }
-/* Your own front wheels look like they're turning: the tyres keep their plain look, with a faint glossy sheen over the
-   tread (a few soft light streaks, added on top) that rolls round at road speed. Past about 30 km/h the real rate would
-   strobe at the headset's frame rate, so the streaks blur into a steady shimmer that turns at a fixed rate instead.
-   Your car only, in the cockpit. */
-const SPIN = { ang: 0, t: 0, tex: null, blur: null };
-function sheenTexture(blur) {
-  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 32; const c = cv.getContext('2d');
-  c.fillStyle = '#000'; c.fillRect(0, 0, 512, 32);
-  const n = blur ? 12 : 5;
-  for (let k = 0; k < n; k++) {
-    const x = (k + 0.5) * 512 / n, w = blur ? 40 : 18, a = blur ? 0.22 : 0.55;
-    const g = c.createLinearGradient(x - w, 0, x + w, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = g; c.fillRect(x - w, 3, 2 * w, 26);
-  }
-  const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; return t;
-}
-function spinWheels(ent, visible) {
-  const host = ent.model, w = host && host.userData.wheels; if (!w) return;
-  const show = visible && D.view === 'cockpit' && fullSizeXR();
-  if (!host.userData.sheen) {
-    if (!show) return;
-    if (!SPIN.tex) { SPIN.tex = sheenTexture(false); SPIN.blur = sheenTexture(true); }
-    host.userData.sheen = w.map(wm => {
-      const g = wm.geometry; g.computeBoundingBox(); const b = g.boundingBox;
-      const R = (b.max.y - b.min.y) / 2, W = b.max.x - b.min.x;
-      const geo = new THREE.CylinderGeometry(R * 1.004, R * 1.004, W * 0.9, 48, 1, true); geo.rotateZ(Math.PI / 2);
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: SPIN.tex, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
-      m.position.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2); m.userData.R = R; m.renderOrder = 2;
-      wm.add(m); return m;
-    });
-  }
-  const now = performance.now() / 1000, dt = Math.min(0.1, now - (SPIN.t || now)); SPIN.t = now;
-  const sh = host.userData.sheen, R = sh[0].userData.R || 0.33, wr = (ent.v || 0) / R, fast = Math.abs(wr) > 25;
-  SPIN.ang += (fast ? Math.sign(wr) * 6 : wr) * dt;
-  for (const m of sh) { m.visible = show && Math.abs(ent.v || 0) > 0.3; m.rotation.x = SPIN.ang; m.material.map = fast ? SPIN.blur : SPIN.tex; }
-}
 function placeMesh(ent, x, y, z, h, visible) {
   if (!ent.model) return;
   ent.model.visible = ent.real.visible = visible;
@@ -466,7 +430,6 @@ function placeMesh(ent, x, y, z, h, visible) {
   ent.model.position.set(x, y, z); ent.model.rotation.set(own ? 0 : p, h, 0, 'YXZ');
   ent.real.position.set(x, y, z); ent.real.rotation.set(p, h, 0, 'YXZ');
   const wa = visible ? ent.wheelA || 0 : 0; KB.steerWheels(ent.model, wa); KB.steerWheels(ent.real, wa);
-  if (ent === D.player) spinWheels(ent, visible);
   const showLabel = visible && D.view === 'rc' && !fullSizeXR();
   ent.label.visible = showLabel;
   if (showLabel) {

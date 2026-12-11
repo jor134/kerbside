@@ -1592,6 +1592,7 @@ function placeSat() {
   for (const m of SAT.treesModel || []) m.visible = App.scenery && SAT.mesh.visible; // trees go with 3D buildings and foliage, on the table and at full size
   for (const m of SAT.trees || []) m.visible = App.scenery && !CM.real;
   if (SAT.realMesh) SAT.realMesh.visible = !CM.real;
+  realGround.position.y = CM.real ? CM.groundY : -0.4; // the flat green ground drops below the circuit model, or it shows through its lower grass
   if (SAT.gravelReal) SAT.gravelReal.visible = !CM.real;
   if (SAT.gravelModel) { SAT.gravelModel.position.y = off; SAT.gravelModel.visible = SAT.mesh.visible && real; } // the table's map is too small to need it
   if (slab) slab.material[2] = SAT.mesh.visible ? noTopMat : slabMat; // the map covers the table: no green top under it to flicker through
@@ -1837,7 +1838,7 @@ const CIRCUIT_MODELS = {
   7: { file: 'spa', v: 4, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
   2: { file: 'silverstone', v: 4, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   39: { file: 'monza', v: 4, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  10: { file: 'melbourne', v: 1, follow: true, credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // the 2018 layout: race its line
+  10: { file: 'melbourne', v: 2, parts: 2, follow: true, credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // the 2018 layout: race its line
 };
 const CM = { gen: 0, model: null, real: null, fit: null, loading: false };
 function circuitModelShown() { return !!(CM.model && modelTrackMode === 'real'); }
@@ -2013,15 +2014,20 @@ async function loadCircuitModel(tr) {
     // cars take their height from the model's road right where they are (drive.js): following the line's points every
     // 8 m cut across crests like Raidillon and sank the cars into the road
     tr.hAt = (x, z) => { const [mx, mz] = F.toModel(x, z), hh = G.hLerp(mx, mz); return hh == null ? null : hh * F.s + dy; };
-    const buf = await (await fetch(`${base}.glb?v=${conf.v}`)).arrayBuffer();
+    const names = [`${base}.glb`]; for (let k = 2; k <= (conf.parts || 1); k++) names.push(`${base}.${k}.glb`); // big models come in parts, each under the 25 MB file limit
+    const bufs = await Promise.all(names.map(async n => (await fetch(`${n}?v=${conf.v}`)).arrayBuffer()));
     if (gen !== CM.gen) return;
-    const { group } = await readCircuitGLB(buf);
+    const group = new THREE.Group();
+    for (const buf of bufs) { const r = await readCircuitGLB(buf); while (r.group.children.length) group.add(r.group.children[0]); }
     if (gen !== CM.gen) return;
     const c = Math.cos(F.th), sn = Math.sin(F.th), s = F.s, r = F.refl;
     const M = new THREE.Matrix4().set(s * c * r, 0, -s * sn, F.tx, 0, s, 0, dy, s * sn * r, 0, s * c, F.tz, 0, 0, 0, 1);
     group.matrixAutoUpdate = false; group.matrix.copy(M);
     const real = group.clone(); real.matrixAutoUpdate = false; real.matrix.copy(M); onLayer(real, REAL);
     CM.model = group; CM.real = real; CM.fit = F;
+    const bb = new THREE.Box3(), mm = new THREE.Matrix4();
+    group.traverse(o => { if (o.geometry && o !== group) { o.updateMatrix(); o.geometry.computeBoundingBox(); bb.union(o.geometry.boundingBox.clone().applyMatrix4(mm.multiplyMatrices(M, o.matrix))); } });
+    CM.groundY = Math.min(-0.4, bb.min.y - 2);
     modelGroup.add(group); realWorld.add(real);
     if (tr.followsModel) { // the track's shape changed: its drawn road, viewpoints and the flat-screen road follow
       computeViewpoints(tr); modelTrackMode = null; rebuildModelTrack();
@@ -4267,7 +4273,7 @@ const TUT_VER = '7', SCREEN_VER = '24';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = Date.parse('2027-01-31T23:59:00-05:00'); // free while Meta's purchase error is open: set back to a real end date once the PitSide Pass can be bought
-const DRIVE_VER = '54'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '55'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
