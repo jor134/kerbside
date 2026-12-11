@@ -166,8 +166,11 @@ function makeSim(THREE) {
     c.h = wrapA(c.h - r * dt);
     c.yawRate = r; c.latAcc = r * c.v;
     c.x += Math.sin(c.h) * c.v * dt; c.z += Math.cos(c.h) * c.v * dt;
-    if (off > WALL) { // invisible barrier at the edge of the run-off
-      const n = tr.nrm[pr.i], sg = Math.sign(pr.lat), ex = off - WALL;
+    // the circuit model's own walls where it has them (index.html loadCircuitModel), else an invisible barrier at the edge
+    // of the run-off; the car's body is about a metre either side of its centre
+    const wall = tr.walls ? (pr.lat > 0 ? tr.walls.L[pr.i] : tr.walls.R[pr.i]) - 1 : WALL;
+    if (off > wall) { // bounce back off it
+      const n = tr.nrm[pr.i], sg = Math.sign(pr.lat), ex = off - wall + (tr.walls ? 0.3 : 0);
       c.x -= n.x * sg * ex; c.z -= n.z * sg * ex;
       const ty = Math.atan2(tr.tan[pr.i].x, tr.tan[pr.i].z);
       c.h = wrapA(c.h + wrapA(ty - c.h) * 0.5); c.v *= 0.6;
@@ -944,7 +947,10 @@ const SCW = 1024, SCH = 500, scCv = document.createElement('canvas'); scCv.width
 const scTex = new THREE.CanvasTexture(scCv);
 const startCard = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.66 * SCH / SCW), new THREE.MeshBasicMaterial({ map: scTex, transparent: true, depthTest: false }));
 startCard.renderOrder = 1001; startCard.visible = false; scene.add(startCard);
-let scHits = [], scHover = -1;
+let scHits = [], scHover = -1, scLoading = false;
+// while the circuit model loads: you sit in a dark room with the card, not under a half-built track
+const loadShade = new THREE.Mesh(new THREE.SphereGeometry(3, 24, 16), new THREE.MeshBasicMaterial({ color: 0x0a0e12, side: THREE.BackSide, depthTest: false }));
+loadShade.renderOrder = 1000; loadShade.visible = false; scene.add(loadShade);
 function drawStartCard() {
   const c = scCv.getContext('2d'), online = D.kind === 'online', host = online && Net.isHost(), n = Net.readyN || 0, of = Net.readyOf || 1, all = n >= of;
   c.clearRect(0, 0, SCW, SCH);
@@ -957,12 +963,13 @@ function drawStartCard() {
     c.fillStyle = !enabled ? '#6b777e' : on ? '#06140c' : '#F2F5F7'; c.font = '700 64px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(label, x + w / 2, y + h / 2 + 2);
   };
+  const loading = !!(KB.circuitLoading && KB.circuitLoading()); scLoading = loading;
   b(36, 36, 460, 200, '⟲ Recenter', false, true, () => { recenter(); toast('Recentred.', 1500); });
-  b(528, 36, 460, 200, D.ready ? '✓ Ready' : 'Ready', D.ready, true, pressReady);
+  b(528, 36, 460, 200, loading ? 'Loading…' : D.ready ? '✓ Ready' : 'Ready', D.ready, !loading, pressReady);
   c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#C9D3D8'; c.font = '500 40px Barlow, sans-serif';
   if (host) b(36, 268, 952, 196, all ? 'Start race' : `Start race (${n} of ${of} ready)`, false, all, () => Net.send({ t: 'go' }));
   else if (online) c.fillText(D.ready ? `${n} of ${of} ready · the host starts the race` : `${n} of ${of} ready · press Ready when you’re set`, SCW / 2, 366);
-  else c.fillText('Press Ready to start the lights', SCW / 2, 366);
+  else c.fillText(loading ? 'Loading the circuit…' : 'Press Ready to start the lights', SCW / 2, 366);
   scTex.needsUpdate = true;
 }
 function pressReady() {
@@ -972,6 +979,10 @@ function pressReady() {
 }
 function endPreStart() { if (!D.preStart) return; D.preStart = false; startCard.visible = false; }
 function startCardTick() {
+  const loading = !!(KB.circuitLoading && KB.circuitLoading());
+  if (loading !== scLoading && D.preStart) drawStartCard();
+  loadShade.visible = !!(D.preStart && loading && D.seat && renderer.xr.isPresenting);
+  if (loadShade.visible) loadShade.position.copy(D.seat.pos);
   if (!D.preStart || !D.seat || !renderer.xr.isPresenting) { startCard.visible = false; return; }
   seatTo(0, -0.04, 0.85, startCard.position); startCard.lookAt(D.seat.pos); startCard.visible = true;
 }
@@ -1031,7 +1042,11 @@ function smooth(ents, a) {
 function unsmooth(ents) { for (const e of ents) if (e._t) { if (e.x !== e._s) { e._t = null; continue; } /* moved by something else (a reset): keep that */ e.x = e._t[0]; e.y = e._t[1]; e.z = e._t[2]; e.h = e._t[3]; e._t = null; } }
 function simStep(dt, inp) {
   const tr = D.track, L = tr.length, P = D.prof, c = D.player;
-  if (D.boarding || D.preStart) { if (D.state === 'lights') UI.lights(0); return; } // everything waits until you're ready
+  if (D.boarding || D.preStart) { // everything waits until you're ready, sitting on the road (its heights can change while the circuit model loads)
+    if (D.state === 'lights') UI.lights(0);
+    for (const a of [c, ...(D.ais || [])]) if (a && a.prevS != null) a.y = Sim.trackY(tr, a.prevS);
+    return;
+  }
   if (D.state === 'lights') {
     let lt;
     if (D.kind === 'online' && Net.startAt) lt = (Net.now() - Net.startAt) / 1000;

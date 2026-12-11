@@ -3,7 +3,8 @@
 # loads (index.html, CIRCUIT_MODELS). Also writes a road grid next to it, which is what the app lines it up with:
 #   <name>.road.bin: header int32[4] = nx, nz, cell (cm), 0; float32[4] = x0, z0 (model metres, cell 0's corner), y0, 0;
 #   then int16[nz*nx] signed distance to the road edge in decimetres (minus = on the road, that far in from its edge),
-#   then int16[nz*nx] road height in centimetres above y0 (where there's road; elsewhere the nearest road's).
+#   then int16[nz*nx] road height in centimetres above y0 (where there's road; elsewhere the nearest road's);
+#   if header[3] is 1, then uint8[nz*nx] walls (1 = a wall, guardrail or tyre wall stands in that cell).
 # Materials named in DROP are left out (grass tufts, the people, the densest fences), to keep it light enough for a
 # headset; materials named in ROAD are the racing surface. Textures are cut to MAXTEX px; ones with no transparency
 # become JPEGs. Normals are signed bytes (the app's own reader expects that, garage.js loadSpa).
@@ -17,6 +18,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('src'); ap.add_argument('dst')
 ap.add_argument('--road', required=True, help='regex of the racing-surface material names')
 ap.add_argument('--drop', default='', help='regex of material names to leave out')
+ap.add_argument('--walls', default='', help='regex of the wall / guardrail / tyre-wall material names (the cars bounce off them)')
 ap.add_argument('--maxtex', type=int, default=1024)
 ap.add_argument('--cell', type=float, default=2.0)
 ap.add_argument('--unit', type=float, default=1.0, help='metres per model unit')
@@ -94,8 +96,25 @@ Hf = np.where(np.isfinite(H), H, np.nan)
 idx = ndimage.distance_transform_edt(~np.isfinite(Hf), return_distances=False, return_indices=True)
 Hn = Hf[idx[0], idx[1]]
 y0 = float(np.nanmin(Hn))
-grid = struct.pack('<4i', nx, nz, int(round(C * 100)), 0) + struct.pack('<4f', x0, z0, y0, 0)
+# walls: cells any wall triangle passes through (its corners and edge points, every half cell)
+W = np.zeros((nz, nx), np.uint8)
+if a.walls:
+    wre = re.compile(a.walls); nw = 0
+    for p in parts:
+        if not wre.search(mname(p['mi'])): continue
+        T = p['P'][p['I']]
+        for q0, q1 in ((0, 1), (1, 2), (2, 0)):
+            A, Bq = T[:, q0], T[:, q1]; L = np.linalg.norm((Bq - A)[:, [0, 2]], axis=1); k = np.maximum(1, np.ceil(L / (C / 2))).astype(int)
+            for kk in np.unique(k):
+                sel = k == kk; f = np.linspace(0, 1, kk + 1)
+                pts = A[sel][:, None, :] * (1 - f[None, :, None]) + Bq[sel][:, None, :] * f[None, :, None]
+                ii = ((pts[..., 0] - x0) / C).astype(int).ravel(); zz = ((pts[..., 2] - z0) / C).astype(int).ravel()
+                ok = (ii >= 0) & (ii < nx) & (zz >= 0) & (zz < nz); W[zz[ok], ii[ok]] = 1
+        nw += len(T)
+    print('walls: %d triangles, %d cells' % (nw, int(W.sum())))
+grid = struct.pack('<4i', nx, nz, int(round(C * 100)), 1 if a.walls else 0) + struct.pack('<4f', x0, z0, y0, 0)
 grid += np.clip(np.round(sd * 10), -32767, 32767).astype('<i2').tobytes() + np.clip(np.round((Hn - y0) * 100), -32767, 32767).astype('<i2').tobytes()
+if a.walls: grid += W.tobytes() # then uint8[nz*nx]: 1 = a wall, guardrail or tyre wall stands here
 gdst = re.sub(r'\.glb$', '', a.dst) + '.road.bin'; open(gdst, 'wb').write(grid)
 print('road grid %dx%d at %.1f m: %d road cells (%.1f km² of road), height %.1f to %.1f m -> %s (%d KB)' % (nx, nz, C, road.sum(), road.sum() * C * C / 1e6, y0, float(np.nanmax(Hn)), gdst, len(grid) // 1024))
 
