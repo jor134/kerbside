@@ -39,9 +39,9 @@
     { title: 'Move a window', body: () => [
         'Any window can be moved. ' + (usingHands() ? 'Pinch' : 'Pull the trigger on') + ' the strip along the top of this card (or the menu’s title) and keep holding while you move your hand. Let go to drop it.',
         'Put this card somewhere comfortable.'], need: () => n('drag') > 0 },
-    { title: 'Your left wrist', body: () => [
-        'In the garage the menu stays on the wall across from the car. In races and the casino it’s on your left wrist instead:',
-        'turn your left palm towards your face and there’s a round MENU button. Point at it with your other hand and ' + pinch() + ' to hide the menu, then do it again to bring it back.'],
+    { title: 'The menu', body: () => [
+        'In the garage the menu stays on the wall across from the car. In races and the casino, press Y on your left controller to open and close it.',
+        'With hand tracking it’s a round MENU button on your left wrist: turn your palm towards your face, point at it with your other hand and ' + pinch() + ' to hide the menu, then do it again to bring it back.'],
       need: () => n('menuToggle') >= 2 || !!(KB.wallMenuOn && KB.wallMenuOn()) },
     { title: 'Recentre', body: () => [
         'If things end up behind you or too far away, press RESET on your right wrist. The table and the menu come back in front of you.',

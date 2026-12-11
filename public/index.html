@@ -3191,6 +3191,20 @@ function resetView() {
   if (!App.menuHidden) uiMesh.visible = true;
   toast('View reset: the table is in front of you.', 3000);
 }
+// Controller buttons outside the car's own handling: Y (left) opens and closes the menu (races: drive.js already uses B / Y).
+// Debug info on: every button press goes in the log, to find out whether the left ☰ button reaches the game at all.
+const padPrev = { left: [], right: [] };
+function padButtons(src, side, driving, wall) {
+  const bs = src.gamepad.buttons, prev = padPrev[side] || (padPrev[side] = []);
+  for (let i = 0; i < bs.length; i++) {
+    const on = !!(bs[i] && bs[i].pressed);
+    if (on && !prev[i]) {
+      if (App.debug) KBLog(`button: ${side} #${i}${i === 0 ? ' trigger' : i === 1 ? ' grip' : i === 3 ? ' stick press' : i === 4 ? (side === 'left' ? ' X' : ' A') : i === 5 ? (side === 'left' ? ' Y' : ' B') : ' (other: ☰?)'} of ${bs.length}`);
+      if (i === 5 && side === 'left' && !driving && !wall) setMenuHidden(!App.menuHidden);
+    }
+    prev[i] = on;
+  }
+}
 const wristBtn = new THREE.Mesh(new THREE.CircleGeometry(0.027, 28), new THREE.MeshBasicMaterial({ map: wristTex[0], transparent: true, depthTest: false }));
 wristBtn.visible = false; wristBtn.renderOrder = 31; scene.add(wristBtn);
 let wristArmed = true, wristAt = 0;
@@ -3388,9 +3402,10 @@ function xrBodyTick(frame, dt) {
   if (!session || !ref || !frame) { wristBtn.visible = resetBtn.visible = false; handRigs[0].g.visible = handRigs[1].g.visible = false; return; }
   if (App.menuHidden && uiMesh.visible && !driving && !wallWas) uiMesh.visible = false;
   const showHands = driving ? !!(KBDrive.handsOn && KBDrive.handsOn()) : App.env === 'garage'; // racing full size: your hands in the car too
-  let left = null, poke = null, right = null, pokeL = null, n = 0;
+  let left = null, poke = null, right = null, pokeL = null, n = 0, leftPad = false;
   for (const src of session.inputSources) {
     const side = src.handedness;
+    if (src.gamepad && !src.hand) padButtons(src, side, driving, wallWas);
     if (src.hand && frame.getJointPose) {
       const wj = src.hand.get('wrist'), wp = wj && frame.getJointPose(wj, ref);
       if (wp && (side === 'left' || side === 'right')) { // the wrist buttons sit on the back of each wrist
@@ -3407,7 +3422,7 @@ function xrBodyTick(frame, dt) {
       const J = padJoints(src, frame, ref); if (!J) continue;
       if (side === 'left' || side === 'right') {
         const spot = _bw[side === 'left' ? 0 : 1].copy(J.pts[0]).addScaledVector(J.n, 0.034);
-        if (side === 'left') { left = spot; pokeL = J.pts[9]; } else { right = spot; poke = J.pts[9]; }
+        if (side === 'left') { left = spot; pokeL = J.pts[9]; leftPad = true; } else { right = spot; poke = J.pts[9]; }
       }
       const onWheel = driving && KBDrive.gripPose && KBDrive.gripPose(side);
       if (showHands && n < 2) drawPadHand(handRigs[n++], onWheel ? PADHAND.at(side, onWheel.pos, onWheel.quat, 1, 1) : J, side);
@@ -3427,7 +3442,9 @@ function xrBodyTick(frame, dt) {
     const rt = resetTex[dr < 0.06 ? 1 : 0]; if (resetBtn.material.map !== rt) { resetBtn.material.map = rt; resetBtn.material.needsUpdate = true; }
   }
   if (!driving) wristMenu(left, head);
-  wristBtn.visible = (!driving || !!left) && !wallWas; // racing: only on your wrist, where you won't hit it by accident; none in the garage, where the menu is on the wall
+  // racing: only on your wrist, where you won't hit it by accident; none in the garage, where the menu is on the wall;
+  // none with controllers either: Y opens the menu (padButtons). Hands keep it, they have no buttons.
+  wristBtn.visible = (!driving || !!left) && !wallWas && !leftPad;
   if (!wristBtn.visible) return;
   if (left) {
     wristBtn.position.copy(left);
@@ -3754,7 +3771,7 @@ const DRIVER_VER = '6';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '4', SCREEN_VER = '23';
+const TUT_VER = '5', SCREEN_VER = '23';
 (function loadTutorial() { // first-visit intro and the headset tour; the room screen in the garage
   const sc = document.createElement('script'); sc.src = 'tutorial.js?v=' + TUT_VER; sc.async = true; document.head.appendChild(sc);
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);
