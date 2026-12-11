@@ -23,7 +23,7 @@ ap.add_argument('--maxtex', type=int, default=4096)
 ap.add_argument('--rebrand', default='', help="'Material:x,y,w,h;x,y,w,h|Material2:...': sponsor boards in that material's texture (pixels, at the original size) painted over with plain PITSIDE boards")
 ap.add_argument('--keyblack', default='', help='regex of material names whose textures have a black background instead of transparency (bushes, decals): black becomes see-through')
 ap.add_argument('--dropcubes', default='', help='regex of materials whose stray little boxes (a lone cube of at most 12 triangles, under 3 m) are placeholders to leave out, e.g. grass-textured cubes on the grid')
-ap.add_argument('--cut', default='', help="'x,y,z,r;...': leave out every triangle centred within r metres of those points (stray pieces, e.g. a placeholder cube on the track)")
+ap.add_argument('--cut', default='', help="'x,y,z,r[,regex[,ymin]];...': leave out every triangle centred within r metres of those points (stray pieces, e.g. a placeholder cube on the track); with a material regex, only those materials, within r metres across (any height), and above ymin")
 ap.add_argument('--steel', default='', help='regex of shiny-metal material names (guardrails, steelwork) whose near-black texture areas only looked like metal through reflections the app does not draw: lifted to galvanised grey')
 ap.add_argument('--smooth', type=int, default=0, help='median-filter the road heights over this many cells (odd, e.g. 5): where old and new layouts or patches overlap at slightly different heights, cars would otherwise bounce')
 ap.add_argument('--minwall', type=int, default=5, help='wall pieces shorter than this many cells are left out of the wall grid')
@@ -83,9 +83,12 @@ def walk(ni, M):
             parts.append(dict(mi=p.get('material', -1), P=P, N=N, UV=UV, I=I))
     for c in n.get('children', []): walk(c, W)
 for r in j['scenes'][j.get('scene', 0)]['nodes']: walk(r, np.eye(4))
-for cx, cy, cz, cr in [tuple(map(float, x.split(','))) for x in a.cut.split(';') if x]:
+for cut_ in [x.split(',') for x in a.cut.split(';') if x]:
+    cx, cy, cz, cr = map(float, cut_[:4]); cre = re.compile(cut_[4]) if len(cut_) > 4 and cut_[4] else None; cymin = float(cut_[5]) if len(cut_) > 5 else -1e9
     for p in parts:
-        cen = p['P'][p['I']].mean(1); far = np.linalg.norm(cen - [cx, cy, cz], axis=1) > cr
+        if cre and not cre.search(j['materials'][p['mi']].get('name', '') if p['mi'] >= 0 else ''): continue
+        cen = p['P'][p['I']].mean(1); far = (np.linalg.norm((cen - [cx, cy, cz])[:, [0, 2]], axis=1) > cr) if cre else (np.linalg.norm(cen - [cx, cy, cz], axis=1) > cr)
+        far |= cen[:, 1] < cymin
         if not far.all(): print('cut %d triangles of %s near %g,%g,%g' % ((~far).sum(), j['materials'][p['mi']].get('name') if p['mi'] >= 0 else '-', cx, cy, cz)); p['I'] = p['I'][far]
 mname = lambda mi: j['materials'][mi].get('name', 'm%d' % mi) if mi >= 0 else 'none'
 if a.dropcubes:
@@ -348,6 +351,10 @@ for mi, lst in by_mat.items():
         if 'baseColorTexture' not in pbr and 0.3 * f_[0] + 0.59 * f_[1] + 0.11 * f_[2] < 0.2: # a plain near-black colour (barriers, frames): reads as holes without reflections
             print('  dark colour -> grey: %s' % name); f_[:3] = [0.45, 0.46, 0.47]
         mat['pbrMetallicRoughness']['baseColorFactor'] = f_
+    if 'baseColorTexture' not in pbr and 'baseColorTexture' not in mat['pbrMetallicRoughness']:
+        f_ = list(mat['pbrMetallicRoughness'].get('baseColorFactor', [1, 1, 1, 1]))
+        if min(f_[:3]) > 0.85 and len(by_mat[mi]) and sum(len(q['I']) for q in by_mat[mi]) > 2000: # plain white with no texture over big parts of the model: its textures were lost upstream; concrete grey reads far better than glare
+            print('  untextured white -> concrete grey: %s' % name); f_[:3] = [0.68, 0.67, 0.64]; mat['pbrMetallicRoughness']['baseColorFactor'] = f_
     mat['extras'] = {'draw': blend, 'road': bool(road_re.search(name))}
     mat['alphaMode'] = 'MASK' if blend == 'cutout' else 'BLEND' if blend == 'overlay' else 'OPAQUE'
     materials.append(mat)
