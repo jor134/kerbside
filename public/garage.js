@@ -1072,8 +1072,29 @@ function snapTurn(dir) {
 }
 const stickX = c => { const gp = c.userData.src && !c.userData.src.hand && c.userData.src.gamepad; return gp && gp.axes.length >= 4 ? gp.axes[2] : 0; };
 const snapArmed = new Map();
+/* Moving around with controllers. Smooth walking (the default): the left thumbstick walks you the way you're looking,
+   at a steady walking pace, sideways too; the right stick snap-turns (flick) and still teleports (push forward).
+   Teleport mode (the wall menu's Move button): either stick teleports and turns, as before. Hand tracking always
+   teleports (pinch and hold). You stay on the garage floor and the pit lane, same as the teleport ring. */
+const MOVE = { mode: (() => { try { return localStorage.getItem('ps_move') || 'smooth'; } catch (e) { return 'smooth'; } })(), speed: 1.6 };
+function setMove(m) { MOVE.mode = m === 'teleport' ? 'teleport' : 'smooth'; try { localStorage.setItem('ps_move', MOVE.mode); } catch (e) {} if (window.KBLog) KBLog('move: ' + MOVE.mode); }
+const isWalkStick = c => MOVE.mode === 'smooth' && c.userData.src && c.userData.src.handedness === 'left';
+const walkV = new THREE.Vector3(), walkP = new THREE.Vector3();
+function smoothWalk(dt) {
+  if (MOVE.mode !== 'smooth' || tp.src || App.sticks || !canTeleport() || typeof XRRigidTransform === 'undefined') return;
+  const c = KB.controllers.find(isWalkStick); if (!c) return;
+  let ax = stickX(c), ay = stickY(c); const m = Math.hypot(ax, ay); if (m < 0.2) return;
+  const k = Math.min(1, (m - 0.2) / 0.7) / m; ax *= k; ay *= k; // dead zone, then a gentle ramp up to full pace
+  const f = KB.xrForward(), fl = Math.hypot(f.x, f.z) || 1, fx = f.x / fl, fz = f.z / fl, step = MOVE.speed * Math.min(dt, 0.05);
+  walkV.set((fx * -ay + -fz * ax) * step, 0, (fz * -ay + fx * ax) * step);
+  const h = KB.xrHead(), ok = (dx, dz) => { walkP.set(h.x + dx, h.y, h.z + dz); built.G.worldToLocal(walkP); return allowedFloor(walkP.x, walkP.z); };
+  if (!ok(walkV.x, walkV.z)) { if (ok(walkV.x, 0)) walkV.z = 0; else if (ok(0, walkV.z)) walkV.x = 0; else return; } // slide along walls
+  const T = new XRRigidTransform({ x: -walkV.x, y: 0, z: -walkV.z }); // moving the room's origin back moves you forward
+  if (OFF) OFF = OFF.getOffsetReferenceSpace(T); else TURN = (TURN || renderer.xr.getReferenceSpace()).getOffsetReferenceSpace(T);
+}
 function snapStick() {
   for (const c of KB.controllers) {
+    if (isWalkStick(c)) continue;
     const x = stickX(c), armed = snapArmed.get(c) !== false;
     if (armed && Math.abs(x) > 0.75 && Math.abs(stickY(c)) < 0.6) { if (snapTurn(x > 0 ? 1 : -1)) snapArmed.set(c, false); }
     else if (Math.abs(x) < 0.3) snapArmed.set(c, true);
@@ -1086,12 +1107,13 @@ function teleportStick() {
   if (tp.src || App.sticks || !canTeleport()) return;
   for (const c of KB.controllers) {
     const src = c.userData.src; if (!src || src.hand || !src.gamepad) continue;
-    if (!padHinted) { padHinted = true; KB.toast('Controllers: push a thumbstick forward (or hold the trigger), aim at the floor and let go to teleport. Flick it left or right to turn. The grip button picks up cards and chips.', 9000); }
+    if (!padHinted) { padHinted = true; KB.toast(MOVE.mode === 'smooth' ? 'Controllers: walk with the left thumbstick. Flick the right one left or right to turn, push it forward to teleport. The grip button picks up cards and chips. Teleport only: Move on the wall menu.' : 'Controllers: push a thumbstick forward (or hold the trigger), aim at the floor and let go to teleport. Flick it left or right to turn. The grip button picks up cards and chips.', 9000); }
+    if (isWalkStick(c)) continue;
     if (stickY(c) < -0.7) { tp.src = c; tp.stick = true; tp.t0 = performance.now() - 400; tp.ok = false; return; }
   }
 }
-function teleportAim() {
-  if (!tp.src) snapStick();
+function teleportAim(dt) {
+  if (!tp.src) { snapStick(); smoothWalk(dt || 0.016); }
   teleportStick();
   if (!tp.src) return;
   if (!canTeleport()) { tp.src = null; tp.ok = false; tp.stick = false; tpMark.visible = false; return; }
@@ -1204,7 +1226,7 @@ function frame(dt) {
       updateTraffic(dt);
       renderCams(dt, atPitwall());
     }
-    teleportAim();
+    teleportAim(dt);
     updateSeats(dt);
     updateCar(dt);
     updateRaceBar(); updateNewsBoard();
@@ -1240,6 +1262,6 @@ window.KBGarage = { frame, wallMenuPose, carGetIn, look: () => look_, startWindo
   carDbg: () => { if (!built) return 'not built'; const P = built.carUI.panel, h = KB.xrHead(); return `in car ${inCar()} · shown ${carShown()} · panel ${P.visible ? 'on' : 'off'} in scene ${!!P.parent} · ${P.position.distanceTo(h).toFixed(2)} m from you`; },
   setLook, look: () => look_, seatAt, carSelect: carPanelSelect, uiSelect, inCar, getOutOfCar, seated: () => spot && spot.seat != null ? spot.seat : -1,
   pokerAnchor: () => built && built.casino.anchor, pokerGeo: POKER, chairR: CHAIR_R, seatSpot, stencil: outsideWindow,
-  snapTurn, roaming: () => !!(spot && spot.free && App.env === 'garage'), pickSeat, group: () => built && built.G, setLift, lift: () => lift, fitHeight, hoverSeat: () => (seatsShown() ? hoverSeat : -1),
+  snapTurn, moveMode: () => MOVE.mode, setMove, roaming: () => !!(spot && spot.free && App.env === 'garage'), pickSeat, group: () => built && built.G, setLift, lift: () => lift, fitHeight, hoverSeat: () => (seatsShown() ? hoverSeat : -1),
   _dbg: () => ({ TR, built, SCR, OFF, look, spot, tp, tpMark }) };
 })();
