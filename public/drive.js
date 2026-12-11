@@ -362,7 +362,7 @@ const AI_COLORS = ['#2E6FD9', '#F28A1E', '#2BB5A0', '#C9CED3', '#2F8F4E', '#E66B
 const cfg = Object.assign({
   type: 'tt', laps: 3, pace: 85, rivals: 9, skill: 88, gridPos: 'back', view: 'chase',
   touch: 'tilt', tiltInv: false, quest: 'wheel', autoThrottle: false, brakeAssist: false, steerAssist: false, handsAuto: true,
-  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', tiltView: false, name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'manual', slip: false, aiLevel: 'amateur'
+  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'manual', slip: false, aiLevel: 'amateur'
 }, store.get('drive:cfg', {}));
 const SEAT0 = { y: 0, z: 0 }; // your seat adjustment, from the car's own driver position
 const saveCfg = () => store.set('drive:cfg', cfg);
@@ -426,8 +426,8 @@ function placeMesh(ent, x, y, z, h, visible) {
   const k = rc && D.view === 'rc' ? KB.modelCarLen() / KB.CAR_LEN : 1;
   ent.model.scale.setScalar(rc ? k : 1);
   // your own car in the cockpit stays level unless you've turned on Tilt on hills (then the world tilts round it instead)
-  const p = visible ? carPitch(ent, x, z, h) : 0, own = ent === D.player && D.view === 'cockpit' && fullSizeXR() && !cfg.tiltView;
-  ent.model.position.set(x, y, z); ent.model.rotation.set(own ? 0 : p, h, 0, 'YXZ');
+  const p = visible ? carPitch(ent, x, z, h) : 0; // every car pitches with the road; in the cockpit the world then tilts round yours (always on)
+  ent.model.position.set(x, y, z); ent.model.rotation.set(p, h, 0, 'YXZ');
   ent.real.position.set(x, y, z); ent.real.rotation.set(p, h, 0, 'YXZ');
   const wa = visible ? ent.wheelA || 0 : 0; KB.steerWheels(ent.model, wa); KB.steerWheels(ent.real, wa);
   const showLabel = visible && D.view === 'rc' && !fullSizeXR();
@@ -1185,7 +1185,7 @@ function placeWorldXR(dt) {
   if (D.boarding) E.set(c.x + Math.cos(c.h) * 1.5 - Math.sin(c.h) * 0.3, c.y + 1.55, c.z - Math.sin(c.h) * 1.5 - Math.cos(c.h) * 0.3); // standing beside the cockpit, on the car's left
   const th = D.seat.yaw - xrYaw, g = KB.modelGroup;
   g.scale.setScalar(1);
-  if (cfg.tiltView && D.view === 'cockpit' && !D.preStart && c._pitch) { // the car stays level in front of you and the world pitches round it
+  if (D.view === 'cockpit' && !D.preStart && c._pitch) { // the car stays level in front of you and the world pitches round it
     tiltQ.setFromAxisAngle(yAxis, D.seat.yaw).multiply(tiltQ2.setFromAxisAngle(xAxis, -c._pitch)).multiply(tiltQ3.setFromAxisAngle(yAxis, -xrYaw));
     g.quaternion.copy(tiltQ); tiltE.copy(E).applyQuaternion(tiltQ);
     g.position.set(D.seat.pos.x - tiltE.x, D.seat.pos.y - tiltE.y, D.seat.pos.z - tiltE.z);
@@ -1506,7 +1506,6 @@ function drawXrMenu() {
     let x = 32;
     for (const [v, l] of [['cockpit', 'Cockpit'], ['chase', 'Chase'], ['rc', 'Table (RC)']]) { btn(x, y, 200, l, D.view === v, () => setView(v)); x += 214; }
     if (D.view === 'rc') btn(x, y, 230, 'Place table', App.placing, () => { App.placing = true; App.placed = false; });
-    else if (D.view === 'cockpit') btn(x, y, 318, cfg.tiltView ? 'Tilt on hills: on' : 'Tilt on hills: off', cfg.tiltView, () => { cfg.tiltView = !cfg.tiltView; saveCfg(); toast(cfg.tiltView ? 'Your view now pitches with the car on hills. Turn it off here if it feels uncomfortable.' : 'Your view stays level on hills.', 4000); });
     y += 108;
     c.fillStyle = '#94A1A8'; c.fillText('Steering', 32, y - 8);
     x = 32;
@@ -1845,7 +1844,6 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
     h += `<label class="chk"><input type="checkbox" id="dSteer" ${cfg.steerAssist ? 'checked' : ''}> Steering assist</label>`;
     h += `<label class="chk"><input type="checkbox" id="dSlip" ${cfg.slip ? 'checked' : ''}> Wheelspin and lock-ups (too much throttle spins the rear, too much brake locks the fronts)</label>`;
     h += `<label class="chk"><input type="checkbox" id="dSound" ${cfg.sound ? 'checked' : ''}> Engine sound</label>`;
-    h += `<label class="chk"><input type="checkbox" id="dTilt" ${cfg.tiltView ? 'checked' : ''}> Tilt on hills (headset cockpit view pitches with the car; off is more comfortable)</label>`;
     h += `<h4>Circuit display</h4><label class="chk"><input type="checkbox" id="dTrack" ${cfg.drawTrack ? 'checked' : ''}> Draw the track</label>`;
     h += `<label class="chk"><input type="checkbox" id="dBoards" ${cfg.boards ? 'checked' : ''}> Braking boards (200, 100, 50 m)</label>`;
     if (tr && D.boards) h += `<p class="sub">${D.boardCorners ? `Boards before ${D.boardCorners} braking corner${D.boardCorners > 1 ? 's' : ''} on this circuit.` : 'No corners here need heavy braking, so there are no boards.'}</p>`;
@@ -1887,7 +1885,6 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
     on('dSteer', 'onchange', e => { cfg.steerAssist = e.target.checked; saveCfg(); });
     on('dSound', 'onchange', e => { cfg.sound = e.target.checked; saveCfg(); if (!cfg.sound) Snd.stop(); });
     on('dTrack', 'onchange', e => setDrawTrack(e.target.checked));
-    on('dTilt', 'onchange', e => { cfg.tiltView = e.target.checked; saveCfg(); });
     on('dBoards', 'onchange', e => setBoards(e.target.checked));
     m.querySelectorAll('[data-col]').forEach(b => b.onclick = () => { cfg.color = b.dataset.col; saveCfg(); if (Net.ws) Net.send({ t: 'hello', name: playerName(), color: cfg.color }); this.refresh(); });
     on('dCreate', 'onclick', () => {
