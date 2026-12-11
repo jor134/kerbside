@@ -3191,7 +3191,7 @@ function resetView() {
   if (!App.menuHidden) uiMesh.visible = true;
   toast('View reset: the table is in front of you.', 3000);
 }
-// Controller buttons outside the car's own handling: Y (left) opens and closes the menu (races: drive.js already uses B / Y).
+// Controller buttons outside the car's own handling: ☰ or Y (left) opens and closes the menu (races: drive.js does the same).
 // Debug info on: every button press goes in the log, to find out whether the left ☰ button reaches the game at all.
 const padPrev = { left: [], right: [] };
 function padButtons(src, side, driving, wall) {
@@ -3200,7 +3200,7 @@ function padButtons(src, side, driving, wall) {
     const on = !!(bs[i] && bs[i].pressed);
     if (on && !prev[i]) {
       if (App.debug) KBLog(`button: ${side} #${i}${i === 0 ? ' trigger' : i === 1 ? ' grip' : i === 3 ? ' stick press' : i === 4 ? (side === 'left' ? ' X' : ' A') : i === 5 ? (side === 'left' ? ' Y' : ' B') : ' (other: ☰?)'} of ${bs.length}`);
-      if (i === 5 && side === 'left' && !driving && !wall) setMenuHidden(!App.menuHidden);
+      if ((i === 5 || i === 12) && side === 'left' && !driving && !wall) setMenuHidden(!App.menuHidden); // Y or ☰ (#12 on Quest)
     }
     prev[i] = on;
   }
@@ -3479,7 +3479,7 @@ async function enterXR() {
     });
     App.placed = false; App.placing = false;
     App.menuHidden = true; uiMesh.visible = false; // starts hidden every time
-    setTimeout(() => { if (renderer.xr.isPresenting && App.menuHidden && !wallWas) toast('The menu is on your left wrist: point at MENU and click. In the garage it’s on the wall across from the car.', 6000); }, 4000);
+    setTimeout(() => { if (renderer.xr.isPresenting && App.menuHidden && !wallWas) toast('Press ☰ on your left controller for the menu (hand tracking: point at MENU on your left wrist). In the garage it’s on the wall across from the car.', 6000); }, 4000);
     setTimeout(() => { if (renderer.xr.isPresenting) loadHang().catch(() => {}); }, 6000); // friends and invites work without joining a room first
     $('#xrBtn').textContent = 'Exit headset view';
     const settle = tries => { // the circuit table goes straight in front of you once the headset knows where you are
@@ -3489,7 +3489,7 @@ async function enterXR() {
       else placeInFront();
     };
     setTimeout(() => settle(0), 400);
-    toast('Welcome to PitSide. The menu is on your left wrist; RESET on your right wrist brings the table back in front of you.', 7000);
+    toast('Welcome to PitSide. Press ☰ on your left controller for the menu (hand tracking: MENU on your left wrist). RESET on your right wrist brings the table back in front of you.', 7000);
   } catch (e) { toast('Could not start the headset view: ' + e.message, 7000); }
 }
 function xrTick(frame, dt) {
@@ -3771,7 +3771,7 @@ const DRIVER_VER = '6';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '5', SCREEN_VER = '23';
+const TUT_VER = '6', SCREEN_VER = '23';
 (function loadTutorial() { // first-visit intro and the headset tour; the room screen in the garage
   const sc = document.createElement('script'); sc.src = 'tutorial.js?v=' + TUT_VER; sc.async = true; document.head.appendChild(sc);
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);
@@ -3786,7 +3786,7 @@ const TUT_VER = '5', SCREEN_VER = '23';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = Date.parse('2026-12-11T13:00:00-05:00');
-const DRIVE_VER = '47'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '48'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

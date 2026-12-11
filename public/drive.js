@@ -668,7 +668,8 @@ function xrInput(frame) {
     const trig = gp.buttons[0] ? gp.buttons[0].value : 0;
     if (side === 'r') res.throttle = Math.max(res.throttle, trig); else res.brake = Math.max(res.brake, trig);
     sticks[side] = gp.axes.length >= 4 ? gp.axes[2] : (gp.axes[0] || 0);
-    const by = gp.buttons[5] && gp.buttons[5].pressed, st = gp.buttons[3] && gp.buttons[3].pressed;
+    const menuB = side === 'l' && gp.buttons[12] && gp.buttons[12].pressed; // the left ☰ button (Quest reports it as #12)
+    const by = (gp.buttons[5] && gp.buttons[5].pressed) || menuB, st = gp.buttons[3] && gp.buttons[3].pressed;
     const sq = gp.buttons[1] && gp.buttons[1].pressed;
     if (sq && !D.xrButtons[side + 'g']) shift(side === 'r' ? 1 : -1); D.xrButtons[side + 'g'] = sq;
     if (by && !D.xrButtons[side + 'b']) togglePause();
