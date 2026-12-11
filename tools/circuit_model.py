@@ -25,6 +25,8 @@ ap.add_argument('--keyblack', default='', help='regex of material names whose te
 ap.add_argument('--cut', default='', help="'x,y,z,r;...': leave out every triangle centred within r metres of those points (stray pieces, e.g. a placeholder cube on the track)")
 ap.add_argument('--steel', default='', help='regex of shiny-metal material names (guardrails, steelwork) whose near-black texture areas only looked like metal through reflections the app does not draw: lifted to galvanised grey')
 ap.add_argument('--smooth', type=int, default=0, help='median-filter the road heights over this many cells (odd, e.g. 5): where old and new layouts or patches overlap at slightly different heights, cars would otherwise bounce')
+ap.add_argument('--minwall', type=int, default=5, help='wall pieces shorter than this many cells are left out of the wall grid')
+ap.add_argument('--tint', default='', help="'regex=k;regex=k': multiply those materials' textures by k (tone down glaring flat paint)")
 ap.add_argument('--cell', type=float, default=2.0)
 ap.add_argument('--unit', type=float, default=1.0, help='metres per model unit')
 ap.add_argument('--decimate', default='', help="'regex=fraction;regex=fraction': simplify those materials to that share of their triangles (tools/qem.c, built to /tmp/qem)")
@@ -134,7 +136,9 @@ if a.walls:
                 ii = ((pts[..., 0] - x0) / C).astype(int).ravel(); zz = ((pts[..., 2] - z0) / C).astype(int).ravel()
                 ok = (ii >= 0) & (ii < nx) & (zz >= 0) & (zz < nz); W[zz[ok], ii[ok]] = 1
         nw += len(T)
-    print('walls: %d triangles, %d cells' % (nw, int(W.sum())))
+    lab_, nlab_ = ndimage.label(W, structure=np.ones((3, 3))); sz_ = ndimage.sum(W, lab_, range(1, nlab_ + 1)) # lone boxes and signs on the grass
+    small_ = np.isin(lab_, 1 + np.nonzero(sz_ < a.minwall)[0]); W[small_] = 0                                    # aren't barriers: a car shouldn't bounce off them
+    print('walls: %d triangles, %d cells (%d cells of short pieces left out)' % (nw, int(W.sum()), int(small_.sum())))
 grid = struct.pack('<4i', nx, nz, int(round(C * 100)), 1 if a.walls else 0) + struct.pack('<4f', x0, z0, y0, 0)
 grid += np.clip(np.round(sd * 10), -32767, 32767).astype('<i2').tobytes() + np.clip(np.round((Hn - y0) * 100), -32767, 32767).astype('<i2').tobytes()
 if a.walls: grid += W.tobytes() # then uint8[nz*nx]: 1 = a wall, guardrail or tyre wall stands here
@@ -170,7 +174,7 @@ for mi_, m_ in enumerate(j['materials']):
 AUTO_KEY = set()
 for m_ in j['materials']:
     t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture'); nm_ = m_.get('name', '')
-    if not t_ or m_.get('alphaMode') in ('BLEND', 'MASK'): continue
+    if not t_ or m_.get('alphaMode') in ('BLEND', 'MASK') or nm_ in REB: continue # a repainted board stays a board
     im_ = image(j['textures'][t_['index']]['source'])
     if im_.mode in ('RGBA', 'LA') and im_.convert('RGBA').getchannel('A').getextrema()[0] < 250: continue
     px_ = np.asarray(im_.convert('RGB').resize((64, 64))).astype(int); blk_ = px_.max(axis=2) < 14; fr_ = blk_.mean()
@@ -180,6 +184,12 @@ for m_ in j['materials']:
     if 0.2 < fr_ < 0.9 and blk_[0].mean() + blk_[-1].mean() + blk_[:, 0].mean() + blk_[:, -1].mean() > 2.4:
         rest_ = px_[~blk_].mean(0)
         if rest_[1] > rest_[0] + 4 and rest_[1] > rest_[2] + 4: AUTO_KEY.add(nm_); print('  plants on black -> see-through: ' + nm_)
+TINT_SRC = {}
+for part_ in [x for x in a.tint.split(';') if x]:
+    rx_, k_ = part_.rsplit('=', 1)
+    for m_ in j['materials']:
+        t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
+        if t_ and re.search(rx_, m_.get('name', '')): TINT_SRC[j['textures'][t_['index']]['source']] = float(k_)
 STEEL_SRC = set()
 for m_ in j['materials']:
     t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
@@ -226,6 +236,7 @@ def texture(ti, key=False):
         al = np.clip((mx - 12) * 12, 0, 255).astype(np.uint8); im = rgb.convert('RGBA'); im.putalpha(Image.fromarray(al))
     if s in REB_SRC: im = rebrand(im, REB_SRC[s])
     if s in STEEL_SRC and not key: im = steel(im)
+    if s in TINT_SRC: im = Image.eval(im.convert('RGB'), lambda v, k=TINT_SRC[s]: int(min(255, v * k)))
     if max(im.size) > a.maxtex: k = a.maxtex / max(im.size); im = im.resize((max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k))), Image.LANCZOS)
     has_a = im.mode in ('RGBA', 'LA', 'P') and im.convert('RGBA').getchannel('A').getextrema()[0] < 250
     bio = io.BytesIO()
