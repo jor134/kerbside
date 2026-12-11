@@ -137,7 +137,7 @@ export default {
       return new Response(JSON.stringify({ error: 'PitSide runs on Meta Quest headsets only.' }), { status: 403, headers: { ...CORS, 'content-type': 'application/json' } });
     const keys = String(env.RELAY_KEY || '').split(',').map(k => k.trim()).filter(Boolean);
     // Circuit outlines aren't secret: anyone using the app can read them, so Replay works without a key.
-    const open = request.method === 'GET' && ['/track', '/tracks', '/weather', '/push/key'].includes(url.pathname);
+    const open = request.method === 'GET' && ['/track', '/tracks', '/weather', '/push/key', '/api/osm'].includes(url.pathname); // /api/osm: public map data
     if (!open && keys.length && !keys.includes(url.searchParams.get('key'))) {
       return new Response('Wrong or missing relay key', { status: 401, headers: CORS });
     }

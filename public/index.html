@@ -1237,15 +1237,15 @@ function buildScenery(tr, osm) {
   const hx = (tr.w + tr.extent * 0.1) / 2 - 15, hz = (tr.d + tr.extent * 0.1) / 2 - 15;
   const target = ob.length >= 10 ? 0 : Math.min(80, 30 + Math.round(tr.extent / 150)); // the made-up town only where OpenStreetMap has no buildings
   let placed = 0;
-  for (let a = 0; a < 700 && placed < target; a++) {
+  for (let a = 0; a < (osm ? 3000 : 700) && placed < target; a++) { // more tries once spots on water and trees are ruled out
     const x = (R() * 2 - 1) * hx, z = (R() * 2 - 1) * hz;
     const w = 18 + R() * 45, d = 18 + R() * 45, ht = 6 + R() * R() * 38, r = Math.hypot(w, d) / 2;
-    if (!free(x, z, r + 4)) continue;
+    if (!free(x, z, r + 4) || (osm && osm.okSpot && !osm.okSpot(x, z, r))) continue;
     v.set(x, 0, z);
     const [ni, nd] = tr.nearest(v, -1);
     if (nd < clear + r + 6) continue;
     const yaw = Math.atan2(tr.tan[ni].x, tr.tan[ni].z) + (R() < 0.3 ? Math.PI / 4 : 0);
-    const m = new THREE.Matrix4().makeRotationY(yaw).setPosition(x, tr.pts[ni].y, z);
+    const m = new THREE.Matrix4().makeRotationY(yaw).setPosition(x, osm ? osm.hAt(x, z) - 0.3 : tr.pts[ni].y, z);
     const [fk, tu, tv] = ht > 16 ? FACADES[Math.floor(R() * 3)] : FACADES[Math.floor(R() * FACADES.length)];
     const W2 = w / 2, D2 = d / 2;
     K.block(fk, ht > 14 ? 'metal' : null, m, -W2, W2, -D2, D2, 0, ht, tu, tv, 3);
@@ -1589,7 +1589,7 @@ async function loadSatellite(tr) {
     modelGroup.add(SAT.mesh); realWorld.add(SAT.realMesh);
     try { plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0); } catch (e) { KBLog('trees: ' + e.message); }
     placeSat();
-    osmP.then(osm => { if (gen === SAT.gen) realScenery(tr, f, osm, mw, md); }).catch(e => { KBLog('map data: ' + e.message); if (gen === SAT.gen) buildGravel(tr, f, [], mw, md); });
+    osmP.then(osm => { if (gen === SAT.gen) realScenery(tr, f, osm, mw, md); }).catch(e => { KBLog('map data: ' + e.message); if (gen === SAT.gen) realScenery(tr, f, { b: [], s: [], g: [] }, mw, md); });
     setAttrib(src.attrib);
     $('#satHint').textContent = failed ? `Imagery loaded (${failed} tiles missing).` : 'Imagery loaded.';
   } catch (e) {
@@ -1633,7 +1633,15 @@ function realScenery(tr, f, raw, mw, md) {
     for (const o of b) { const c = o.pts[0]; o.d = near(c[0], c[1]); if (o.d >= B) { v.set(c[0], 0, c[1]); o.d = tr.nearest(v, -1)[1]; } }
     b.sort((x, y) => x.d - y.d); b = b.slice(0, 2500);
   }
-  if (b.length || st.length) { swapScenery(buildScenery(tr, { b, s: st, hAt })); if (SAT.attrib && !/OpenStreetMap/.test(SAT.attrib)) setAttrib(SAT.attrib + '. Buildings: © OpenStreetMap contributors (ODbL)'); }
+  // made-up buildings (only where the map has none) go on built-up ground in the photo: not on water, trees or grass
+  const rgb = SAT.rgbAt, land = (x, z) => {
+    const p = rgb && rgb(x, z); if (!p) return true; const [r, g, bl] = p, lum = 0.3 * r + 0.59 * g + 0.11 * bl;
+    if (lum < 60) return false; // water and deep shade
+    if (bl > r + 6 && bl >= g - 4) return false; // bluish: water
+    return !(g > r + 6 && g > bl + 6); // greenish: trees, grass, fields
+  };
+  const okSpot = (x, z, r) => land(x, z) && land(x + r * 0.6, z) && land(x - r * 0.6, z) && land(x, z + r * 0.6) && land(x, z - r * 0.6);
+  { swapScenery(buildScenery(tr, { b, s: st, hAt, okSpot })); if (SAT.attrib && !/OpenStreetMap/.test(SAT.attrib)) setAttrib(SAT.attrib + '. Buildings: © OpenStreetMap contributors (ODbL)'); }
   KBLog('map data: ' + b.length + ' real buildings, ' + st.length + ' grandstands' + (b.length >= 10 ? '' : ' (made-up town kept)'));
   buildGravel(tr, f, local(raw.g || []), mw, md);
 }
