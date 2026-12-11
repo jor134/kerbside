@@ -1028,7 +1028,7 @@ function syncTeleport(show) {
 }
 const PITWALL = { pos: new THREE.Vector3(0, STAND.floor, STAND.feetZ), yaw: null, eye: 1.62, pitch: -0.14 };
 const look = { yaw: 0, pitch: -0.14, fov: 68 };
-function setSpot(sp) { spot = sp; look.yaw = sp && sp.yaw != null ? sp.yaw : 0; look.pitch = sp ? sp.pitch : -0.14; look.fov = 68; }
+function setSpot(sp) { if (window.KBLog && renderer.xr.isPresenting) KBLog('spot: ' + (!sp ? 'standing (table)' : sp.seat != null ? 'seat ' + sp.seat : sp.car ? 'in the car' : sp === PITWALL ? 'pitwall' : 'teleport') + (sp && sp.pos ? ' at ' + sp.pos.x.toFixed(1) + ', ' + sp.pos.z.toFixed(1) : '')); spot = sp; look.yaw = sp && sp.yaw != null ? sp.yaw : 0; look.pitch = sp ? sp.pitch : -0.14; look.fov = 68; }
 function setAway(on) { setSpot(on ? PITWALL : null); }
 // Walking around: pinch and hold (or hold the trigger) while pointing at the floor. A ring shows where
 // you'll land; let go to jump there. Works in your garage and along the pit lane, not at the poker table

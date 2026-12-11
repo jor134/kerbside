@@ -488,7 +488,22 @@
   const shown = () => !!(S.group && S.group.parent && S.group.parent.visible && App.env === 'garage');
   function hitOn(mesh, c) { if (!mesh || !mesh.visible || !shown()) return null; KB.rayFrom(c); const h = KB.raycaster.intersectObject(mesh, false)[0]; return h && h.uv ? h : null; }
   function pick(hits, W, H, h) { const x = h.uv.x * W, y = (1 - h.uv.y) * H; return hits.findIndex(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h); }
+  // Is the screen (or its control strip) the first thing this pointer actually hits? A panel in front of it, like the poker
+  // panel when you're seated facing the screen, must get the click instead: before, "Leave table" opened the room browser.
+  function shownUp(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
+  function screenInFront(c) {
+    KB.rayFrom(c);
+    for (const h of KB.raycaster.intersectObjects(KB.scene.children, true)) {
+      const o = h.object, m = o.material;
+      if (o.isLine || o.isPoints || !shownUp(o)) continue;
+      if (m && (m.colorWrite === false || m.visible === false || (m.transparent && m.opacity === 0))) continue; // invisible click boxes
+      for (let p = o; p; p = p.parent) if (p === S.group) return true;
+      return false;
+    }
+    return true;
+  }
   function onSelect(e) {
+    if (S.group && (hitOn(S.strip, e.target) || hitOn(S.kb, e.target) || hitOn(S.mesh, e.target)) && !screenInFront(e.target)) return false;
     retrySound();
     if (!canUse(true) && (hitOn(S.strip, e.target) || hitOn(S.kb, e.target) || (browsing() && hitOn(S.mesh, e.target)))) { // guests: volume and sound only
       const h0 = hitOn(S.strip, e.target), i0 = h0 ? pick(S.hits, 1024, 184, h0) : -1;
