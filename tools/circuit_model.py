@@ -27,6 +27,7 @@ ap.add_argument('--steel', default='', help='regex of shiny-metal material names
 ap.add_argument('--smooth', type=int, default=0, help='median-filter the road heights over this many cells (odd, e.g. 5): where old and new layouts or patches overlap at slightly different heights, cars would otherwise bounce')
 ap.add_argument('--minwall', type=int, default=5, help='wall pieces shorter than this many cells are left out of the wall grid')
 ap.add_argument('--tint', default='', help="'regex=k;regex=k': multiply those materials' textures by k (tone down glaring flat paint)")
+ap.add_argument('--ground', type=int, default=1, help='1: heights off the road come from the model ground beside it (0: the nearest road)')
 ap.add_argument('--cell', type=float, default=2.0)
 ap.add_argument('--unit', type=float, default=1.0, help='metres per model unit')
 ap.add_argument('--decimate', default='', help="'regex=fraction;regex=fraction': simplify those materials to that share of their triangles (tools/qem.c, built to /tmp/qem)")
@@ -120,6 +121,35 @@ idx = ndimage.distance_transform_edt(~np.isfinite(Hf), return_distances=False, r
 Hn = Hf[idx[0], idx[1]]
 if a.smooth > 1: # median over the neighbourhood, then a light blur: steps between overlapping road pieces go, real slopes stay
     Hn = ndimage.gaussian_filter(ndimage.median_filter(Hn, size=a.smooth), a.smooth / 4)
+# Off the road: the model's own ground (grass, gravel, run-off, kerbs), so a car that runs wide sits on it instead of
+# sinking under a bank that rises beside the track. Flat-ish triangles of every other material, within 60 m of the road;
+# per cell the surface nearest the road's height there (so a bridge or a grandstand roof overhead doesn't count).
+if a.ground:
+    near = (sd > 0) & (sd <= 60)
+    best = np.full((nz, nx), np.inf); G = np.full((nz, nx), np.nan); wre_ = re.compile(a.walls) if a.walls else None; ng = 0
+    for p in parts:
+        nm = mname(p['mi'])
+        if road_re.search(nm) or (drop_re and drop_re.search(nm)) or (wre_ and wre_.search(nm)): continue
+        T = p['P'][p['I']]
+        if not len(T): continue
+        cr = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); ln = np.linalg.norm(cr, axis=1) + 1e-12
+        T = T[(np.abs(cr[:, 1]) / ln > 0.8)]
+        for t in T:
+            xs, zs = (t[:, 0] - x0) / C - 0.5, (t[:, 2] - z0) / C - 0.5
+            i0, i1 = max(0, int(np.floor(xs.min()))), min(nx - 1, int(np.ceil(xs.max()))); k0, k1 = max(0, int(np.floor(zs.min()))), min(nz - 1, int(np.ceil(zs.max())))
+            if i1 < i0 or k1 < k0 or not near[k0:k1 + 1, i0:i1 + 1].any(): continue
+            gx, gz = np.meshgrid(np.arange(i0, i1 + 1), np.arange(k0, k1 + 1))
+            ax, az, bx, bz, cx, cz = xs[0], zs[0], xs[1], zs[1], xs[2], zs[2]
+            d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz)
+            if abs(d) < 1e-9: continue
+            l1 = ((bz - cz) * (gx - cx) + (cx - bx) * (gz - cz)) / d; l2 = ((cz - az) * (gx - cx) + (ax - cx) * (gz - cz)) / d; l3 = 1 - l1 - l2
+            m = (l1 >= -0.05) & (l2 >= -0.05) & (l3 >= -0.05) & near[k0:k1 + 1, i0:i1 + 1]
+            if not m.any(): continue
+            y = l1 * t[0, 1] + l2 * t[1, 1] + l3 * t[2, 1]; dy = np.abs(y - Hn[k0:k1 + 1, i0:i1 + 1])
+            m &= (dy < 12) & (dy < best[k0:k1 + 1, i0:i1 + 1])
+            if m.any(): best[k0:k1 + 1, i0:i1 + 1][m] = dy[m]; G[k0:k1 + 1, i0:i1 + 1][m] = y[m]; ng += 1
+    have = np.isfinite(G); Hn = np.where(have, G, Hn)
+    print('ground beside the road: %d cells from %d triangles' % (int(have.sum()), ng))
 y0 = float(np.nanmin(Hn))
 # walls: cells any wall triangle passes through (its corners and edge points, every half cell)
 W = np.zeros((nz, nx), np.uint8)

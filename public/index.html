@@ -1840,7 +1840,7 @@ const CIRCUIT_MODELS = {
   15: { file: 'barcelona', v: 4, parts: 2, credit: 'Circuit de Barcelona-Catalunya model by Dave Love (Sketchfab), CC BY 4.0' },
   6: { file: 'imola', v: 4, parts: 2, credit: 'Imola circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   4: { file: 'hungaroring', v: 2, parts: 2, credit: 'Hungaroring model by Dave Love (Sketchfab), CC BY 4.0' },
-  55: { file: 'zandvoort', v: 3, credit: 'Zandvoort circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  55: { file: 'zandvoort', v: 4, credit: 'Zandvoort circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   19: { file: 'redbullring', v: 2, parts: 2, credit: 'Red Bull Ring model by Dave Love (Sketchfab), CC BY 4.0' },
   49: { file: 'shanghai', v: 2, parts: 2, credit: 'Shanghai International Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   63: { file: 'bahrain', v: 2, parts: 2, credit: 'Bahrain International Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
@@ -4303,7 +4303,7 @@ const TUT_VER = '7', SCREEN_VER = '25';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs PitSide Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '60'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '61'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

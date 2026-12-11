@@ -178,6 +178,13 @@ function makeSim(THREE) {
       c.h = wrapA(c.h + wrapA(ty - c.h) * 0.5); c.v *= 0.6; c.wallHit = { s: pr.s, lat: pr.lat, wall, t: Date.now() };
     }
     if (off > LIMIT) { c.offT += dt; if (c.offT > 0.25) c.invalid = true; } else c.offT = 0;
+    // lost off the track (stuck on a bank, wedged, far out on the run-off): after 4 s slow and well wide, put the car back
+    // on the line where it left, pointing along it
+    if (off > 15 && Math.abs(c.v) < 4) c.lostT = (c.lostT || 0) + dt; else c.lostT = 0;
+    if (c.lostT > 4) {
+      const p = tr.pts[pr.i]; c.x = p.x; c.z = p.z; c.h = Math.atan2(tr.tan[pr.i].x, tr.tan[pr.i].z); c.v = 0; c.lostT = 0;
+      KBLog(`back on the track at ${Math.round(pr.s)} m`);
+    }
     let ds = wrapD(pr.s - c.prevS, tr.length);
     if (Math.abs(ds) > 80) ds = 0;
     c.dist += ds; c.prevS = pr.s;
