@@ -186,6 +186,10 @@ for mi, lst in by_mat.items():
     P = np.vstack([p['P'] for p in lst]).astype(np.float32); N = np.vstack([p['N'] for p in lst]).astype(np.float32); UV = np.vstack([p['UV'] for p in lst]).astype(np.float32)
     off = np.cumsum([0] + [len(p['P']) for p in lst[:-1]]); I = np.vstack([p['I'] + o for p, o in zip(lst, off)])
     used = np.unique(I); remap = -np.ones(len(P), np.int64); remap[used] = np.arange(len(used)); I = remap[I]; P, N, UV = P[used], N[used], UV[used]
+    # share identical corners (same position, normal and texture coordinate): the exports repeat them per triangle
+    key = np.c_[np.round(P / 0.001), np.round(N * 100), np.round(UV / 0.0001)].astype(np.int64)
+    _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1)
+    P, N, UV, I = P[first], N[first], UV[first], inv[I]
     frac = next((float(f) for r_, f in DEC if re.search(r_, name)), None)
     if frac and len(I) > 2000: # weld by position, simplify, then carry one corner's normal and texture coordinate to each kept point
         # welded by position and texture coordinate together, so texture seams stay seams (welding by position alone
@@ -214,18 +218,35 @@ for mi, lst in by_mat.items():
     prims = []
     # pieces gathered by area (100 m squares), so each piece is small: finer 16-bit steps (no shimmer between surfaces a
     # few centimetres apart, like seats on a stand) and pieces out of sight aren't drawn at all
-    cen = P[I].mean(1); tile = np.floor(cen[:, 0] / 100).astype(np.int64) * 100003 + np.floor(cen[:, 2] / 100).astype(np.int64)
-    I = I[np.argsort(tile, kind='stable')]
+    # (Z-order: interleaved bits of the 25 m square's x and z, so consecutive triangles are close together)
+    cen = P[I].mean(1); gx = np.clip(((cen[:, 0] - cen[:, 0].min()) / 25).astype(np.int64), 0, 65535); gz = np.clip(((cen[:, 2] - cen[:, 2].min()) / 25).astype(np.int64), 0, 65535)
+    def spread(v):
+        v = (v | (v << 8)) & 0x00FF00FF; v = (v | (v << 4)) & 0x0F0F0F0F; v = (v | (v << 2)) & 0x33333333; return (v | (v << 1)) & 0x55555555
+    I = I[np.argsort(spread(gx) | (spread(gz) << 1), kind='stable')]
     for lo in range(0, len(I), 20000):
         Ic = I[lo:lo + 20000]; u = np.unique(Ic); rm = -np.ones(len(P), np.int64); rm[u] = np.arange(len(u)); Ic = rm[Ic]
         Pc, Nc, Uc = P[u], N[u], UV[u]
         half = False # (half floats were too coarse for texture atlases: whole buildings came out one flat colour)
-        # positions as full floats: 16-bit steps over a piece that can run a kilometre were a few centimetres, enough to
-        # make close surfaces (seats on a stand) shimmer
-        prims.append({'attributes': {'POSITION': acc_put(Pc.astype(np.float32), 5126, 'VEC3', minmax=True), 'NORMAL': acc_put(np.round(Nc * 127).astype(np.int8), 5120, 'VEC3'),
-                                     'TEXCOORD_0': acc_put(Uc.astype(np.float16).view(np.uint16), 5123, 'VEC2') if half else acc_put(Uc, 5126, 'VEC2')},
+        # positions: 16-bit steps from the piece's corner when the piece is small (steps under 8 mm: no shimmer), else
+        # full floats (16-bit steps over a kilometre were centimetres, enough to make close surfaces shimmer).
+        # Texture coordinates: 16-bit fractions when they stay within 0..1, else full floats.
+        mn = Pc.min(0); ext = float((Pc.max(0) - mn).max()); q = None
+        if ext <= 500:
+            step = max(ext / 65000, 1e-4); q = [float(mn[0] + 32500 * step), float(mn[1] + 32500 * step), float(mn[2] + 32500 * step), step]
+            pacc = acc_put(np.round((Pc - mn) / step - 32500).astype(np.int16), 5122, 'VEC3', minmax=True)
+        else: pacc = acc_put(Pc.astype(np.float32), 5126, 'VEC3', minmax=True)
+        unorm = bool(Uc.min() >= 0 and Uc.max() <= 1); uq = None
+        if unorm: uacc = acc_put(np.round(Uc * 65535).astype(np.uint16), 5123, 'VEC2'); accs[uacc]['normalized'] = True
+        else:
+            umn = Uc.min(0); urg = Uc.max(0) - umn
+            if urg.max() <= 32: # 16-bit steps over the piece's own range (under a quarter pixel on a 1024 texture), read back to floats by the app
+                sc = np.maximum(urg, 1e-6) / 65535; uq = [float(umn[0]), float(umn[1]), float(sc[0]), float(sc[1])]
+                uacc = acc_put(np.round((Uc - umn) / sc).astype(np.uint16), 5123, 'VEC2')
+            else: uacc = acc_put(Uc, 5126, 'VEC2')
+        prims.append({'attributes': {'POSITION': pacc, 'NORMAL': acc_put(np.round(Nc * 127).astype(np.int8), 5120, 'VEC3'),
+                                     'TEXCOORD_0': uacc},
                       'indices': acc_put(Ic.reshape(-1).astype(np.uint16), 5123, 'SCALAR', target=34963), 'material': len(materials) - 1,
-                      'extras': {'uvHalf': half}})
+                      'extras': dict({'q': q} if q else {}, **({'uvq': uq} if uq else {}), uvNorm=unorm)})
     meshes.append({'name': name, 'primitives': prims}); nodes.append({'name': name, 'mesh': len(meshes) - 1})
 while len(bin_) % 4: bin_.append(0)
 credit = dict(j['asset'].get('extras', {}), changes='simplified for PitSide: some detail left out, textures resized and recompressed')

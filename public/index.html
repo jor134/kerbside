@@ -1837,6 +1837,7 @@ const CIRCUIT_MODELS = {
   7: { file: 'spa', v: 4, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
   2: { file: 'silverstone', v: 4, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   39: { file: 'monza', v: 4, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  10: { file: 'melbourne', v: 1, credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' },
 };
 const CM = { gen: 0, model: null, real: null, fit: null, loading: false };
 function circuitModelShown() { return !!(CM.model && modelTrackMode === 'real'); }
@@ -1951,7 +1952,10 @@ async function readCircuitGLB(buf) {
     const geo = new THREE.BufferGeometry(), ex = p.extras || {}, q = ex.q;
     geo.setAttribute('position', new THREE.BufferAttribute(read(p.attributes.POSITION), 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(read(p.attributes.NORMAL), 3, true));
-    const uv = read(p.attributes.TEXCOORD_0); geo.setAttribute('uv', new THREE.BufferAttribute(ex.uvHalf ? halfToFloat(uv) : uv, 2));
+    let uv = read(p.attributes.TEXCOORD_0);
+    if (ex.uvq) { const [u0, v0, su, sv] = ex.uvq, o = new Float32Array(uv.length); for (let i = 0; i < uv.length; i += 2) { o[i] = u0 + uv[i] * su; o[i + 1] = v0 + uv[i + 1] * sv; } uv = o; } // 16-bit steps over the piece's range
+    else if (ex.uvHalf) uv = halfToFloat(uv);
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2, !!ex.uvNorm)); // uvNorm: 16-bit fractions of 0..1
     geo.setIndex(new THREE.BufferAttribute(read(p.indices), 1));
     const m = new THREE.Mesh(geo, mats[p.material]);
     if (q) { m.position.set(q[0], q[1], q[2]); m.scale.setScalar(q[3]); } // 16-bit positions: steps from the piece's corner

@@ -8,3 +8,4 @@ geometry stored more compactly (tools/circuit_model.py). Each .glb keeps its sou
 - spa.glb: "Circuit de Spa-Francorchamps 2022 layout"
 - silverstone.glb: "Silverstone Circuit 2024 layout"
 - monza.glb: "Autodromo Nazionale Monza Circuit 2020 layout"
+- melbourne.glb: "Albert Park Circuit Melbourne 2018 layout" (sponsor boards repainted as PITSIDE boards)
