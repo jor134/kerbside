@@ -20,6 +20,7 @@ ap.add_argument('--drop', default='', help='regex of material names to leave out
 ap.add_argument('--maxtex', type=int, default=1024)
 ap.add_argument('--cell', type=float, default=2.0)
 ap.add_argument('--unit', type=float, default=1.0, help='metres per model unit')
+ap.add_argument('--decimate', default='', help="'regex=fraction;regex=fraction': simplify those materials to that share of their triangles (tools/qem.c, built to /tmp/qem)")
 a = ap.parse_args()
 
 b = open(a.src, 'rb').read(); L = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + L]); B = b[20 + L + 8:]
@@ -60,6 +61,7 @@ def walk(ni, M):
 for r in j['scenes'][j.get('scene', 0)]['nodes']: walk(r, np.eye(4))
 mname = lambda mi: j['materials'][mi].get('name', 'm%d' % mi) if mi >= 0 else 'none'
 road_re, drop_re = re.compile(a.road), re.compile(a.drop) if a.drop else None
+DEC = [tuple(x.rsplit('=', 1)) for x in a.decimate.split(';') if x]
 
 # ---- the road grid ----
 RT = np.vstack([p['P'][p['I']] for p in parts if road_re.search(mname(p['mi']))]) # triangles, (n, 3, 3)
@@ -132,6 +134,16 @@ for mi, lst in by_mat.items():
     P = np.vstack([p['P'] for p in lst]).astype(np.float32); N = np.vstack([p['N'] for p in lst]).astype(np.float32); UV = np.vstack([p['UV'] for p in lst]).astype(np.float32)
     off = np.cumsum([0] + [len(p['P']) for p in lst[:-1]]); I = np.vstack([p['I'] + o for p, o in zip(lst, off)])
     used = np.unique(I); remap = -np.ones(len(P), np.int64); remap[used] = np.arange(len(used)); I = remap[I]; P, N, UV = P[used], N[used], UV[used]
+    frac = next((float(f) for r_, f in DEC if re.search(r_, name)), None)
+    if frac and len(I) > 2000: # weld by position, simplify, then carry one corner's normal and texture coordinate to each kept point
+        key = np.round(P / 0.002).astype(np.int64); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1)
+        Iw = inv[I]; Iw = Iw[(Iw[:, 0] != Iw[:, 1]) & (Iw[:, 1] != Iw[:, 2]) & (Iw[:, 0] != Iw[:, 2])]
+        Pw = P[first].astype(np.float64)
+        open('/tmp/qin.bin', 'wb').write(struct.pack('<ii', len(Pw), len(Iw)) + Pw.tobytes() + Iw.astype(np.int32).tobytes())
+        import subprocess; subprocess.run(['/tmp/qem', '/tmp/qin.bin', '/tmp/qout.bin', str(int(len(Iw) * frac)), 'keep'], check=True, capture_output=True)
+        q = open('/tmp/qout.bin', 'rb').read(); mv, mt = struct.unpack('<ii', q[:8]); o = 8
+        o += mv * 24; In = np.frombuffer(q, np.int32, mt * 3, o).reshape(-1, 3).astype(np.int64); o += mt * 12; orig = np.frombuffer(q, np.int32, mv, o)
+        src = first[orig]; print('  %s: %d -> %d triangles' % (name, len(I), len(In))); P, N, UV, I = P[src], N[src], UV[src], In
     mat = {'name': name, 'doubleSided': True, 'pbrMetallicRoughness': {'metallicFactor': 0, 'roughnessFactor': 0.9}}
     blend = 'opaque'
     if 'baseColorTexture' in pbr:

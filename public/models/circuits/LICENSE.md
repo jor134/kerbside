@@ -5,3 +5,6 @@ Changes for PitSide: some detail left out (grass tufts, the densest fences), tex
 geometry stored more compactly (tools/circuit_model.py). Each .glb keeps its source link in asset.extras.
 
 - montreal.glb: "Circuit Gilles Villeneuve Montreal 2019 layout"
+- spa.glb: "Circuit de Spa-Francorchamps 2022 layout"
+- silverstone.glb: "Silverstone Circuit 2024 layout"
+- monza.glb: "Monza Circuit 1998 layout"

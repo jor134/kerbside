@@ -1830,6 +1830,9 @@ async function loadSatellite(tr) {
 // track then takes the model's road heights, so cars sit on its tarmac.
 const CIRCUIT_MODELS = {
   23: { file: 'montreal', v: 1, credit: 'Circuit Gilles Villeneuve model by Dave Love (Sketchfab), CC BY 4.0' },
+  7: { file: 'spa', v: 1, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
+  2: { file: 'silverstone', v: 1, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  39: { file: 'monza', v: 1, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
 };
 const CM = { gen: 0, model: null, real: null, fit: null };
 function circuitModelShown() { return !!(CM.model && modelTrackMode === 'real'); }
@@ -1850,23 +1853,31 @@ function readRoadGrid(buf) {
     hAt: (mx, mz) => { const q = at(mx, mz); return q < 0 ? null : y0 + h[q] / 100; } };
 }
 // Line the model's road up with the timing line: local [x, z] = s * R(th) * [refl * mx, mz] + [tx, tz]
-function fitCircuitModel(tr, G) {
+async function fitCircuitModel(tr, G, init) { // yields to the frame loop as it goes (a few seconds of search on a headset)
   const S = []; for (let i = 0; i < tr.N; i += Math.max(1, Math.floor(tr.N / 240))) S.push(tr.pts[i]);
   let cx = 0, cz = 0; for (const p of S) { cx += p.x; cz += p.z; } cx /= S.length; cz /= S.length;
-  const cost = (refl, th, s, tx, tz) => { // mean distance off the model's road, in metres (a little reward for being well on it)
-    const c = Math.cos(th), sn = Math.sin(th); let e = 0;
+  const cost = (refl, th, s, tx, tz, pts) => { // mean distance off the model's road, in metres (a little reward for being well on it)
+    const c = Math.cos(th), sn = Math.sin(th); let e = 0; const S = pts || S2;
     for (const p of S) { const dx = (p.x - tx) / s, dz = (p.z - tz) / s, mx = refl * (c * dx + sn * dz), mz = -sn * dx + c * dz; e += Math.max(-40, Math.min(400, G.sdAt(mx, mz))); }
     return e / S.length / 10;
   };
   const centred = (refl, th, s) => { const c = Math.cos(th), sn = Math.sin(th), mx = refl * G.cx, mz = G.cz; return [cx - s * (c * mx - sn * mz), cz - s * (sn * mx + c * mz)]; };
+  // coarse: every 2 degrees, both handednesses, shifted up to 200 m around the centres lining up (the model's road can
+  // include other roads, which pull its centre off), on a quarter of the points
+  const S2 = S, S4 = S.filter((_, i) => i % 8 === 0);
   let cands = [];
-  for (const refl of [1, -1]) for (let d = 0; d < 360; d += 2) for (const s of [0.95, 1, 1.05]) {
-    const th = d * Math.PI / 180, [tx, tz] = centred(refl, th, s); cands.push({ refl, th, s, tx, tz, e: cost(refl, th, s, tx, tz) });
+  if (init) cands.push({ ...init, e: 0 }); // lined up before on this headset: just check and polish that
+  else for (const refl of [1, -1]) for (let d = 0; d < 360; d += 4) {
+    if (d % 16 === 0) await new Promise(r => setTimeout(r, 0));
+    const th = d * Math.PI / 180, [tx0, tz0] = centred(refl, th, 1);
+    for (let ox = -600; ox <= 600; ox += 50) for (let oz = -600; oz <= 600; oz += 50) cands.push({ refl, th, s: 1, tx: tx0 + ox, tz: tz0 + oz, e: cost(refl, th, 1, tx0 + ox, tz0 + oz, S4) });
   }
-  cands.sort((a, b) => a.e - b.e); cands = cands.slice(0, 8);
+  cands.sort((a, b) => a.e - b.e); cands = cands.slice(0, 10);
+  for (const c0 of cands) c0.e = cost(c0.refl, c0.th, c0.s, c0.tx, c0.tz);
   let best = null;
   for (const c0 of cands) { // pattern search from each of the best starts
-    const p = { ...c0 }, st = { th: 0.03, tx: 25, tz: 25, s: 0.02 };
+    await new Promise(r => setTimeout(r, 0));
+    const p = { ...c0 }, st = init ? { th: 0.005, tx: 3, tz: 3, s: 0.003 } : { th: 0.04, tx: 25, tz: 25, s: 0.02 };
     for (let it = 0; it < 14; it++) {
       let moved = true;
       while (moved) {
@@ -1931,7 +1942,10 @@ async function loadCircuitModel(tr) {
   try {
     const G = readRoadGrid(await (await fetch(`${base}.road.bin?v=${conf.v}`)).arrayBuffer());
     if (gen !== CM.gen) return;
-    const t0 = performance.now(), F = fitCircuitModel(tr, G);
+    const fk = `cmfit:${tr.circuitKey}:${conf.v}:${Math.round(tr.length)}`, saved = store.get(fk, null);
+    const t0 = performance.now(), F = await fitCircuitModel(tr, G, saved);
+    if (gen !== CM.gen) return;
+    if (F.on >= 0.75) store.set(fk, { refl: F.refl, th: F.th, s: F.s, tx: F.tx, tz: F.tz }); else if (saved) store.set(fk, null);
     KBLog(`circuit model: lined up in ${Math.round(performance.now() - t0)} ms, ${Math.round(F.on * 100)}% of the timing line on its road, ${F.off.toFixed(1)} m off on average, scale ${F.s.toFixed(3)}${F.refl < 0 ? ', mirrored' : ''}`);
     if (F.on < 0.75) { KBLog('circuit model: not used (the timing line doesn’t follow its road closely enough)'); return; }
     // the track takes the model's road heights (smoothed a little), so cars sit on its tarmac
