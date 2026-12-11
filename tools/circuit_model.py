@@ -19,7 +19,7 @@ ap.add_argument('src'); ap.add_argument('dst')
 ap.add_argument('--road', required=True, help='regex of the racing-surface material names')
 ap.add_argument('--drop', default='', help='regex of material names to leave out')
 ap.add_argument('--walls', default='', help='regex of the wall / guardrail / tyre-wall material names (the cars bounce off them)')
-ap.add_argument('--maxtex', type=int, default=1024)
+ap.add_argument('--maxtex', type=int, default=4096)
 ap.add_argument('--rebrand', default='', help="'Material:x,y,w,h;x,y,w,h|Material2:...': sponsor boards in that material's texture (pixels, at the original size) painted over with plain PITSIDE boards")
 ap.add_argument('--keyblack', default='', help='regex of material names whose textures have a black background instead of transparency (bushes, decals): black becomes see-through')
 ap.add_argument('--dropcubes', default='', help='regex of materials whose stray little boxes (a lone cube of at most 12 triangles, under 3 m) are placeholders to leave out, e.g. grass-textured cubes on the grid')
@@ -287,6 +287,11 @@ def texture(ti, key=False):
     s = j['textures'][ti]['source']
     if (s, key) in img_of: return img_of[(s, key)]
     im = image(s); im.load()
+    if not key and s not in PLAIN_SRC and s not in REB_SRC and s not in STEEL_SRC and s not in TINT_SRC and max(im.size) <= a.maxtex and im.format in ('PNG', 'JPEG'):
+        # untouched: the original file's own bytes, so the texture is exactly as uploaded (no recompression)
+        sim = j['images'][s]; bv = j['bufferViews'][sim['bufferView']]; o = bv.get('byteOffset', 0); raw = B[o:o + bv['byteLength']]
+        has_a = im.mode in ('RGBA', 'LA', 'P') and im.convert('RGBA').getchannel('A').getextrema()[0] < 250
+        images.append({'bufferView': put(raw), 'mimeType': 'image/png' if im.format == 'PNG' else 'image/jpeg'}); img_of[(s, key)] = (len(images) - 1, has_a); return img_of[(s, key)]
     if key: # black background -> transparent, with a soft edge so the cut-out isn't ringed in black
         rgb = im.convert('RGB'); mx = np.asarray(rgb).max(axis=2).astype(np.float32)
         al = np.clip((mx - 12) * 12, 0, 255).astype(np.uint8); im = rgb.convert('RGBA'); im.putalpha(Image.fromarray(al))
