@@ -7,4 +7,4 @@ geometry stored more compactly (tools/circuit_model.py). Each .glb keeps its sou
 - montreal.glb: "Circuit Gilles Villeneuve Montreal 2019 layout"
 - spa.glb: "Circuit de Spa-Francorchamps 2022 layout"
 - silverstone.glb: "Silverstone Circuit 2024 layout"
-- monza.glb: "Monza Circuit 1998 layout"
+- monza.glb: "Autodromo Nazionale Monza Circuit 2020 layout"
