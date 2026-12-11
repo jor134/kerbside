@@ -1007,11 +1007,8 @@ function setTrack(tr) {
   modelTrackMode = null; rebuildModelTrack();
   computeViewpoints(tr);
   orbit.target.set(0, 0, 0);
-  if (scenery) { modelGroup.remove(scenery.model); realWorld.remove(scenery.real); }
-  scenery = buildScenery(tr);
+  swapScenery(buildScenery(tr));
   clearSatellite(); loadSatellite(tr);
-  modelGroup.add(scenery.model); realWorld.add(onLayer(scenery.real, REAL)); applyScenery();
-  if (scenery.model.userData.setTable) scenery.model.userData.setTable(modelTrackMode !== 'real');
   for (const car of Cars.values()) { car.idx = -1; car.estP = null; car.procDirty = true; }
   layoutModel(); if (renderer.xr.isPresenting) positionPanels();
 }
@@ -1051,6 +1048,15 @@ function computeViewpoints(tr) {
 
 /* ---- Grandstands, pit building and surrounding buildings (procedural) ---- */
 let scenery = null;
+function swapScenery(sc) {
+  if (scenery) {
+    modelGroup.remove(scenery.model); realWorld.remove(scenery.real);
+    for (const g of [scenery.model, scenery.real]) g.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  }
+  scenery = sc;
+  modelGroup.add(sc.model); realWorld.add(onLayer(sc.real, REAL)); applyScenery();
+  if (sc.model.userData.setTable) sc.model.userData.setTable(modelTrackMode !== 'real');
+}
 // Built from flat panels textured with the Spa model's own building textures (models/track/kit, from tools/kit_textures.py),
 // so grandstands, the pit building and the town look like the Spa scenery around the garage. KBKit is shared with garage.js.
 window.KBKit = (() => {
@@ -1078,6 +1084,11 @@ window.KBKit = (() => {
     // an upright wall from (x0,z0) to (x1,z1), y0..y1, the texture repeating every tu metres across and tv up
     const wall = (key, m, x0, z0, x1, z1, y0, y1, tu, tv) => quad(key, m, [x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], Math.hypot(x1 - x0, z1 - z0) / tu, (y1 - y0) / tv);
     const flat = (key, m, x0, x1, z0, z1, y, tu, tv) => quad(key, m, [x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], (x1 - x0) / tu, (z1 - z0) / (tv || tu));
+    // a flat triangle (roofs of real building outlines); the texture repeats every tu metres, laid flat
+    const tri = (key, m, a, b, c, tu) => {
+      const e = L[key] || (L[key] = { p: [], uv: [] });
+      for (const q of [a, b, c]) { v.set(q[0], q[1], q[2]).applyMatrix4(m); e.p.push(v.x, v.y, v.z); e.uv.push(q[0] / tu, q[2] / tu); }
+    };
     const block = (side, top, m, x0, x1, z0, z1, y0, y1, tu, tv, tt) => {
       wall(side, m, x0, z0, x1, z0, y0, y1, tu, tv); wall(side, m, x1, z1, x0, z1, y0, y1, tu, tv);
       wall(side, m, x1, z0, x1, z1, y0, y1, tu, tv); wall(side, m, x0, z1, x0, z0, y0, y1, tu, tv);
@@ -1089,7 +1100,7 @@ window.KBKit = (() => {
       g.userData.setTable = t => { for (const m of g.children) m.material = t ? flatMat(m.userData.key) : mat(m.userData.key); }; // racing shows the table's copy at full size: textures there
       return g;
     };
-    return { quad, wall, flat, block, meshes };
+    return { quad, wall, flat, block, tri, meshes };
   }
   return { tex: t, mat, panels };
 })();
@@ -1097,7 +1108,10 @@ function seeded(seed) {
   let a = (seed >>> 0) || 1;
   return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-function buildScenery(tr) {
+// osm (optional, once the satellite photo has lined up): real building outlines and grandstands from OpenStreetMap in
+// track metres, { b: [{ h, pts: [[x, z]…] }], s: [same], hAt(x, z) ground height }. Real ones replace the made-up ones
+// where OpenStreetMap has them; the made-up pit building, stands and town stay where it has nothing.
+function buildScenery(tr, osm) {
   const hw = Math.max(7, tr.extent * 0.0034), clear = hw + 10;
   const K = KBKit.panels(), taken = [], v = new THREE.Vector3();
   const free = (x, z, r) => taken.every(t => Math.hypot(t.x - x, t.z - z) > t.r + r);
@@ -1120,7 +1134,14 @@ function buildScenery(tr) {
   const grandstand = (i, side, len) => {
     const tiers = 6, step = 3, rise = 1.7, depth = tiers * step + 2, dist = clear + 2;
     if (!clearFootprint(i, side, dist, len, depth)) return false;
-    const { m, o, out } = frameAt(i, side, dist), h = len / 2;
+    const { m, o, out } = frameAt(i, side, dist);
+    standAt(m, len, tiers, step, rise);
+    reserve(o, out, depth, len);
+    return true;
+  };
+  // the stand itself, front edge along x at z = 0, rising away from the track (+z)
+  const standAt = (m, len, tiers, step, rise) => {
+    const depth = tiers * step + 2, h = len / 2;
     for (let k = 0; k < tiers; k++) {
       const y0 = k * rise, y1 = y0 + rise, z0 = k * step, z1 = z0 + step;
       K.wall('seats', m, -h, z0, h, z0, y0, y1, 3, rise); // the seat rows, facing the track
@@ -1131,10 +1152,59 @@ function buildScenery(tr) {
     K.wall('truss', m, h, depth, -h, depth, 0, roofY, 6, 6); // back
     K.flat('cladding', m, -h - 1, h + 1, -2, depth + 0.5, roofY, 3, 3); K.flat('metal', m, -h - 1, h + 1, -2, depth + 0.5, roofY + 0.4, 3, 3);
     K.wall('metal', m, -h - 1, -2, h + 1, -2, roofY, roofY + 0.4, 2, 0.4); // roof edge
-    for (let x = -h; x <= h + 0.1; x += Math.max(12, len / Math.round(len / 18))) K.block('metal', null, m, x - 0.3, x + 0.3, depth - 0.8, depth - 0.2, top, roofY, 1, 2);
-    reserve(o, out, depth, len);
-    return true;
+    for (let x = -h; x <= h + 0.1; x += Math.max(12, len / Math.max(1, Math.round(len / 18)))) K.block('metal', null, m, x - 0.3, x + 0.3, depth - 0.8, depth - 0.2, top, roofY, 1, 2);
   };
+  const FACADES = [['winwhite', 6, 6], ['wintall', 8, 4], ['winband', 12, 6], ['stonewin', 8, 4], ['stone', 4, 4], ['brick', 3, 3]];
+  const ob = osm ? osm.b : [], os = osm ? osm.s : [];
+  const centre = p => { let x = 0, z = 0; for (const q of p) { x += q[0]; z += q[1]; } return [x / p.length, z / p.length]; };
+  const standNear = (pt, r) => os.some(st => { const c = centre(st.pts); return Math.hypot(c[0] - pt.x, c[1] - pt.z) < r; });
+  // Real buildings: the outline walled up to its mapped height (or its floors x 3.2 m, or 8 m), a flat roof on top.
+  if (osm) {
+    const I = new THREE.Matrix4();
+    for (const bd of ob) {
+      const p = bd.pts, n = p.length, ht = bd.h;
+      let y0 = Infinity; for (const q of p) y0 = Math.min(y0, osm.hAt(q[0], q[1])); y0 -= 0.3;
+      let hh = 2166136261; for (const q of p) hh = Math.imul(hh ^ Math.round(q[0] * 7 + q[1] * 13), 16777619);
+      const r = (hh >>> 8) / 16777216, [fk, tu, tv] = ht > 16 ? FACADES[Math.floor(r * 3)] : FACADES[Math.floor(r * FACADES.length)];
+      for (let k = 0; k < n; k++) { const a = p[k], b = p[(k + 1) % n]; K.wall(fk, I, a[0], a[1], b[0], b[1], y0, y0 + ht, tu, tv); }
+      const rk = ht > 14 ? 'metal' : r < 0.3 ? 'roofred' : 'slate', top = y0 + ht;
+      const tris = THREE.ShapeUtils.triangulateShape(p.map(q => new THREE.Vector2(q[0], q[1])), []);
+      for (const t of tris) K.tri(rk, I, [p[t[0]][0], top, p[t[0]][1]], [p[t[1]][0], top, p[t[1]][1]], [p[t[2]][0], top, p[t[2]][1]], 4);
+      const c = centre(p); let rr = 0; for (const q of p) rr = Math.max(rr, Math.hypot(q[0] - c[0], q[1] - c[1]));
+      taken.push({ x: c[0], z: c[1], r: rr });
+    }
+    // Real grandstands: the tightest rectangle round the outline, seat rows rising away from the track along its long side
+    for (const st of os) {
+      const p = st.pts; let best = null;
+      for (let k = 0; k < p.length; k++) {
+        const a = p[k], b = p[(k + 1) % p.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.5) continue;
+        const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
+        let u0 = Infinity, u1 = -Infinity, w0 = Infinity, w1 = -Infinity;
+        for (const q of p) { const u = q[0] * ux + q[1] * uz, w = -q[0] * uz + q[1] * ux; u0 = Math.min(u0, u); u1 = Math.max(u1, u); w0 = Math.min(w0, w); w1 = Math.max(w1, w); }
+        const area = (u1 - u0) * (w1 - w0); if (!best || area < best.area) best = { area, ux, uz, u0, u1, w0, w1 };
+      }
+      if (!best) continue;
+      let { ux, uz, u0, u1, w0, w1 } = best;
+      if (w1 - w0 > u1 - u0) { [ux, uz] = [-uz, ux]; [u0, u1, w0, w1] = [w0, w1, -u1, -u0]; } // u along the long side
+      const len = u1 - u0, depth = w1 - w0; if (len < 8 || depth < 4 || len * depth > 40000) continue;
+      const um = (u0 + u1) / 2, at = (u, w) => [u * ux - w * uz, u * uz + w * ux];
+      const sideA = at(um, w0), sideB = at(um, w1);
+      const front = trackDist(sideA[0], sideA[1]) <= trackDist(sideB[0], sideB[1]) ? sideA : sideB, back = front === sideA ? sideB : sideA;
+      const out = new THREE.Vector3(back[0] - front[0], 0, back[1] - front[1]).normalize(), xa = new THREE.Vector3(out.z, 0, -out.x);
+      const y0 = Math.min(osm.hAt(front[0], front[1]), osm.hAt(back[0], back[1])) - 0.2;
+      const m = new THREE.Matrix4().makeBasis(xa, Y, out); m.setPosition(front[0], y0, front[1]);
+      const tiers = Math.max(2, Math.min(10, Math.round((depth - 2) / 3))), step = Math.max(1.5, (depth - 2) / tiers);
+      const rise = Math.max(1.1, Math.min(2.2, (st.h - 4.5) / tiers));
+      standAt(m, len, tiers, step, rise);
+      const c = centre(p); taken.push({ x: c[0], z: c[1], r: Math.hypot(len, depth) / 2 });
+    }
+  }
+  // OpenStreetMap already has the pit building if a big building sits right beside the track near the start line
+  const realPits = osm && ob.some(bd => {
+    const c = centre(bd.pts); let a = 0; const p = bd.pts;
+    for (let k = 0; k < p.length; k++) { const q = p[k], w = p[(k + 1) % p.length]; a += q[0] * w[1] - w[0] * q[1]; }
+    return Math.abs(a) / 2 > 1200 && Math.hypot(c[0] - tr.pts[0].x, c[1] - tr.pts[0].z) < 450 && trackDist(c[0], c[1]) < clear + 60;
+  });
   // the pit building: Spa's red-framed garage fronts below, the glazed floor above, a control tower at one end
   const pitBuilding = (side, len) => {
     const depth = 18, dist = clear + 4;
@@ -1151,11 +1221,11 @@ function buildScenery(tr) {
     return true;
   };
   // Pits across from the start/finish viewing spot, main grandstand behind it.
-  const pitSide = pitBuilding(-1, 220) ? -1 : (pitBuilding(1, 220) ? 1 : 0);
-  grandstand(0, pitSide === 1 ? -1 : 1, 170) || grandstand(0, pitSide === 1 ? -1 : 1, 100);
-  // A grandstand on the outside of each featured corner.
+  const pitSide = realPits ? 0 : pitBuilding(-1, 220) ? -1 : (pitBuilding(1, 220) ? 1 : 0);
+  if (!standNear(tr.pts[0], 350)) grandstand(0, pitSide === 1 ? -1 : 1, 170) || grandstand(0, pitSide === 1 ? -1 : 1, 100);
+  // A grandstand on the outside of each featured corner (unless OpenStreetMap has a real one there).
   for (const vp of App.viewpoints) {
-    if (vp.idx === 0) continue;
+    if (vp.idx === 0 || standNear(tr.pts[vp.idx], 300)) continue;
     const s = -(Math.sign(tr.curv[vp.idx]) || 1);
     grandstand(vp.idx, s, 90) || grandstand(vp.idx, s, 50);
   }
@@ -1164,9 +1234,8 @@ function buildScenery(tr) {
   const key = String(tr.circuitKey ?? Math.round(tr.length));
   let h0 = 2166136261; for (const ch of key) h0 = Math.imul(h0 ^ ch.charCodeAt(0), 16777619);
   const R = seeded(h0);
-  const FACADES = [['winwhite', 6, 6], ['wintall', 8, 4], ['winband', 12, 6], ['stonewin', 8, 4], ['stone', 4, 4], ['brick', 3, 3]];
   const hx = (tr.w + tr.extent * 0.1) / 2 - 15, hz = (tr.d + tr.extent * 0.1) / 2 - 15;
-  const target = Math.min(80, 30 + Math.round(tr.extent / 150));
+  const target = ob.length >= 10 ? 0 : Math.min(80, 30 + Math.round(tr.extent / 150)); // the made-up town only where OpenStreetMap has no buildings
   let placed = 0;
   for (let a = 0; a < 700 && placed < target; a++) {
     const x = (R() * 2 - 1) * hx, z = (R() * 2 - 1) * hz;
@@ -1286,7 +1355,7 @@ function clearSatellite() {
   if (SAT.mesh) { modelGroup.remove(SAT.mesh); realWorld.remove(SAT.realMesh); SAT.mesh.geometry.dispose(); SAT.tex.dispose(); SAT.mesh.material.dispose(); }
   if (SAT.skirt) { modelGroup.remove(SAT.skirt); SAT.skirt.geometry.dispose(); SAT.skirt = null; }
   if (SAT.trees) { for (const m of SAT.trees) { realWorld.remove(m); m.geometry.dispose(); } for (const m of SAT.treesModel || []) modelGroup.remove(m); SAT.trees = SAT.treesModel = null; }
-  SAT.mesh = SAT.realMesh = SAT.tex = null; SAT.failed = false; applyTrackVis();
+  SAT.mesh = SAT.realMesh = SAT.tex = null; SAT.failed = false; SAT.gravel = SAT.rgbAt = SAT.heightAt = null; applyTrackVis();
   if (slab) slab.material[2] = slabMat;
   setAttrib('');
 }
@@ -1384,6 +1453,11 @@ function localToLatLon(f, x, z) {
   const gx = f.bc[0] + f.sc * (c * ax - s * ay), gy = f.bc[1] + f.sc * (s * ax + c * ay);
   return [f.lat0 + gy / f.ky, f.lon0 + gx / f.kx];
 }
+function latLonToLocal(f, lat, lon) { // the inverse of localToLatLon
+  const dx = ((lon - f.lon0) * f.kx - f.bc[0]) / f.sc, dy = ((lat - f.lat0) * f.ky - f.bc[1]) / f.sc, c = Math.cos(f.th), s = Math.sin(f.th);
+  const ax = c * dx + s * dy, ay = -s * dx + c * dy;
+  return [ax + f.ac[0], -(ay * f.refl + f.ac[1])];
+}
 function mercPx(lat, lon, z) {
   const n = 256 * Math.pow(2, z), lr = lat * D2R;
   return [(lon + 180) / 360 * n, (1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * n];
@@ -1463,6 +1537,7 @@ async function loadSatellite(tr) {
       SAT.fits[ck] = f; KBLog('satellite fit: scale ' + f.sc.toFixed(3) + ' (1.000 = life size), off by ' + f.rms.toFixed(1) + ' m on average');
     }
     const mw = tr.w + tr.extent * 0.1, md = tr.d + tr.extent * 0.1;
+    const osmP = fetchOSM(tr, f, mw, md);
     const SEG = Math.min(200, Math.max(80, Math.round(Math.max(mw, md) / 14))), geo = new THREE.PlaneGeometry(mw, md, SEG, SEG); geo.rotateX(-Math.PI / 2); // about 14 m between ground points, so it can follow the road closely
     const pos = geo.attributes.position, ll = [];
     for (let i = 0; i < pos.count; i++) ll.push(localToLatLon(f, pos.getX(i), pos.getZ(i)));
@@ -1512,6 +1587,7 @@ async function loadSatellite(tr) {
     modelGroup.add(SAT.mesh); realWorld.add(SAT.realMesh);
     try { plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0); } catch (e) { KBLog('trees: ' + e.message); }
     placeSat();
+    osmP.then(osm => { if (gen === SAT.gen) realScenery(tr, f, osm, mw, md); }).catch(e => { KBLog('map data: ' + e.message); if (gen === SAT.gen) buildGravel(tr, f, [], mw, md); });
     setAttrib(src.attrib);
     $('#satHint').textContent = failed ? `Imagery loaded (${failed} tiles missing).` : 'Imagery loaded.';
   } catch (e) {
@@ -1521,6 +1597,84 @@ async function loadSatellite(tr) {
     toast('Satellite imagery: ' + e.message + '. Showing the drawn track on green instead.', 7000);
   }
 }
+
+/* ================= Real buildings, grandstands and gravel ================= */
+// From OpenStreetMap (through the Worker's /api/osm, cached there for a month) and, for gravel OSM doesn't have, the
+// sand colour in the satellite photo beside the track. Gravel slows a car more than grass (drive.js asks KBGravel).
+const osmMem = {};
+async function fetchOSM(tr, f, mw, md) {
+  let s = 90, w = 180, n = -90, e = -180;
+  for (const [x, z] of [[-mw / 2, -md / 2], [mw / 2, -md / 2], [mw / 2, md / 2], [-mw / 2, md / 2]]) { const [la, lo] = localToLatLon(f, x, z); s = Math.min(s, la); n = Math.max(n, la); w = Math.min(w, lo); e = Math.max(e, lo); }
+  const q = `s=${s.toFixed(4)}&w=${w.toFixed(4)}&n=${n.toFixed(4)}&e=${e.toFixed(4)}`;
+  if (osmMem[q]) return osmMem[q];
+  const r = await fetch(location.origin + '/api/osm?' + q); if (!r.ok) throw new Error('map data ' + r.status);
+  return (osmMem[q] = await r.json());
+}
+function realScenery(tr, f, raw, mw, md) {
+  const hAt = SAT.heightAt; if (!hAt) return;
+  const hw = Math.max(7, tr.extent * 0.0034), v = new THREE.Vector3();
+  const local = list => list.map(a => { const pts = []; for (let i = 0; i + 1 < a.length; i += 2) pts.push(latLonToLocal(f, a[i], a[i + 1])); return pts; });
+  const inside = pts => pts.every(q => Math.abs(q[0]) < mw / 2 - 2 && Math.abs(q[1]) < md / 2 - 2);
+  // distance to the racing line through 50 m buckets of track points (thousands of buildings: a full scan each is too slow)
+  const B = 50, bk = new Map(), key = (i, j) => i * 100003 + j;
+  for (const p of tr.pts) { const k = key(Math.floor(p.x / B), Math.floor(p.z / B)); if (!bk.has(k)) bk.set(k, []); bk.get(k).push(p); }
+  const near = (x, z) => { // metres to the nearest track point, capped at 50
+    const i = Math.floor(x / B), j = Math.floor(z / B); let d = B * B;
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const p of bk.get(key(i + di, j + dj)) || []) d = Math.min(d, (p.x - x) ** 2 + (p.z - z) ** 2);
+    return Math.sqrt(d);
+  };
+  const clearOfTrack = pts => pts.every(q => near(q[0], q[1]) > hw + 1.5);
+  const area = p => { let a = 0; for (let k = 0; k < p.length; k++) { const q = p[k], w = p[(k + 1) % p.length]; a += q[0] * w[1] - w[0] * q[1]; } return Math.abs(a) / 2; };
+  const shapes = list => list.map(a => ({ h: a[0], pts: local([a.slice(1)])[0] })).filter(o => o.pts.length >= 3 && inside(o.pts) && area(o.pts) > 25 && clearOfTrack(o.pts));
+  let b = shapes(raw.b || []); const st = shapes(raw.s || []);
+  if (b.length > 2500) { // big city circuits: keep the ones nearest the track
+    for (const o of b) { const c = o.pts[0]; o.d = near(c[0], c[1]); if (o.d >= B) { v.set(c[0], 0, c[1]); o.d = tr.nearest(v, -1)[1]; } }
+    b.sort((x, y) => x.d - y.d); b = b.slice(0, 2500);
+  }
+  if (b.length || st.length) { swapScenery(buildScenery(tr, { b, s: st, hAt })); if (SAT.attrib && !/OpenStreetMap/.test(SAT.attrib)) setAttrib(SAT.attrib + '. Buildings: © OpenStreetMap contributors (ODbL)'); }
+  KBLog('map data: ' + b.length + ' real buildings, ' + st.length + ' grandstands' + (b.length >= 10 ? '' : ' (made-up town kept)'));
+  buildGravel(tr, f, local(raw.g || []), mw, md);
+}
+// A 3 m grid over the ground: 1 = gravel or sand. OSM's gravel areas, plus sand-coloured photo pixels 3 to 60 m off the road.
+const GRAV = { cell: 3, reach: 60 };
+function buildGravel(tr, f, polys, mw, md) {
+  const C = GRAV.cell, nx = Math.ceil(mw / C), nz = Math.ceil(md / C), g = new Uint8Array(nx * nz);
+  const cellOf = (x, z) => { const i = Math.floor((x + mw / 2) / C), j = Math.floor((z + md / 2) / C); return i < 0 || j < 0 || i >= nx || j >= nz ? -1 : j * nx + i; };
+  let fromMap = 0, fromPhoto = 0;
+  for (const p of polys) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const q of p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); }
+    for (let z = z0 + C / 2; z < z1; z += C) for (let x = x0 + C / 2; x < x1; x += C) {
+      let inP = false; for (let k = 0, l = p.length - 1; k < p.length; l = k++) { const a = p[k], b = p[l]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) inP = !inP; }
+      const c = inP ? cellOf(x, z) : -1; if (c >= 0 && !g[c]) { g[c] = 1; fromMap++; }
+    }
+  }
+  const rgb = SAT.rgbAt, hw = 7;
+  if (rgb) {
+    const seen = new Uint8Array(nx * nz), cand = new Uint8Array(nx * nz);
+    for (let i = 0; i < tr.pts.length; i++) {
+      const p = tr.pts[i], n = tr.nrm[i];
+      for (const sg of [-1, 1]) for (let d = hw + 3; d <= GRAV.reach; d += C * 0.8) {
+        const x = p.x + n.x * sg * d, z = p.z + n.z * sg * d, c = cellOf(x, z); if (c < 0 || seen[c]) continue; seen[c] = 1;
+        const px = rgb(x, z); if (!px) continue; const [r, gg, b] = px, lum = 0.3 * r + 0.59 * gg + 0.11 * b;
+        if (r >= gg - 4 && gg > b + 10 && r - b > 22 && r - b < 95 && lum > 115 && lum < 228) cand[c] = 1; // sand / gravel beige
+      }
+    }
+    for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) { // a lone beige pixel is a roof or a dry patch: needs 3 neighbours
+      const c = j * nx + i; if (!cand[c] || g[c]) continue;
+      let k = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if ((di || dj) && cand[c + dj * nx + di]) k++;
+      if (k >= 3) { g[c] = 1; fromPhoto++; }
+    }
+  }
+  SAT.gravel = (fromMap + fromPhoto) ? { g, nx, nz, mw, md } : null;
+  SAT.rgbAt = null; // lets the photo copy go
+  KBLog('gravel: ' + fromMap + ' cells from the map, ' + fromPhoto + ' from the photo (3 m cells)');
+}
+window.KBGravel = (x, z) => {
+  const G = SAT.gravel; if (!G) return false;
+  const i = Math.floor((x + G.mw / 2) / GRAV.cell), j = Math.floor((z + G.md / 2) / GRAV.cell);
+  return i >= 0 && j >= 0 && i < G.nx && j < G.nz && G.g[j * G.nx + i] === 1;
+};
 
 /* ================= Trees ================= */
 // Race mode scenery: low-poly trees wherever the satellite photo shows dark green canopy (woods, tree lines), kept well clear
@@ -1554,14 +1708,19 @@ function plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0) {
     const i = Math.floor(gi), j = Math.floor(gj), u = gi - i, v = gj - j, y = (a, b) => pos.getY(b * row + a);
     return (y(i, j) * (1 - u) + y(i + 1, j) * u) * (1 - v) + (y(i, j + 1) * (1 - u) + y(i + 1, j + 1) * u) * v;
   };
-  const canopy = (x, zz) => { // dark green in the photo, averaged over a few pixels
+  const rgbAt = (x, zz) => { // the photo's colour here, averaged over a few pixels
     const ll = localToLatLon(f, x, zz), p = mercPx(ll[0], ll[1], z), X = Math.round((p[0] - tx0 * 256) / DS), Y = Math.round((p[1] - ty0 * 256) / DS);
     let r = 0, g = 0, b = 0, k = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const xx = X + dx, yy = Y + dy; if (xx < 0 || yy < 0 || xx >= sw || yy >= sh) continue;
       const o = (yy * sw + xx) * 4; r += img[o]; g += img[o + 1]; b += img[o + 2]; k++;
     }
-    if (!k) return false; r /= k; g /= k; b /= k;
+    return k ? [r / k, g / k, b / k] : null;
+  };
+  SAT.rgbAt = rgbAt; SAT.heightAt = heightAt;
+  const canopy = (x, zz) => { // dark green in the photo
+    const px = rgbAt(x, zz); if (!px) return false;
+    const [r, g, b] = px;
     const lum = 0.3 * r + 0.59 * g + 0.11 * b;
     return 2 * g - r - b > 8 && g >= r && r >= 14 && lum > 18 && lum < 118; // green over red and blue; r >= 14 keeps dark water out
   };
@@ -3558,7 +3717,7 @@ const TUT_VER = '4', SCREEN_VER = '23';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = Date.parse('2026-12-11T13:00:00-05:00');
-const DRIVE_VER = '45'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '46'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

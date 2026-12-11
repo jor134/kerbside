@@ -117,7 +117,10 @@ function makeSim(THREE) {
     const pr = tr.project(tmp.set(c.x, 0, c.z), c.hint); c.hint = pr.i;
     const off = Math.abs(pr.lat);
     c.lat = pr.lat;
-    c.surf = off <= HW ? 1 : off <= KERB ? 0.92 : 0.5;
+    // gravel traps and sand (from the map and the satellite photo, index.html KBGravel): less grip than grass and it drags hard
+    const gravel = off > KERB && !!(window.KBGravel && window.KBGravel(c.x, c.z));
+    c.surf = off <= HW ? 1 : off <= KERB ? 0.92 : gravel ? 0.38 : 0.5;
+    c.gravel = gravel;
     const grass = c.surf < 0.6, v = c.v, av = Math.abs(v);
     let a = 0, spin = 0, lock = 0;
     // Optional tyre limits (Wheelspin and lock-ups): the tyres share their grip between cornering and driving or braking.
@@ -144,7 +147,7 @@ function makeSim(THREE) {
       else if (inp.throttle < 0.05) a -= 5 * inp.brake; // reverse at walking pace
     }
     c.spin = (c.spin || 0) + (spin - (c.spin || 0)) * Math.min(1, dt * 10); c.lock = (c.lock || 0) + (lock - (c.lock || 0)) * Math.min(1, dt * 12);
-    a -= Math.sign(v) * (PH.drag(av) + (grass ? 2.5 + 0.004 * v * v : 0));
+    a -= Math.sign(v) * (PH.drag(av) + (gravel ? 7 + 0.012 * v * v : grass ? 2.5 + 0.004 * v * v : 0));
     let nv = v + a * dt;
     if (v > 0.3 && nv < 0) nv = 0;
     if (v >= 0 && nv < 0 && !(inp.brake > 0)) nv = 0;

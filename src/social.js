@@ -17,6 +17,9 @@ export async function acctOf(key) {
 }
 
 export class Social extends DurableObject {
+  // map data cache for race scenery (src/worker.js osmShapes), on its own instance named 'osm-cache'
+  async osmGet(k) { const v = await this.ctx.storage.get('osm:' + k); return v && Date.now() - v.at < 30 * 86400e3 ? v.body : null; }
+  async osmPut(k, body) { if (body.length < 1.9e6) await this.ctx.storage.put('osm:' + k, { at: Date.now(), body }); }
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;

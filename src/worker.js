@@ -45,6 +45,43 @@ async function videoProxy(request, url) {
 }
 
 // The studio's inbox for player reports: /admin/reports?code=CREATOR_CODE
+// Race-mode scenery from OpenStreetMap (via the public Overpass API, data (c) OpenStreetMap contributors, ODbL): building
+// outlines with heights where mapped, grandstands, and gravel / sand areas, inside a small box around a circuit. Packed
+// small and kept for 30 days, so each circuit asks Overpass about once a month.
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+async function osmShapes(request, url, env, ctx) {
+  const q = ['s', 'w', 'n', 'e'].map(k => Number(url.searchParams.get(k)));
+  if (q.some(v => !isFinite(v)) || q[2] - q[0] <= 0 || q[3] - q[1] <= 0 || q[2] - q[0] > 0.12 || q[3] - q[1] > 0.18) return new Response(JSON.stringify({ error: 'bad box' }), { status: 400, headers: { ...CORS, 'content-type': 'application/json' } });
+  const box = q.map(v => v.toFixed(4)).join(',');
+  // stored in a Durable Object (the edge cache does nothing on workers.dev addresses)
+  const store = env.SOCIAL.get(env.SOCIAL.idFromName('osm-cache'));
+  try { const hit = await store.osmGet(box); if (hit) return new Response(hit, { headers: { ...CORS, 'content-type': 'application/json', 'x-osm': 'cache' } }); } catch (e) {}
+  const query = `[out:json][timeout:40];(way["building"](${box});way["leisure"="stadium"](${box});way["surface"~"^(gravel|fine_gravel|sand|pebblestone)$"](${box});way["natural"="sand"](${box});way["landuse"="sand"](${box}););out tags geom;`;
+  let data = null, err = '';
+  for (const ep of OVERPASS) {
+    try {
+      const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'PitSide/1.0 (brecciastudiogames@gmail.com)' } });
+      if (r.ok) { data = await r.json(); break; } err = 'overpass ' + r.status;
+    } catch (e) { err = String(e && e.message || e); }
+  }
+  if (!data) return new Response(JSON.stringify({ error: err || 'no data' }), { status: 502, headers: { ...CORS, 'content-type': 'application/json' } });
+  const out = { b: [], s: [], g: [] }; // b: [height, lat,lon, lat,lon…] buildings; s: grandstands (same); g: [lat,lon…] gravel / sand
+  const num = v => { const m = /^\s*([\d.]+)/.exec(String(v || '')); return m ? parseFloat(m[1]) : NaN; };
+  for (const el of data.elements || []) {
+    const t = el.tags || {}, gm = el.geometry; if (!gm || gm.length < 4) continue;
+    const a = gm[0], z = gm[gm.length - 1]; if (Math.abs(a.lat - z.lat) > 1e-7 || Math.abs(a.lon - z.lon) > 1e-7) continue; // areas only
+    const pts = []; for (const p of gm.slice(0, -1)) pts.push(+p.lat.toFixed(6), +p.lon.toFixed(6));
+    if (t.surface || t.natural === 'sand' || t.landuse === 'sand') { if (!t.building) { out.g.push(pts); continue; } }
+    const stand = t.building === 'grandstand' || t.leisure === 'stadium' || /grand ?stand|tribune/i.test(t.name || '');
+    let h = num(t.height); if (!isFinite(h)) { const lv = num(t['building:levels']); h = isFinite(lv) ? lv * 3.2 : stand ? 12 : 8; }
+    if (t.leisure === 'stadium' && !t.building) h = 12;
+    (stand ? out.s : out.b).push([Math.round(Math.min(120, Math.max(3, h)) * 10) / 10, ...pts]);
+  }
+  const body = JSON.stringify(out);
+  const put = store.osmPut(box, body).catch(() => {});
+  if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
+  return new Response(body, { headers: { ...CORS, 'content-type': 'application/json', 'x-osm': 'fresh' } });
+}
 async function reportsPage(env, url) {
   const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   if (!env.CREATOR_CODE || url.searchParams.get('code') !== String(env.CREATOR_CODE)) return new Response('Not found', { status: 404 });
@@ -69,7 +106,7 @@ function devPage(msg, on) {
     { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 }
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
     // Digital Asset Links: lets the Quest app (a Trusted Web Activity, com.jordanbreccia.pitside) open this site full screen in the
@@ -114,6 +151,7 @@ export default {
       const r = await env.SOCIAL.get(env.SOCIAL.idFromName('social')).fetch(request);
       return new Response(r.body, { status: r.status, headers: { ...CORS, 'content-type': 'application/json' } });
     }
+    if (url.pathname === '/api/osm' && request.method === 'GET') return osmShapes(request, url, env, ctx); // real buildings, stands and gravel near a circuit
     if (url.pathname === '/api/screen-pass' && request.method === 'POST') return passRequest(request, env); // the room screen unlock (src/unlock.js)
     if (url.pathname === '/api/unlock' && request.method === 'POST') return devUnlock(request, env);
     // In-game feedback (the garage news board): posted to the studio's Discord channel through the webhook in the Worker secret
