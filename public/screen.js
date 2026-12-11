@@ -495,7 +495,7 @@
     KB.rayFrom(c);
     for (const h of KB.raycaster.intersectObjects(KB.scene.children, true)) {
       const o = h.object, m = o.material;
-      if (o.isLine || o.isPoints || !shownUp(o)) continue;
+      if (h.distance < 0.2 || o.isLine || o.isPoints || o.isSprite || !shownUp(o)) continue; // your own hand and glove, pointers, labels
       if (m && (m.colorWrite === false || m.visible === false || (m.transparent && m.opacity === 0))) continue; // invisible click boxes
       for (let p = o; p; p = p.parent) if (p === S.group) return true;
       return false;
