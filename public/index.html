@@ -1835,8 +1835,8 @@ async function loadSatellite(tr) {
 // track then takes the model's road heights, so cars sit on its tarmac.
 const CIRCUIT_MODELS = {
   23: { file: 'montreal', v: 5, credit: 'Circuit Gilles Villeneuve model by Dave Love (Sketchfab), CC BY 4.0' },
-  7: { file: 'spa', v: 4, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
-  2: { file: 'silverstone', v: 4, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  7: { file: 'spa', v: 5, parts: 2, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
+  2: { file: 'silverstone', v: 5, parts: 2, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   39: { file: 'monza', v: 5, parts: 2, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   10: { file: 'melbourne', v: 2, parts: 2, follow: true, credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // the 2018 layout: race its line
 };
@@ -3437,7 +3437,7 @@ let xtUntil = 0, xtFresh = false;
    resolution until it keeps up, then eased back up to full once it has had headroom for a while. Uses WebXR viewport
    scaling (the headset scales the smaller image back up), so nothing is rebuilt and it can change every frame. Floor 70%. */
 const DynRes = {
-  scale: 1, min: 0.7, last: 0, avg: 0, good: 0, hold: 0, ok: false,
+  scale: 1, min: 0.7, last: 0, avg: 0, good: 0, hold: 0, ok: false, wait: 4000, upAt: 0,
   init() {
     if (this.ok || typeof XRWebGLLayer === 'undefined' || !XRWebGLLayer.prototype.getViewport) return;
     this.ok = true; const orig = XRWebGLLayer.prototype.getViewport, D = this;
@@ -3451,11 +3451,13 @@ const DynRes = {
     if (!renderer.xr.isPresenting) { this.last = 0; this.avg = 0; return; }
     const dt = this.last ? t - this.last : 0; this.last = t;
     if (!dt || dt > 250) return; // first frame, or the app was paused
-    const target = 1000 / 72; this.avg = this.avg ? this.avg + (dt - this.avg) * 0.1 : dt; this.hold -= dt;
+    const sess = renderer.xr.getSession(), target = 1000 / ((sess && sess.frameRate) || 72); this.avg = this.avg ? this.avg + (dt - this.avg) * 0.1 : dt; this.hold -= dt;
     if (this.avg > target * 1.12 && this.hold <= 0 && this.scale > this.min) { // missing frames: step down now
-      this.scale = Math.max(this.min, +(this.scale - 0.06).toFixed(2)); this.hold = 600; this.good = 0;
-    } else if (this.avg < target * 1.04) { // keeping up: after 4 s of that, try a little more
-      if ((this.good += dt) > 4000 && this.scale < 1) { this.scale = Math.min(1, +(this.scale + 0.03).toFixed(2)); this.good = 0; this.hold = 1500; }
+      if (t - this.upAt < 8000) this.wait = Math.min(60000, this.wait * 2); // the last step up didn't hold: wait longer before trying again,
+      this.scale = Math.max(this.min, +(this.scale - 0.06).toFixed(2)); this.hold = 600; this.good = 0; // or the picture flickers sharper and softer every few seconds
+    } else if (this.avg < target * 1.04) { // keeping up: after a while of that, try a little more
+      if ((this.good += dt) > this.wait && this.scale < 1) { this.scale = Math.min(1, +(this.scale + 0.03).toFixed(2)); this.good = 0; this.hold = 1500; this.upAt = t; }
+      if (t - this.upAt > 30000) this.wait = Math.max(4000, this.wait * 0.98);
     } else this.good = 0;
   }
 };
@@ -4273,7 +4275,7 @@ const TUT_VER = '7', SCREEN_VER = '24';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = Date.parse('2027-01-31T23:59:00-05:00'); // free while Meta's purchase error is open: set back to a real end date once the PitSide Pass can be bought
-const DRIVE_VER = '55'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '56'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

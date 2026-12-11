@@ -647,7 +647,9 @@ function gatherInput(dt, xrIn) {
   } else if (Tilt.seen) pick(Tilt.value());
   if (touch.gas) out.throttle = 1;
   if (touch.brake) out.brake = 1;
-  if (xrIn) { pick(xrIn.steer); out.throttle = Math.max(out.throttle, xrIn.throttle); out.brake = Math.max(out.brake, xrIn.brake); }
+  if (xrIn && xrIn.wheel) out.steer = xrIn.steer; // on the wheel, only the wheel steers: a brushed thumbstick (or the headset's controllers showing up as a game controller) can't take over
+  else if (xrIn) pick(xrIn.steer);
+  if (xrIn) { out.throttle = Math.max(out.throttle, xrIn.throttle); out.brake = Math.max(out.brake, xrIn.brake); }
   return out;
 }
 function applyAssists(inp, c) {
