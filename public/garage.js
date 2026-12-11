@@ -555,7 +555,7 @@ function updateRaceBar() {
 const NT = s => Date.parse(s);
 const NEWS = [
   { to: NT('2027-01-15T00:00:00-05:00'), head: 'PITSIDE IS OUT NOW', text: 'Thanks for playing! It’s launch week: fixes and improvements are already on the way.' },
-  { to: NT('2026-12-11T13:00:00-05:00'), head: 'FREE RACING UNTIL FRIDAY', text: 'Racing is free for everyone until Friday, December 11 at 1 pm Eastern. Grab your friends and hit the track.' },
+  { to: NT('2027-01-31T23:59:00-05:00'), head: 'RACING IS FREE FOR NOW', text: 'Racing is free for everyone while we finish setting up the PitSide Pass. Grab your friends and hit the track.' },
   { to: NT('2027-02-28T00:00:00-05:00'), head: 'TRY THE SCREEN BROWSER FREE', text: 'The room screen’s web browser is free to try for 15 minutes. The full paid unlock is coming soon.' },
   { to: NT('2027-03-31T00:00:00-04:00'), head: 'PLEASE LEAVE A REVIEW', text: 'A review in the Meta Horizon Store helps more than you’d think. Every one gets read.' },
   { to: NT('2027-01-31T00:00:00-05:00'), head: 'JUST ADDED', text: 'Bot levels (Beginner, Amateur, Pro), optional wheelspin and lock-ups, and get-in-your-car race starts.' },
