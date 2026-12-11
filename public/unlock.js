@@ -133,6 +133,7 @@ window.KBUnlock = (() => {
   };
   // creator code typed on the room keyboard as dev:CODE (Type a link): unlocks this headset for testing
   U.devCode = async code => {
+    if (/^off$/i.test(code)) { U.dev = ''; put('ps_dev', ''); await refresh(); toastU('Creator unlock off: this headset sees PitSide Pass like a buyer does.'); return; }
     try { const j = await api('/api/unlock', { code }); if (j.dev) { U.dev = j.dev; put('ps_dev', j.dev); await refresh(); toastU('Creator unlock on for this headset.'); } }
     catch (e) { toastU('Creator code not accepted (' + e.message + ').'); }
   };
