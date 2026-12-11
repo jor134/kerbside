@@ -22,6 +22,7 @@ ap.add_argument('--walls', default='', help='regex of the wall / guardrail / tyr
 ap.add_argument('--maxtex', type=int, default=1024)
 ap.add_argument('--rebrand', default='', help="'Material:x,y,w,h;x,y,w,h|Material2:...': sponsor boards in that material's texture (pixels, at the original size) painted over with plain PITSIDE boards")
 ap.add_argument('--keyblack', default='', help='regex of material names whose textures have a black background instead of transparency (bushes, decals): black becomes see-through')
+ap.add_argument('--dropcubes', default='', help='regex of materials whose stray little boxes (a lone cube of at most 12 triangles, under 3 m) are placeholders to leave out, e.g. grass-textured cubes on the grid')
 ap.add_argument('--cut', default='', help="'x,y,z,r;...': leave out every triangle centred within r metres of those points (stray pieces, e.g. a placeholder cube on the track)")
 ap.add_argument('--steel', default='', help='regex of shiny-metal material names (guardrails, steelwork) whose near-black texture areas only looked like metal through reflections the app does not draw: lifted to galvanised grey')
 ap.add_argument('--smooth', type=int, default=0, help='median-filter the road heights over this many cells (odd, e.g. 5): where old and new layouts or patches overlap at slightly different heights, cars would otherwise bounce')
@@ -87,6 +88,19 @@ for cx, cy, cz, cr in [tuple(map(float, x.split(','))) for x in a.cut.split(';')
         cen = p['P'][p['I']].mean(1); far = np.linalg.norm(cen - [cx, cy, cz], axis=1) > cr
         if not far.all(): print('cut %d triangles of %s near %g,%g,%g' % ((~far).sum(), j['materials'][p['mi']].get('name') if p['mi'] >= 0 else '-', cx, cy, cz)); p['I'] = p['I'][far]
 mname = lambda mi: j['materials'][mi].get('name', 'm%d' % mi) if mi >= 0 else 'none'
+if a.dropcubes:
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    dc_re, ndc = re.compile(a.dropcubes), 0
+    for p in parts:
+        if not dc_re.search(mname(p['mi'])) or not len(p['I']): continue
+        key = np.unique(np.round(p['P'], 3), axis=0, return_inverse=True)[1].reshape(-1); I2 = key[p['I']]; nv = key.max() + 1
+        e = np.r_[I2[:, [0, 1]], I2[:, [1, 2]]]; nc, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(nv, nv)), directed=False)
+        tl = lab[I2[:, 0]]; cnt = np.bincount(tl, minlength=nc)
+        Pk = np.zeros((nv, 3)); Pk[key] = p['P']; lo = np.full((nc, 3), 1e9); hi = np.full((nc, 3), -1e9); np.minimum.at(lo, lab, Pk); np.maximum.at(hi, lab, Pk)
+        cube = (cnt <= 12) & ((hi - lo).max(1) < 3) & ((hi - lo).min(1) > 0.3)
+        if cube[tl].any(): ndc += int(cube.sum()); p['I'] = p['I'][~cube[tl]]
+    print('left out %d little placeholder boxes' % ndc)
 road_re, drop_re = re.compile(a.road), re.compile(a.drop) if a.drop else None
 DEC = [tuple(x.rsplit('=', 1)) for x in a.decimate.split(';') if x]
 
