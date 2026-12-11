@@ -175,7 +175,7 @@ function makeSim(THREE) {
       const n = tr.nrm[pr.i], sg = Math.sign(pr.lat), ex = off - wall + (tr.walls ? 0.3 : 0);
       c.x -= n.x * sg * ex; c.z -= n.z * sg * ex;
       const ty = Math.atan2(tr.tan[pr.i].x, tr.tan[pr.i].z);
-      c.h = wrapA(c.h + wrapA(ty - c.h) * 0.5); c.v *= 0.6;
+      c.h = wrapA(c.h + wrapA(ty - c.h) * 0.5); c.v *= 0.6; c.wallHit = { s: pr.s, lat: pr.lat, wall, t: Date.now() };
     }
     if (off > LIMIT) { c.offT += dt; if (c.offT > 0.25) c.invalid = true; } else c.offT = 0;
     let ds = wrapD(pr.s - c.prevS, tr.length);
@@ -410,6 +410,16 @@ function estimateWheels(e) {
 }
 // Nose up or down with the road: the track's slope under the car, along the way the car points, eased so it doesn't twitch.
 const pitchV = new THREE.Vector3();
+function bumpWatch(c, y, p) {
+  const now = performance.now(), dt = c._bt ? (now - c._bt) / 1000 : 0; c._bt = now;
+  const tr = D.track, s = c.prevS != null ? c.prevS : 0, turn = Math.round(s), lap = tr ? Math.round(s / tr.length * 100) : 0;
+  if (dt > 0 && dt < 0.1 && Math.abs(c.v || 0) > 4) {
+    const dy = y - (c._by == null ? y : c._by), dp = (p - (c._bp == null ? p : c._bp)) * 57.3;
+    if (Math.abs(dy) > 0.08 || Math.abs(dp) > 1.5) KBLog(`bump: ${dy >= 0 ? '+' : ''}${dy.toFixed(2)} m, pitch ${dp >= 0 ? '+' : ''}${dp.toFixed(1)}° at ${turn} m (${lap}% of the lap), ${Math.round(c.v * 3.6)} km/h, height ${y.toFixed(2)}${tr && tr.hAt && tr.hAt(c.x, c.z) == null ? ' (off the model)' : ''}`);
+  }
+  if (c.wallHit && Date.now() - c.wallHit.t < 200 && c.wallHit.t !== c._bw) { c._bw = c.wallHit.t; KBLog(`wall: hit at ${Math.round(c.wallHit.s)} m (${tr ? Math.round(c.wallHit.s / tr.length * 100) : 0}% of the lap), ${c.wallHit.lat.toFixed(1)} m off the line, wall at ${c.wallHit.wall.toFixed(1)} m`); }
+  c._by = y; c._bp = p;
+}
 function carPitch(ent, x, z, h) {
   const tr = D.track; if (!tr) return 0;
   const pr = tr.project(pitchV.set(x, 0, z), ent._ph == null ? -1 : ent._ph); ent._ph = pr.i;
@@ -428,6 +438,7 @@ function placeMesh(ent, x, y, z, h, visible) {
   // your own car in the cockpit stays level unless you've turned on Tilt on hills (then the world tilts round it instead)
   const p = visible ? carPitch(ent, x, z, h) : 0; // every car pitches with the road; in the cockpit the world then tilts round yours (always on)
   ent.model.position.set(x, y, z); ent.model.rotation.set(p, h, 0, 'YXZ');
+  if (ent === D.player && App.debug && visible) bumpWatch(ent, y, p); // debug info on: log jumps in height or pitch, and wall hits, with where they happened
   ent.real.position.set(x, y, z); ent.real.rotation.set(p, h, 0, 'YXZ');
   const wa = visible ? ent.wheelA || 0 : 0; KB.steerWheels(ent.model, wa); KB.steerWheels(ent.real, wa);
   const showLabel = visible && D.view === 'rc' && !fullSizeXR();
