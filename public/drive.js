@@ -536,8 +536,15 @@ function layoutBoards(force) {
 function setDrawTrack(on) { cfg.drawTrack = on; saveCfg(); App.trackOverride = on; KB.applyTrackVis(); layoutBoards(true); }
 function setBoards(on) { cfg.boards = on; saveCfg(); layoutBoards(true); }
 // the track's heights changed under the cars (a full circuit model arrived, index.html): sit every car back on the road
-window.KBDriveTrackChanged = () => {
+window.KBDriveTrackChanged = reshaped => {
   const tr = D.track; if (!tr) return;
+  if (reshaped) { // the track itself changed shape (a circuit model's own line): new speed plan, and the grid put back on it
+    D.prof = Sim.buildProfile(tr); buildBoards(tr);
+    if (D.preStart || D.state === 'lights') for (const c of [D.player, ...(D.ais || [])]) {
+      if (!c) continue; const p = new THREE.Vector3(), pose = Sim.poseAt(tr, c.dist, c.lat || 0, p);
+      c.x = p.x; c.z = p.z; c.h = pose.yaw; c.hint = pose.i; c.prevS = ((c.dist % tr.length) + tr.length) % tr.length;
+    }
+  }
   for (const c of [D.player, ...(D.ais || [])]) if (c && c.prevS != null) c.y = Sim.carY(tr, c, c.prevS);
   layoutBoards(true);
 };

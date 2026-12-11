@@ -1837,7 +1837,7 @@ const CIRCUIT_MODELS = {
   7: { file: 'spa', v: 4, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
   2: { file: 'silverstone', v: 4, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   39: { file: 'monza', v: 4, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  10: { file: 'melbourne', v: 1, credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  10: { file: 'melbourne', v: 1, follow: true, credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // the 2018 layout: race its line
 };
 const CM = { gen: 0, model: null, real: null, fit: null, loading: false };
 function circuitModelShown() { return !!(CM.model && modelTrackMode === 'real'); }
@@ -1977,6 +1977,20 @@ async function loadCircuitModel(tr) {
     if (F.on >= 0.6) store.set(fk, { refl: F.refl, th: F.th, s: F.s, tx: F.tx, tz: F.tz }); else if (saved) store.set(fk, null);
     KBLog(`circuit model: lined up in ${Math.round(performance.now() - t0)} ms, ${Math.round(F.on * 100)}% of the timing line on its road, ${F.off.toFixed(1)} m off on average, scale ${F.s.toFixed(3)}${F.refl < 0 ? ', mirrored' : ''}`);
     if (F.on < 0.75 && !(F.on >= 0.6 && F.off < 4)) { KBLog('circuit model: not used (the timing line doesn’t follow its road closely enough)'); return; }
+    // An older layout than the timing data (follow): the track itself becomes the model's racing line (tools/circuit_line.py),
+    // started at the timing line's start and run the same way round, so the cars follow the road the model has.
+    if (conf.follow) {
+      const L = await (await fetch(`${base}.line.json?v=${conf.v}`)).json(); if (gen !== CM.gen) return;
+      const c = Math.cos(F.th), sn = Math.sin(F.th), q = [];
+      for (let i = 0; i + 1 < L.pts.length; i += 2) { const mx = F.refl * L.pts[i], mz = L.pts[i + 1]; q.push([F.s * (c * mx - sn * mz) + F.tx, F.s * (sn * mx + c * mz) + F.tz]); }
+      let k0 = 0, bd = Infinity; q.forEach((p, i) => { const d = (p[0] - tr.pts[0].x) ** 2 + (p[1] - tr.pts[0].z) ** 2; if (d < bd) { bd = d; k0 = i; } });
+      const n0 = q.length, nx = q[(k0 + 3) % n0], same = (nx[0] - q[k0][0]) * tr.tan[0].x + (nx[1] - q[k0][1]) * tr.tan[0].z > 0;
+      const raw = []; for (let k = 0; k < n0; k++) { const p = q[((same ? k0 + k : k0 - k) % n0 + n0) % n0]; raw.push({ x: p[0] + tr.cx, y: -p[1] + tr.cy, z: tr.minz }); }
+      const keep = { circuitKey: tr.circuitKey, keyLen: tr.keyLen }, nt = new Track(raw, tr.circuitKey);
+      for (const key of Object.keys(nt)) tr[key] = nt[key];
+      Object.assign(tr, keep, { followsModel: true });
+      KBLog(`circuit model: racing the model's own line (${Math.round(tr.length)} m round, older layout than the timing data)`);
+    }
     // walls: how far out from the timing line the model's walls, guardrails and tyre walls stand on each side
     // (drive.js bounces cars off them; no wall within 60 m = the usual invisible barrier)
     if (G.walls) {
@@ -2009,8 +2023,13 @@ async function loadCircuitModel(tr) {
     const real = group.clone(); real.matrixAutoUpdate = false; real.matrix.copy(M); onLayer(real, REAL);
     CM.model = group; CM.real = real; CM.fit = F;
     modelGroup.add(group); realWorld.add(real);
+    if (tr.followsModel) { // the track's shape changed: its drawn road, viewpoints and the flat-screen road follow
+      computeViewpoints(tr); modelTrackMode = null; rebuildModelTrack();
+      if (realTrack) realWorld.remove(realTrack);
+      realTrack = onLayer(buildTrackMeshes(tr, 7, 0.03), REAL); realWorld.add(realTrack);
+    }
     applyTrackVis(); applyScenery(); placeSat();
-    if (window.KBDriveTrackChanged) window.KBDriveTrackChanged(); // cars waiting on the grid were placed at the old heights
+    if (window.KBDriveTrackChanged) window.KBDriveTrackChanged(tr.followsModel); // cars waiting on the grid were placed at the old heights (and shape)
     if (SAT.attrib && !/Dave Love/.test(SAT.attrib)) setAttrib(SAT.attrib + '. ' + conf.credit);
     KBLog('circuit model: ' + conf.file + ' in place');
   } catch (e) { KBLog('circuit model: ' + (e.message || e)); }
@@ -4248,7 +4267,7 @@ const TUT_VER = '7', SCREEN_VER = '24';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = Date.parse('2027-01-31T23:59:00-05:00'); // free while Meta's purchase error is open: set back to a real end date once the PitSide Pass can be bought
-const DRIVE_VER = '53'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '54'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
