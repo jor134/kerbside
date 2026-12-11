@@ -895,7 +895,8 @@ function setDriveTrack(tr, name) {
 }
 async function loadCircuitFor(sess) {
   let tr = KB.cachedTrack(sess.circuit_key) || await KB.sharedTrack(sess.circuit_key);
-  if (!tr) { const raw = await KB.outlineFromSession(sess.session_key); if (raw) { tr = new KB.Track(raw, sess.circuit_key); KB.cacheTrack(tr); } }
+  if (!tr) { try { const raw = await KB.outlineFromSession(sess.session_key); if (raw) { tr = new KB.Track(raw, sess.circuit_key); KB.cacheTrack(tr); } } catch (e) { tr = null; } }
+  if (!tr && KB.trackForCircuit) tr = await KB.trackForCircuit(sess.circuit_key, sess.session_key); // this session's positions were too coarse: another session there (other years too)
   if (!tr) throw new Error('No lap data to draw this circuit. Try another session there.');
   KB.setTrack(tr); setDriveTrack(tr, sess.circuit_short_name || sess.location);
 }

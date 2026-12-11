@@ -537,7 +537,8 @@ async function outlineFromSession(sk, laps) {
     const s = isoMs(lap.date_start), e = s + lap.lap_duration * 1000 + 300;
     const loc = await OF1.get(`/location?session_key=${sk}&driver_number=${lap.driver_number}&date>=${encodeURIComponent(iso(s))}&date<=${encodeURIComponent(iso(e))}`);
     const raw = loc.filter(p => p.x || p.y).map(p => ({ x: p.x / 10, y: p.y / 10, z: (p.z || 0) / 10 }));
-    if (raw.length > 60) return raw;
+    let moved = 0; for (let i = 1; i < raw.length; i++) if (Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y) > 2) moved++;
+    if (raw.length > 60 && moved > 120) return raw; // some sessions' positions repeat or jump (Hungary 2026): too coarse to trace a lap from
   }
   return null;
 }
@@ -549,7 +550,9 @@ async function trackForCircuit(key, excludeSk) {
   const sessions = (await OF1.get(`/sessions?circuit_key=${key}`))
     .filter(s => s.session_key !== excludeSk && isoMs(s.date_end) < Date.now() - 2 * 3600e3)
     .sort((a, b) => isoMs(b.date_start) - isoMs(a.date_start));
-  for (const s of sessions.slice(0, 3)) {
+  // newest first; a session whose positions are too coarse is skipped, and a race (or qualifying) is tried before practice
+  const pick = [...sessions.filter(s => /Race|Qualifying/.test(s.session_name || '')), ...sessions].filter((s, i, a) => a.indexOf(s) === i);
+  for (const s of pick.slice(0, 8)) {
     try { const raw = await outlineFromSession(s.session_key); if (raw) { const t = new Track(raw, key); cacheTrack(t); return t; } } catch (e) {}
   }
   return null;
@@ -4277,7 +4280,7 @@ window.KB = {
   THREE, App, $, store, toast, OF1, isoMs, iso, hexColor, lastLE, rr,
   scene, renderer, camera, modelGroup, realWorld, REAL, onLayer, sky, modelGround, FOG, BG,
   CarGeo, darkMat, CAR_LEN, addSteerWheels, steerWheels, labelSprite, modelCarLen, Cars, Replay, Live, orbit, flatCamTick,
-  Track, setTrack, cacheTrack, cachedTrack, sharedTrack, packTrack, outlineFromSession, relayInfo,
+  Track, setTrack, cacheTrack, cachedTrack, sharedTrack, packTrack, outlineFromSession, trackForCircuit, relayInfo,
   layoutModel, rebuildModelTrack, positionPanels, xrHead, xrForward, enterXR, placementTick, placeAtReticle,
   pokerFromHeadset, inviteFromHeadset, padJoints, uiMesh, chaseMesh, controllers, applyTrackVis, showSource, setEnv, setLook, setGhostPost, rayFrom, raycaster, drawXRPanel, getSessions: () => sessions, getModelSessions: () => modelSessions, loadModelSessions, loadSessionList, togglePlay, cycleSpeed, setDelay, fmtClock, loadDriveEarly: () => loadDrive().catch(() => {})
 };
@@ -4300,7 +4303,7 @@ const TUT_VER = '7', SCREEN_VER = '25';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs PitSide Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '59'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '60'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
