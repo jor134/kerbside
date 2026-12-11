@@ -21,6 +21,7 @@ ap.add_argument('--drop', default='', help='regex of material names to leave out
 ap.add_argument('--walls', default='', help='regex of the wall / guardrail / tyre-wall material names (the cars bounce off them)')
 ap.add_argument('--maxtex', type=int, default=1024)
 ap.add_argument('--rebrand', default='', help="'Material:x,y,w,h;x,y,w,h|Material2:...': sponsor boards in that material's texture (pixels, at the original size) painted over with plain PITSIDE boards")
+ap.add_argument('--keyblack', default='', help='regex of material names whose textures have a black background instead of transparency (bushes, decals): black becomes see-through')
 ap.add_argument('--cell', type=float, default=2.0)
 ap.add_argument('--unit', type=float, default=1.0, help='metres per model unit')
 ap.add_argument('--decimate', default='', help="'regex=fraction;regex=fraction': simplify those materials to that share of their triangles (tools/qem.c, built to /tmp/qem)")
@@ -162,17 +163,20 @@ def rebrand(im, rects):
         while size > 8 and d.textlength('PITSIDE', font=font) > w * 0.86: size -= 1; font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', size)
         d.text((x + w / 2, y + h / 2), 'PITSIDE', fill=fg, font=font, anchor='mm')
     return im
-def texture(ti):
+def texture(ti, key=False):
     s = j['textures'][ti]['source']
-    if s in img_of: return img_of[s]
+    if (s, key) in img_of: return img_of[(s, key)]
     im = image(s); im.load()
+    if key: # black background -> transparent, with a soft edge so the cut-out isn't ringed in black
+        rgb = im.convert('RGB'); mx = np.asarray(rgb).max(axis=2).astype(np.float32)
+        al = np.clip((mx - 12) * 12, 0, 255).astype(np.uint8); im = rgb.convert('RGBA'); im.putalpha(Image.fromarray(al))
     if s in REB_SRC: im = rebrand(im, REB_SRC[s])
     if max(im.size) > a.maxtex: k = a.maxtex / max(im.size); im = im.resize((max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k))), Image.LANCZOS)
     has_a = im.mode in ('RGBA', 'LA', 'P') and im.convert('RGBA').getchannel('A').getextrema()[0] < 250
     bio = io.BytesIO()
     if has_a: im.convert('RGBA').save(bio, 'PNG', optimize=True); mime = 'image/png'
     else: im.convert('RGB').save(bio, 'JPEG', quality=80); mime = 'image/jpeg'
-    images.append({'bufferView': put(bio.getvalue()), 'mimeType': mime}); img_of[s] = (len(images) - 1, has_a); return img_of[s]
+    images.append({'bufferView': put(bio.getvalue()), 'mimeType': mime}); img_of[(s, key)] = (len(images) - 1, has_a); return img_of[(s, key)]
 
 by_mat = {}; dropped = kept = 0
 for p in parts:
@@ -205,9 +209,11 @@ for mi, lst in by_mat.items():
     mat = {'name': name, 'doubleSided': True, 'pbrMetallicRoughness': {'metallicFactor': 0, 'roughnessFactor': 0.9}}
     blend = 'opaque'
     if 'baseColorTexture' in pbr:
-        ii, has_a = texture(pbr['baseColorTexture']['index']); mat['pbrMetallicRoughness']['baseColorTexture'] = {'index': ii}
-        if has_a and m.get('alphaMode') in ('BLEND', 'MASK'):
-            ground = re.search(r'(?i)road|asphalt|kerb|groove|mark|line|grass|gravel|sand|runoff|beton|rmbl|grvl|gbrm|tarmac|paint', name)
+        kb = bool(a.keyblack) and bool(re.search(a.keyblack, name))
+        ii, has_a = texture(pbr['baseColorTexture']['index'], kb); mat['pbrMetallicRoughness']['baseColorTexture'] = {'index': ii}
+        if kb: blend = 'cutout'
+        elif has_a and m.get('alphaMode') in ('BLEND', 'MASK'):
+            ground = re.search(r'(?i)road|asphalt|kerb|groove|mark|line|grass|gravel|sand|runoff|beton|rmbl|grvl|gbrm|tarmac|paint', name) and not re.search(r'(?i)tree|bush|hedge|fence|stand', name) # 'treesline' is standing grass, not a painted line
             blend = 'overlay' if (m.get('alphaMode') == 'BLEND' and ground) else 'cutout'
     if 'baseColorFactor' in pbr: mat['pbrMetallicRoughness']['baseColorFactor'] = pbr['baseColorFactor']
     mat['extras'] = {'draw': blend, 'road': bool(road_re.search(name))}
