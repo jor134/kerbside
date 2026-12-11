@@ -652,6 +652,7 @@ function carShown() { return !!built && App.env === 'garage' && renderer.xr.isPr
 function carCircuits() {
   const m = new Map();
   for (const x of (KB.getSessions && KB.getSessions()) || []) if (x.circuit_key != null && !m.has(x.circuit_key)) m.set(x.circuit_key, x);
+  for (const x of (KB.getModelSessions && KB.getModelSessions()) || []) if (!m.has(x.circuit_key)) m.set(x.circuit_key, x); // circuits with a 3D model from other seasons (Imola)
   return [...m.values()];
 }
 function seatSpotInCar() { // where your eyes go: the cockpit, moved by your seat setting (drive.js cfg)
@@ -659,6 +660,7 @@ function seatSpotInCar() { // where your eyes go: the cockpit, moved by your sea
   return { pos: new THREE.Vector3(CAR_SEAT.x, CAR_SEAT.y - 1.2 + st.seatDy, CAR_SEAT.z - st.seatDz), yaw: Math.PI, eye: 1.2, pitch: -0.1, car: true }; // floor lowered so a seated player's eyes are in the cockpit; the car faces -z
 }
 function getInCar() {
+  if (KB.loadModelSessions) KB.loadModelSessions().then(() => { if (car.list) { const cur = car.list[car.i]; car.list = carCircuits(); car.i = Math.max(0, car.list.indexOf(cur)); } });
   car.list = carCircuits(); const ck = App.track && App.track.circuitKey;
   car.i = Math.max(0, car.list.findIndex(x => String(x.circuit_key) === String(ck)));
   car.tab = isGuest() ? 'setup' : 'race';
