@@ -3343,7 +3343,7 @@ function dragTick() {
   (drag.t.face || m).lookAt(xrHead());
 }
 const raycaster = new THREE.Raycaster(), tmpM = new THREE.Matrix4();
-function rayFrom(c) { tmpM.identity().extractRotation(c.matrixWorld); raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld); raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tmpM); }
+function rayFrom(c) { if (!c || !c.matrixWorld) { raycaster.ray.origin.set(0, -1e6, 0); raycaster.ray.direction.set(0, -1, 0); return; } /* no pointer (a hand that's gone): aim at nothing */ tmpM.identity().extractRotation(c.matrixWorld); raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld); raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tmpM); }
 function onSelect(e) {
   const hand = e && e.target ? KB.controllers.indexOf(e.target) : -1;
   if (window.KBDrive && KBDrive.active) { KBDrive.onSelect(e); return; } // racing: only the race's own menu takes clicks
@@ -3475,7 +3475,7 @@ const DynRes = {
 // beside the headset menu (Debug button) so a screenshot from the headset tells me what went wrong.
 const kbLog = [];
 window.KBLog = (msg) => { const t = new Date(); kbLog.push(`${t.toTimeString().slice(0, 8)} ${msg}`); if (kbLog.length > 26) kbLog.shift(); if (App.debug) App.debugDirty = true; };
-window.addEventListener('error', e => KBLog('ERROR ' + (e.message || e)));
+window.addEventListener('error', e => KBLog('ERROR ' + (e.message || e) + (e.filename ? ' @ ' + e.filename.split('/').pop().split('?')[0] + ':' + e.lineno + ':' + e.colno : '') + (e.error && e.error.stack ? ' | ' + String(e.error.stack).split('\n').slice(1, 3).map(l => l.trim().replace(/https?:\/\/[^/]+\//, '')).join(' < ') : '')));
 window.addEventListener('unhandledrejection', e => KBLog('ERROR (async) ' + ((e.reason && e.reason.message) || e.reason)));
 const dbgCv = document.createElement('canvas'); dbgCv.width = 1024; dbgCv.height = 1100;
 const dbgTex = new THREE.CanvasTexture(dbgCv);
@@ -4316,7 +4316,7 @@ document.querySelectorAll('#lookSeg button').forEach(b => b.onclick = () => setL
 $('#ptWinChk').onchange = e => setPtWindow(e.target.checked);
 refreshEnvUI();
 if (App.env === 'garage') loadGarage().catch(() => {});
-const HANG_VER = '34';
+const HANG_VER = '35';
 const POKER_VER = '25';
 let pokerLoading = null;
 window.KBLoadPoker = function loadPoker() { // poker and race bets, for people in a hangout

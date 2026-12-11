@@ -694,6 +694,7 @@ function placePanel() {
 }
 const ray = new THREE.Raycaster(), rm = new THREE.Matrix4();
 function pointerHit(ctl) {
+  if (!ctl || !ctl.matrixWorld) return null;
   rm.identity().extractRotation(ctl.matrixWorld);
   ray.ray.origin.setFromMatrixPosition(ctl.matrixWorld); ray.ray.direction.set(0, 0, -1).applyMatrix4(rm);
   const hit = ray.intersectObject(panel, false)[0];
