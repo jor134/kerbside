@@ -111,7 +111,7 @@ Hf = np.where(np.isfinite(H), H, np.nan)
 idx = ndimage.distance_transform_edt(~np.isfinite(Hf), return_distances=False, return_indices=True)
 Hn = Hf[idx[0], idx[1]]
 if a.smooth > 1: # median over the neighbourhood, then a light blur: steps between overlapping road pieces go, real slopes stay
-    Hn = ndimage.gaussian_filter(ndimage.median_filter(Hn, size=a.smooth), 0.7)
+    Hn = ndimage.gaussian_filter(ndimage.median_filter(Hn, size=a.smooth), a.smooth / 4)
 y0 = float(np.nanmin(Hn))
 # walls: cells any wall triangle passes through (its corners and edge points, every half cell)
 W = np.zeros((nz, nx), np.uint8)
@@ -163,6 +163,17 @@ STEEL_SRC = set()
 for m_ in j['materials']:
     t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
     if t_ and a.steel and re.search(a.steel, m_.get('name', '')): STEEL_SRC.add(j['textures'][t_['index']]['source'])
+# and automatically: a texture that's mostly pure black on a shiny material (chrome, polished steel), or almost all black
+# whatever the finish, only looked right with reflections; flat black reads as a hole, so it goes grey too
+for m_ in j['materials']:
+    t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture'); nm_ = m_.get('name', '')
+    if not t_ or road_re.search(nm_) or (a.keyblack and re.search(a.keyblack, nm_)) or m_.get('alphaMode') in ('BLEND', 'MASK'): continue
+    src_ = j['textures'][t_['index']]['source']
+    if src_ in STEEL_SRC: continue
+    px_ = np.asarray(image(src_).convert('RGB').resize((64, 64))).max(axis=2); black_ = (px_ < 22).mean()
+    pb_ = m_.get('pbrMetallicRoughness', {}); spec_ = m_.get('extensions', {}).get('KHR_materials_specular', {}).get('specularFactor', 0.5)
+    shiny_ = pb_.get('metallicFactor', 1) >= 0.5 or pb_.get('roughnessFactor', 1) <= 0.45 or spec_ >= 0.8
+    if (shiny_ and black_ > 0.5) or black_ > 0.85: STEEL_SRC.add(src_); print('  black texture -> grey: %s (%.0f%% black%s)' % (nm_, black_ * 100, ', shiny' if shiny_ else ''))
 def steel(im): # near-black -> galvanised grey, shading kept; colours already lighter than the grey stay as they are
     A = np.asarray(im.convert('RGBA')).astype(np.float32); rgb = A[..., :3]; lum = rgb.mean(2, keepdims=True)
     grey = np.array([132, 138, 142], np.float32) * (0.85 + 0.15 * np.clip(lum / 40, 0, 1))
