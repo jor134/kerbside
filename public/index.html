@@ -398,15 +398,45 @@ class Track {
           P[i].x = ox[i] + dx; P[i].z = oz[i] + dz;
         }
       }
+      // Straights and gentle bends get much more: they still showed a slow sideways wobble you can see down a long straight
+      // (white lines snaking). How straight each stretch is: the turn over about 130 m. Straight (radius over ~400 m)
+      // smooths fully, tight corners (under ~120 m) not at all; still never more than 2.5 m from the recorded line.
+      const turn = new Float32Array(n).fill(1);
+      for (const K of [3, 8]) for (let i = 0; i < n; i++) { // measured over ~50 m and ~130 m, so short tight corners count too
+        const a = P[(i - K + n) % n], b = P[i], c = P[(i + K) % n];
+        const h1 = Math.atan2(b.x - a.x, b.z - a.z), h2 = Math.atan2(c.x - b.x, c.z - b.z);
+        let d = h2 - h1; d = Math.atan2(Math.sin(d), Math.cos(d));
+        const arc = Math.hypot(b.x - a.x, b.z - a.z) + Math.hypot(c.x - b.x, c.z - b.z) || 1, R = arc / Math.max(1e-4, Math.abs(d));
+        turn[i] = Math.min(turn[i], Math.max(0, Math.min(1, (R - 120) / 280))); // 0 in corners, 1 on straights
+      }
+      const wgt = new Float32Array(n); // the least straight within ~50 m either side, so corner entries and exits stay put
+      for (let i = 0; i < n; i++) { let m = 1; for (let k = -6; k <= 6; k++) m = Math.min(m, turn[(i + k + n) % n]); wgt[i] = m; }
+      const CAP2 = 2.5;
+      for (let it = 0; it < 120; it++) {
+        for (let i = 0; i < n; i++) {
+          const a = P[(i - 1 + n) % n], c = P[(i + 1) % n], w = 0.5 * wgt[i];
+          tx[i] = P[i].x + w * ((a.x + c.x) / 2 - P[i].x); tz[i] = P[i].z + w * ((a.z + c.z) / 2 - P[i].z);
+        }
+        for (let i = 0; i < n; i++) {
+          let dx = tx[i] - ox[i], dz = tz[i] - oz[i]; const d = Math.hypot(dx, dz);
+          if (d > CAP2) { dx *= CAP2 / d; dz *= CAP2 / d; }
+          P[i].x = ox[i] + dx; P[i].z = oz[i] + dz;
+        }
+      }
       let L = 0; for (let i = 0; i < n; i++) { const a = P[i], c = P[(i + 1) % n]; L += Math.hypot(c.x - a.x, c.y - a.y, c.z - a.z); }
       this.length = L;
     }
     // smooth noisy elevation
     const ys = this.pts.map(p => p.y);
     for (let i = 0; i < this.N; i++) { let s = 0; for (let k = -9; k <= 9; k++) s += ys[(i + k + this.N) % this.N]; this.pts[i].y = s / 19; }
+    { // bumps under ~200 m long smoothed away: easing each point towards its neighbours keeps steady climbs and drops exactly
+      // as they are (a straight slope is its own average) and only takes the humps out
+      const P = this.pts, n = this.N, ty = new Float32Array(n);
+      for (let it = 0; it < 40; it++) { for (let i = 0; i < n; i++) ty[i] = P[i].y + 0.5 * ((P[(i - 1 + n) % n].y + P[(i + 1) % n].y) / 2 - P[i].y); for (let i = 0; i < n; i++) P[i].y = ty[i]; }
+    }
     { // no ripples: wherever the slope changes by more than VMAX degrees within 10 m, ease that point towards its neighbours,
       // and repeat until none does. Long climbs and drops keep their height; only short humps and dips get rounded off.
-      const P = this.pts, n = this.N, seg = this.length / n, VMAX = 4, lim = Math.tan(VMAX * Math.PI / 180) * seg / 10;
+      const P = this.pts, n = this.N, seg = this.length / n, VMAX = 2.5, lim = Math.tan(VMAX * Math.PI / 180) * seg / 10;
       for (let pass = 0; pass < 600; pass++) {
         let worst = 0;
         for (let i = 0; i < n; i++) {
@@ -1496,7 +1526,25 @@ async function loadSatellite(tr) {
 // Race mode scenery: low-poly trees wherever the satellite photo shows dark green canopy (woods, tree lines), kept well clear
 // of the track. Lighter green (lawns, grass run-off) stays bare. Full-size world only; two draw calls per tree colour.
 const TREE = { max: 2200, step: 11, clear: 32 };
-const treeMats = [KBMat({ color: 0x2f5e2e }, 'matte'), KBMat({ color: 0x3d6f33 }, 'matte')], trunkMat = KBMat({ color: 0x5a4433 }, 'matte');
+// the two pine cut-outs from the Spa scenery outside the garage (models/trees, CC BY 4.0), each on a pair of crossed cards
+const treeMats = ['pine1', 'pine2'].map(n => {
+  const t = new THREE.TextureLoader().load('models/trees/' + n + '.png?v=1'); t.anisotropy = 4;
+  const m = KBMat({ map: t, color: 0xffffff, side: THREE.DoubleSide }, 'matte'); m.alphaTest = 0.5;
+  // full alpha where the leaves are drawn, so passthrough can't show through (as for the Spa trees in garage.js)
+  m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n\tdiffuseColor.a = 1.0;'); };
+  m.customProgramCacheKey = () => 'treecard';
+  return m;
+});
+function treeCards() { // two upright 6 x 12 m cards crossed at right angles, base on the ground; lit as if from above
+  const a = new THREE.PlaneGeometry(6, 12), b = a.clone(); a.translate(0, 6, 0); b.rotateY(Math.PI / 2); b.translate(0, 6, 0);
+  const g = new THREE.BufferGeometry(), pa = a.attributes.position.array, pb = b.attributes.position.array;
+  const pos = new Float32Array(pa.length + pb.length); pos.set(pa); pos.set(pb, pa.length);
+  const uv = new Float32Array(a.attributes.uv.array.length * 2); uv.set(a.attributes.uv.array); uv.set(b.attributes.uv.array, a.attributes.uv.array.length);
+  const nrm = new Float32Array(pos.length); for (let i = 1; i < nrm.length; i += 3) nrm[i] = 1;
+  const idx = [...a.index.array, ...Array.from(b.index.array, i => i + pa.length / 3)];
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); g.setIndex(idx);
+  return g;
+}
 function plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0) {
   const DS = 2, sw = Math.ceil(W / DS), sh = Math.ceil(H / DS), small = document.createElement('canvas'); small.width = sw; small.height = sh; // a half-size copy: ~15 MB to read instead of ~60
   const sx = small.getContext('2d'); sx.drawImage(cx.canvas, 0, 0, sw, sh);
@@ -1529,24 +1577,21 @@ function plantTrees(tr, f, pos, SEG, mw, md, cx, W, H, z, tx0, ty0) {
   for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
   spots.length = Math.min(spots.length, TREE.max);
   if (!spots.length) { KBLog('trees: none (no dark green in the satellite photo here)'); return; }
-  const crown = new THREE.ConeGeometry(2.6, 7, 7); crown.translate(0, 6.5, 0);
-  const trunk = new THREE.CylinderGeometry(0.3, 0.4, 3.2, 5); trunk.translate(0, 1.6, 0);
+  const cards = treeCards();
   const halves = [spots.filter((_, i) => i % 2 === 0), spots.filter((_, i) => i % 2 === 1)];
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  const trunks = new THREE.InstancedMesh(trunk, trunkMat, spots.length);
-  SAT.trees = [trunks];
+  SAT.trees = [];
   let t = 0;
   halves.forEach((list, h) => {
     if (!list.length) return;
-    const crowns = new THREE.InstancedMesh(crown, treeMats[h], list.length);
+    const trees = new THREE.InstancedMesh(cards, treeMats[h], list.length);
     list.forEach((s, i) => {
-      const k = 0.75 + rnd() * 0.7;
-      p.set(s.x, heightAt(s.x, s.z) - 0.2, s.z); q.setFromAxisAngle(up, rnd() * 6.28); sc.set(k, k * (0.85 + rnd() * 0.35), k);
-      m4.compose(p, q, sc); crowns.setMatrixAt(i, m4); trunks.setMatrixAt(t++, m4);
+      const k = 0.8 + rnd() * 0.75; // 10 to 19 m tall
+      p.set(s.x, heightAt(s.x, s.z) - 0.3, s.z); q.setFromAxisAngle(up, rnd() * 6.28); sc.set(k, k * (0.9 + rnd() * 0.25), k);
+      m4.compose(p, q, sc); trees.setMatrixAt(i, m4); t++;
     });
-    crowns.instanceMatrix.needsUpdate = true; SAT.trees.push(crowns);
+    trees.instanceMatrix.needsUpdate = true; SAT.trees.push(trees);
   });
-  trunks.count = t; trunks.instanceMatrix.needsUpdate = true;
   // the headset's full-size race view is the model group at life size (layer 0); flat-screen cameras see realWorld (REAL).
   // Each tree mesh goes in both, sharing geometry and positions; the 3D buildings and foliage setting shows or hides them (placeSat).
   SAT.treesModel = SAT.trees.map(m => { const c = new THREE.InstancedMesh(m.geometry, m.material, m.count); c.instanceMatrix = m.instanceMatrix; c.count = m.count; c.frustumCulled = false; modelGroup.add(c); return c; });
