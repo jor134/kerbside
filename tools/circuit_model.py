@@ -26,6 +26,7 @@ ap.add_argument('--cut', default='', help="'x,y,z,r;...': leave out every triang
 ap.add_argument('--steel', default='', help='regex of shiny-metal material names (guardrails, steelwork) whose near-black texture areas only looked like metal through reflections the app does not draw: lifted to galvanised grey')
 ap.add_argument('--smooth', type=int, default=0, help='median-filter the road heights over this many cells (odd, e.g. 5): where old and new layouts or patches overlap at slightly different heights, cars would otherwise bounce')
 ap.add_argument('--minwall', type=int, default=5, help='wall pieces shorter than this many cells are left out of the wall grid')
+ap.add_argument('--plain', default='', help='regex of materials whose texture becomes one flat colour (its most common one), shape and transparency kept: a branded tent or banner with the logo gone')
 ap.add_argument('--tint', default='', help="'regex=k;regex=k': multiply those materials' textures by k (tone down glaring flat paint)")
 ap.add_argument('--ground', type=int, default=1, help='1: heights off the road come from the model ground beside it (0: the nearest road)')
 ap.add_argument('--cell', type=float, default=2.0)
@@ -220,6 +221,17 @@ for part_ in [x for x in a.tint.split(';') if x]:
     for m_ in j['materials']:
         t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
         if t_ and re.search(rx_, m_.get('name', '')): TINT_SRC[j['textures'][t_['index']]['source']] = float(k_)
+PLAIN_SRC = set()
+for m_ in j['materials']:
+    t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
+    if t_ and a.plain and re.search(a.plain, m_.get('name', '')): PLAIN_SRC.add(j['textures'][t_['index']]['source'])
+def plain(im): # the most common colour of the visible pixels everywhere, with the texture's own light and shade kept faintly
+    rgba = np.asarray(im.convert('RGBA')).astype(np.float32); vis = rgba[..., 3] > 128
+    px = rgba[vis][:, :3] if vis.any() else rgba[..., :3].reshape(-1, 3)
+    q = (px // 32).astype(int); keys, cnt = np.unique(q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2], return_counts=True)
+    top = keys[cnt.argmax()]; base = px[(q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2]) == top].mean(0)
+    lum = rgba[..., :3].mean(2, keepdims=True); shade = 0.85 + 0.15 * np.clip(lum / max(float(px.mean()), 1), 0, 1.5)
+    rgba[..., :3] = np.clip(base * shade, 0, 255); return Image.fromarray(rgba.astype(np.uint8), 'RGBA')
 STEEL_SRC = set()
 for m_ in j['materials']:
     t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
@@ -264,6 +276,7 @@ def texture(ti, key=False):
     if key: # black background -> transparent, with a soft edge so the cut-out isn't ringed in black
         rgb = im.convert('RGB'); mx = np.asarray(rgb).max(axis=2).astype(np.float32)
         al = np.clip((mx - 12) * 12, 0, 255).astype(np.uint8); im = rgb.convert('RGBA'); im.putalpha(Image.fromarray(al))
+    if s in PLAIN_SRC: im = plain(im)
     if s in REB_SRC: im = rebrand(im, REB_SRC[s])
     if s in STEEL_SRC and not key: im = steel(im)
     if s in TINT_SRC: im = Image.eval(im.convert('RGB'), lambda v, k=TINT_SRC[s]: int(min(255, v * k)))
