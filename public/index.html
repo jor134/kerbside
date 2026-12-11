@@ -1135,6 +1135,10 @@ function buildScenery(tr, osm) {
     const tiers = 6, step = 3, rise = 1.7, depth = tiers * step + 2, dist = clear + 2;
     if (!clearFootprint(i, side, dist, len, depth)) return false;
     const { m, o, out } = frameAt(i, side, dist);
+    if (osm && osm.okSpot) { // a made-up stand only goes on dry, open ground in the photo (not on water or in the trees)
+      const xa = { x: out.z, z: -out.x }, cx = o.x + out.x * depth / 2, cz = o.z + out.z * depth / 2;
+      if (!osm.okSpot(cx, cz, depth / 2) || !osm.okSpot(cx + xa.x * len / 2.5, cz + xa.z * len / 2.5, depth / 3) || !osm.okSpot(cx - xa.x * len / 2.5, cz - xa.z * len / 2.5, depth / 3)) return false;
+    }
     standAt(m, len, tiers, step, rise);
     reserve(o, out, depth, len);
     return true;
