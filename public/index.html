@@ -3343,6 +3343,7 @@ function dragTick() {
   (drag.t.face || m).lookAt(xrHead());
 }
 const raycaster = new THREE.Raycaster(), tmpM = new THREE.Matrix4();
+raycaster.camera = camera; // sprites (labels) need a camera to be hit-tested: without it, aiming past one at the room screen threw and the click was lost
 function rayFrom(c) { if (!c || !c.matrixWorld) { raycaster.ray.origin.set(0, -1e6, 0); raycaster.ray.direction.set(0, -1, 0); return; } /* no pointer (a hand that's gone): aim at nothing */ tmpM.identity().extractRotation(c.matrixWorld); raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld); raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tmpM); }
 function onSelect(e) {
   const hand = e && e.target ? KB.controllers.indexOf(e.target) : -1;
@@ -4284,7 +4285,7 @@ const DRIVER_VER = '6';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '7', SCREEN_VER = '24';
+const TUT_VER = '7', SCREEN_VER = '25';
 (function loadTutorial() { // first-visit intro and the headset tour; the room screen in the garage
   const sc = document.createElement('script'); sc.src = 'tutorial.js?v=' + TUT_VER; sc.async = true; document.head.appendChild(sc);
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);

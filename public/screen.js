@@ -387,8 +387,10 @@
     await new Promise(r => setTimeout(r, 400)); // the room's roster (who hosts) arrives just after hello
     return true;
   }
-  async function openBrowser() { if (!canUse()) return;
+  async function openBrowser() {
     if (!(await ensureRoom())) return;
+    for (let k = 0; k < 15 && !canUse(true); k++) await new Promise(r => setTimeout(r, 200)); // a room you just opened: who hosts arrives a moment later
+    if (!canUse()) return;
     if (KBHang.sharing()) KBHang.stopShare();
     sendScreen({ a: 'browser' }); toast('Starting the room browser…', 2500);
   }
