@@ -463,7 +463,7 @@ function buildBoards(tr) {
 const bPos = new THREE.Vector3();
 function layoutBoards(force) {
   const B = D.boards, tr = D.track; if (!B || !tr) return;
-  const show = D.active && cfg.boards;
+  const show = D.active && cfg.boards && !(KB.circuitModelShown && KB.circuitModelShown()); // a full circuit model has its own boards
   B.model.visible = B.real.visible = show;
   if (!show) return;
   // In the table view the boards grow with the cars and sit just off the wider model track.
@@ -482,6 +482,12 @@ function layoutBoards(force) {
 }
 function setDrawTrack(on) { cfg.drawTrack = on; saveCfg(); App.trackOverride = on; KB.applyTrackVis(); layoutBoards(true); }
 function setBoards(on) { cfg.boards = on; saveCfg(); layoutBoards(true); }
+// the track's heights changed under the cars (a full circuit model arrived, index.html): sit every car back on the road
+window.KBDriveTrackChanged = () => {
+  const tr = D.track; if (!tr) return;
+  for (const c of [D.player, ...(D.ais || [])]) if (c && c.prevS != null) c.y = Sim.trackY(tr, c.prevS);
+  layoutBoards(true);
+};
 
 /* ---------------- Engine sound ---------------- */
 const Snd = {

@@ -1579,6 +1579,7 @@ function reloadSatellite() { clearSatellite(); if (App.track) loadSatellite(App.
 const TABLE_GAP = { ground: 0.0012, slab: 0.0025 };
 function placeSat() {
   if (CM.model) CM.model.visible = modelTrackMode === 'real'; // the full circuit model: full size only
+  if (circuitModelShown()) modelGround.visible = false;
   if (!SAT.mesh || !App.track) return;
   const tr = App.track, real = modelTrackMode === 'real';
   const off = real ? 0 : -tr.extent * TABLE_GAP.ground; // satellite ground sits just under the drawn track
@@ -1950,6 +1951,7 @@ async function loadCircuitModel(tr) {
     CM.model = group; CM.real = real; CM.fit = F;
     modelGroup.add(group); realWorld.add(real);
     applyTrackVis(); applyScenery(); placeSat();
+    if (window.KBDriveTrackChanged) window.KBDriveTrackChanged(); // cars waiting on the grid were placed at the old heights
     if (SAT.attrib && !/Dave Love/.test(SAT.attrib)) setAttrib(SAT.attrib + '. ' + conf.credit);
     KBLog('circuit model: ' + conf.file + ' in place');
   } catch (e) { KBLog('circuit model: ' + (e.message || e)); }
@@ -2231,7 +2233,7 @@ function layoutModel() {
     } else modelGroup.position.set(0, 0, 0);
   }
   const showSky = trackside && App.sky;
-  modelGround.visible = showSky;
+  modelGround.visible = showSky && !circuitModelShown(); // the circuit model has its own ground
   if (showSky) sky.layers.enable(0); else sky.layers.disable(0);
   scene.fog = showSky ? FOG : null;
   if (!renderer.xr.isPresenting) scene.background = showSky ? null : BG;
@@ -4156,6 +4158,7 @@ setPanels(true, !narrow()); // menu open on every screen size; on phones the ord
 
 /* ---- Drive mode (separate file, loaded on first use) ---- */
 window.KB = {
+  circuitModelShown,
   joinDriveRace, carLOD,
   wallMenuOn: () => wallWas,
   _vr: () => ({ wristBtn, resetBtn, handRigs, xtMesh, setMenuHidden, resetView }),
@@ -4185,7 +4188,7 @@ const TUT_VER = '7', SCREEN_VER = '24';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = Date.parse('2027-01-31T23:59:00-05:00'); // free while Meta's purchase error is open: set back to a real end date once the PitSide Pass can be bought
-const DRIVE_VER = '48'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '49'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
