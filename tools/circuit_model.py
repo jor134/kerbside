@@ -219,7 +219,7 @@ for mi, lst in by_mat.items():
     for lo in range(0, len(I), 20000):
         Ic = I[lo:lo + 20000]; u = np.unique(Ic); rm = -np.ones(len(P), np.int64); rm[u] = np.arange(len(u)); Ic = rm[Ic]
         Pc, Nc, Uc = P[u], N[u], UV[u]
-        half = bool(np.abs(Uc).max() < 16) # half floats are fine for coordinates near 0..1, too coarse for long tiled ones
+        half = False # (half floats were too coarse for texture atlases: whole buildings came out one flat colour)
         # positions as full floats: 16-bit steps over a piece that can run a kilometre were a few centimetres, enough to
         # make close surfaces (seats on a stand) shimmer
         prims.append({'attributes': {'POSITION': acc_put(Pc.astype(np.float32), 5126, 'VEC3', minmax=True), 'NORMAL': acc_put(np.round(Nc * 127).astype(np.int8), 5120, 'VEC3'),
