@@ -6,7 +6,7 @@
 <title>PitSide</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
-<script src="boot.js?v=6"></script><script src="unlock.js?v=18" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
+<script src="boot.js?v=6"></script><script src="unlock.js?v=19" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -494,7 +494,7 @@ class Track {
 }
 function packTrack(tr) { return tr.raw.map(p => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(p.z * 10) / 10]); }
 function cacheTrack(tr) {
-  if (tr.circuitKey == null) return;
+  if (tr.circuitKey == null || tr.synthetic) return; // the desert stage is made here, never stored or shared
   store.set('track:' + tr.circuitKey, packTrack(tr));
 }
 // The relay keeps one copy of each circuit outline, so a device that has never seen a circuit
@@ -521,7 +521,7 @@ async function sharedTrack(circuitKey) { // works without a relay key: outlines 
   } catch (e) { return null; }
 }
 function shareTrack(tr) {
-  const r = relayInfo(); if (!r || tr.circuitKey == null || sharedTried.has(String(tr.circuitKey))) return;
+  const r = relayInfo(); if (!r || tr.circuitKey == null || tr.synthetic || sharedTried.has(String(tr.circuitKey))) return;
   sharedTried.add(String(tr.circuitKey));
   const replace = replaceShared.delete(String(tr.circuitKey)) ? '&replace=1' : '';
   fetch(`${r.base}/track?circuit=${encodeURIComponent(tr.circuitKey)}&key=${encodeURIComponent(r.key)}${replace}`,
@@ -1307,6 +1307,7 @@ const GRANDSTANDS = {
 // track metres, { b: [{ h, pts: [[x, z]…] }], s: [same], hAt(x, z) ground height }. Real ones replace the made-up ones
 // where OpenStreetMap has them; the made-up pit building, stands and town stay where it has nothing.
 function buildScenery(tr, osm) {
+  if (tr.synthetic) return { model: new THREE.Group(), real: new THREE.Group() }; // the desert stage brings its own (rally.js)
   const hw = Math.max(7, tr.extent * 0.0034), clear = hw + 10;
   const K = KBKit.panels(), taken = [], v = new THREE.Vector3();
   const free = (x, z, r) => taken.every(t => Math.hypot(t.x - x, t.z - z) > t.r + r);
@@ -1506,7 +1507,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) { scenery.model.visible = App.scenery && !circuitModelShown(); scenery.real.visible = App.scenery && !CM.real; } placeSat(); } // placeSat shows or hides the trees
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '64';
+const GARAGE_VER = '65';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -1533,7 +1534,7 @@ function setPtWindow(on) {
 function setLook(look, opts) { // pit garage dressing: team garage or casino (host's choice in a hangout)
   opts = opts || {};
   if (!opts.fromHost && window.KBHang && KBHang.active() && !KBHang.isHost()) { toast('In a hangout, the host chooses the surroundings.'); refreshEnvUI(); return; }
-  App.garageLook = look === 'casino' ? 'casino' : 'team';
+  App.garageLook = look === 'casino' || look === 'desert' ? look : 'team'; // desert: the rally bivouac (dev only for now, rally.js)
   if (!opts.fromHost) store.set('garageLook', App.garageLook);
   if (window.KBGarage) KBGarage.setLook(App.garageLook);
   if (!opts.fromHost && window.KBHang && KBHang.active()) KBHang.publishEnv(App.env);
@@ -1754,6 +1755,7 @@ function skirtGeo(pos, SEG) { // basswood sides from the terrain edge down to th
   return g;
 }
 async function loadSatellite(tr) {
+  if (tr.synthetic) { SAT.failed = true; applyTrackVis(); return; } // no photo of a made-up stage
   const srcKey = store.get('sat', 'esri'), src = SAT_SRC[srcKey];
   $('#satHint').textContent = '';
   if (!src) { SAT.failed = true; applyTrackVis(); return; }
@@ -1863,6 +1865,7 @@ const CIRCUIT_MODELS = {
   2: { file: 'silverstone', v: 10, fill: 0x545938, parts: 2, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   39: { file: 'monza', v: 7, fill: 0x6f765e, parts: 2, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   10: { file: 'melbourne', v: 3, fill: 0x545938, parts: 2, follow: true, credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // the 2018 layout: race its line
+  desert: { desert: true, credit: 'Sand Dunes by Helindu (Sketchfab), CC BY 4.0' } // the desert rally stage (rally.js): dunes, route, gates and bivouac made in the app
 };
 const CM = { gen: 0, model: null, real: null, fit: null, loading: false };
 function fillGround(G, color) { // a sheet in the model's own grass colour 0.35 m under the road grid's heights, within 55 m of the road, every 2 cells
@@ -1884,7 +1887,7 @@ function fillGround(G, color) { // a sheet in the model's own grass colour 0.35 
 const CM_BRIGHT = 1.15; // circuit models' brightness
 function circuitModelShown() { return !!(CM.model && modelTrackMode === 'real'); }
 function clearCircuitModel() {
-  CM.gen++;
+  CM.gen++; if (CM.desert) { desertSky(false); CM.desert = false; }
   for (const g of [CM.model, CM.real]) if (g) { g.parent && g.parent.remove(g); g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
   CM.model = CM.real = CM.fit = null; CM.loading = false;
 }
@@ -2006,8 +2009,31 @@ async function readCircuitGLB(buf) {
   }
   return { group: g, credit: (j.asset.extras || {}) };
 }
+// The desert rally stage: its sky, haze and ground colours while it's loaded (the originals put back after)
+const SKY0 = {};
+function desertSky(on) {
+  const S = window.KBRally && KBRally.SKY; if (on && !S) return;
+  if (!SKY0.top) Object.assign(SKY0, { top: skyMat.uniforms.top.value.clone(), hor: skyMat.uniforms.hor.value.clone(), bot: skyMat.uniforms.bot.value.clone(), fog: FOG.color.clone(), near: FOG.near, far: FOG.far, ground: grassMat.color.clone(), hemiG: hemi.groundColor.clone(), sun: sun.color.clone() });
+  if (on) { skyMat.uniforms.top.value.setHex(S.top); skyMat.uniforms.hor.value.setHex(S.hor); skyMat.uniforms.bot.value.setHex(S.bot); FOG.color.setHex(S.fog); FOG.near = S.fogNear; FOG.far = S.fogFar; grassMat.color.setHex(S.ground); hemi.groundColor.setHex(0x9c7a50); sun.color.setHex(0xfff1d6); }
+  else { skyMat.uniforms.top.value.copy(SKY0.top); skyMat.uniforms.hor.value.copy(SKY0.hor); skyMat.uniforms.bot.value.copy(SKY0.bot); FOG.color.copy(SKY0.fog); FOG.near = SKY0.near; FOG.far = SKY0.far; grassMat.color.copy(SKY0.ground); hemi.groundColor.copy(SKY0.hemiG); sun.color.copy(SKY0.sun); }
+}
+async function loadDesertStage(tr, conf) {
+  const gen = CM.gen; CM.loading = true;
+  try {
+    await loadRally();
+    const w = await KBRally.world(tr); if (gen !== CM.gen) return;
+    const group = w.group, real = group.clone(); onLayer(real, REAL);
+    CM.model = group; CM.real = real; CM.fit = null; CM.desert = true; CM.groundY = tr.dunes.edge - tr.y0 - 14;
+    modelGroup.add(group); realWorld.add(real); desertSky(true);
+    applyTrackVis(); applyScenery(); placeSat();
+    setAttrib(conf.credit + '. Vehicles (Sketchfab, CC BY 4.0): MAZ-6440RR by Kevin Love, rally car by pachu007, buggy by amogusstrikesback2, Kawasaki KLR 650 by Nitrodax777');
+    KBLog('desert stage: in place');
+  } catch (e) { KBLog('desert stage: ' + (e.message || e)); }
+  finally { if (gen === CM.gen) { CM.loading = false; if (window.KBDriveTrackChanged) window.KBDriveTrackChanged(); } }
+}
 async function loadCircuitModel(tr) {
   const conf = CIRCUIT_MODELS[tr.circuitKey]; if (!conf) return;
+  if (conf.desert) return loadDesertStage(tr, conf);
   const gen = CM.gen, base = 'models/circuits/' + conf.file;
   CM.loading = true; // drive.js holds the start (a loading card) until this is done
   try {
@@ -3192,7 +3218,10 @@ function drawXRPanel() {
   const inGarage = App.env === 'garage' && window.KBGarage && KBGarage.setAway;
   if (inGarage) {
     const aw = KBGarage.atPitwall(); btn(UIW - 232, y5, 200, aw ? '‹ Back to garage' : 'Pitwall ›', aw, () => setSpot(!aw));
-    btn(240, y5, 170, 'Casino', App.garageLook === 'casino', () => setLook(App.garageLook === 'casino' ? 'team' : 'casino'));
+    if (window.KBRally && KBRally.on()) { // with the desert rally switched on, this button goes round all three looks
+      const L = App.garageLook, next = { team: 'casino', casino: 'desert', desert: 'team' }[L] || 'team';
+      btn(240, y5, 170, { team: 'Look: Team', casino: 'Look: Casino', desert: 'Look: Desert' }[L] || 'Look: Team', L !== 'team', () => setLook(next));
+    } else btn(240, y5, 170, 'Casino', App.garageLook === 'casino', () => setLook(App.garageLook === 'casino' ? 'team' : 'casino'));
     c.font = '500 16px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
     c.fillText('Your stream: sign in, play live, full screen,', 428, y5 + 26);
     c.fillText('left window slot, then minimize PitSide.', 428, y5 + 48);
@@ -4325,13 +4354,25 @@ window.KB = {
   CarGeo, darkMat, CAR_LEN, addSteerWheels, steerWheels, labelSprite, modelCarLen, Cars, Replay, Live, orbit, flatCamTick,
   Track, setTrack, cacheTrack, cachedTrack, sharedTrack, packTrack, outlineFromSession, trackForCircuit, relayInfo,
   layoutModel, rebuildModelTrack, positionPanels, xrHead, xrForward, enterXR, placementTick, placeAtReticle,
-  pokerFromHeadset, inviteFromHeadset, padJoints, uiMesh, chaseMesh, controllers, applyTrackVis, showSource, setEnv, setLook, setGhostPost, rayFrom, raycaster, drawXRPanel, getSessions: () => sessions, getModelSessions: () => modelSessions, hasCircuitModel: k => !!CIRCUIT_MODELS[k], loadModelSessions, loadSessionList, togglePlay, cycleSpeed, setDelay, fmtClock, loadDriveEarly: () => loadDrive().catch(() => {})
+  pokerFromHeadset, inviteFromHeadset, padJoints, uiMesh, chaseMesh, controllers, applyTrackVis, showSource, setEnv, setLook, setGhostPost, rayFrom, raycaster, drawXRPanel, getSessions: () => sessions, getModelSessions: () => modelSessions, hasCircuitModel: k => !!CIRCUIT_MODELS[k], loadRally, circuitDesert: () => !!CM.desert,
+  desertChanged: () => { if (!(window.KBRally && KBRally.on()) && App.garageLook === 'desert') setLook('team'); App.uiDirty = true; if (renderer.xr.isPresenting) drawXRPanel(); }, loadModelSessions, loadSessionList, togglePlay, cycleSpeed, setDelay, fmtClock, loadDriveEarly: () => loadDrive().catch(() => {})
 };
 const DRIVER_VER = '6';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '7', SCREEN_VER = '25';
+const TUT_VER = '7', SCREEN_VER = '25', RALLY_VER = '1';
+let rallyLoading = null;
+function loadRally() { // the desert rally (rally.js): loaded at start, it's small; the models come only when they're needed
+  if (window.KBRally) return Promise.resolve();
+  return rallyLoading || (rallyLoading = new Promise((res, rej) => {
+    const sc = document.createElement('script'); sc.src = 'rally.js?v=' + RALLY_VER;
+    sc.onload = () => window.KBRally ? res() : rej(new Error('the desert rally did not start'));
+    sc.onerror = () => { rallyLoading = null; rej(new Error('could not load the desert rally')); };
+    document.head.appendChild(sc);
+  }));
+}
+loadRally().catch(() => {});
 (function loadTutorial() { // first-visit intro and the headset tour; the room screen in the garage
   const sc = document.createElement('script'); sc.src = 'tutorial.js?v=' + TUT_VER; sc.async = true; document.head.appendChild(sc);
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);
@@ -4346,7 +4387,7 @@ const TUT_VER = '7', SCREEN_VER = '25';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs PitSide Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '63'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '64'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
@@ -4363,7 +4404,7 @@ document.querySelectorAll('#lookSeg button').forEach(b => b.onclick = () => setL
 $('#ptWinChk').onchange = e => setPtWindow(e.target.checked);
 refreshEnvUI();
 if (App.env === 'garage') loadGarage().catch(() => {});
-const HANG_VER = '35';
+const HANG_VER = '36';
 const POKER_VER = '25';
 let pokerLoading = null;
 window.KBLoadPoker = function loadPoker() { // poker and race bets, for people in a hangout

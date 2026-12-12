@@ -135,7 +135,7 @@ function onMsg(m) {
       const was = App.env, wasLook = App.garageLook;
       KB.setEnv(m.env, { fromHost: true }); if (m.look) KB.setLook(m.look, { fromHost: true });
       if (was !== App.env) toast(m.env === 'garage' ? 'The host moved everyone into the pit garage.' : 'The host switched everyone to their own rooms.', 4000);
-      else if (wasLook !== App.garageLook) toast(App.garageLook === 'casino' ? 'The host opened the casino.' : 'The host switched back to the team garage.', 4000);
+      else if (wasLook !== App.garageLook) toast(App.garageLook === 'casino' ? 'The host opened the casino.' : App.garageLook === 'desert' ? 'The host moved everyone to the desert bivouac.' : 'The host switched back to the team garage.', 4000);
     }
   } else if (m.t === 'carseat') { // the host got in the garage car
     toast(`${m.from} got in the car to start a race. You’ll be brought to the grid when they start. Get in your own garage car meanwhile to set up your seat and wheel.`, 9000);

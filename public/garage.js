@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 const KB = window.KB, THREE = KB.THREE, App = KB.App, renderer = KB.renderer, scene = KB.scene;
-const GARAGE_BUILD = 26;
+const GARAGE_BUILD = 27;
 
 /* ---------------- Materials ---------------- */
 const toon = (c, gloss) => KBMat({ color: c }, gloss);
@@ -145,6 +145,7 @@ function build() {
     const face = K.meshes(); face.traverse(o => { if (o.material) outsideWindow(o.material); }); G.add(face);
   }
   // your team's pitwall stand on the wall: platform, roof and a row of screens
+  const pwFrom = G.children.length; // (everything from here to the traffic is the pitwall: hidden in the desert look)
   const S = STAND;
   box(G, 7.4, 0.2, 1.9, 0, S.floor - 0.1, Z.wall + 0.55, M.steel);
   for (const x of [-3.5, 3.5]) { box(G, 0.12, S.floor, 0.12, x, S.floor / 2, Z.wall + 1.4, M.steel); box(G, 0.1, 3.9 - S.floor, 0.1, x, (3.9 + S.floor) / 2, Z.wall - 0.3, M.steel); }
@@ -191,6 +192,7 @@ function build() {
   screen(SCR.cam[0].rt.texture, PW, PC, 0, PY, PZ, T); camLabel(SCR.cam[0].label, PW, PC, 0, PY, PZ, T);
   screen(SCR.cam[1].rt.texture, PW, PC, 1.4, PY, PZ, T); camLabel(SCR.cam[1].label, PW, PC, 1.4, PY, PZ, T);
   screen(SCR.weather.tex, PW, PH, 2.8, PY, PZ, T);
+  const pitwall = G.children.slice(pwFrom);
   const traffic = new THREE.Group(); G.add(traffic); keep.add(traffic);
   bake(G, keep);
   const casino = buildCasino(); G.add(casino.group); // added after baking: it's switched on and off
@@ -199,7 +201,7 @@ function build() {
   const newsBoard = buildNewsBoard(); G.add(newsBoard.mesh);
   G.traverse(o => { if (o.material) [].concat(o.material).forEach(outsideWindow); });
   loadSpa(G, plain);
-  return { G, plinth, top, edge, traffic, casino, carUI, raceBar, newsBoard, car };
+  return { G, plinth, top, edge, traffic, casino, carUI, raceBar, newsBoard, car, sky, plain, pitwall };
 }
 
 // Merge the garage's ~130 fixed pieces into one mesh per material: a handful of draw calls per eye
@@ -222,7 +224,7 @@ function bake(G, keep) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
       geo.computeBoundingSphere();
-      G.add(new THREE.Mesh(geo, mat));
+      const mm = new THREE.Mesh(geo, mat); mm.userData.baked = true; G.add(mm);
     }
     for (const m of drop) G.remove(m);
   } catch (e) { /* if merging fails, the separate pieces still draw */ }
@@ -265,7 +267,7 @@ async function loadSpa(G, plain) {
     }
     // grass where the model's own paddock was cut away, behind the pit row
     const back = new THREE.Mesh(new THREE.PlaneGeometry(2 * KEEP_X, 110), M.grass); back.rotation.x = -Math.PI / 2; back.position.set(0, -0.15, 13 + 55); spa.add(back);
-    G.add(spa); plain.visible = false;
+    G.add(spa); plain.visible = false; if (look_ === 'desert') spa.visible = false; // arrived while you're in the desert
     const ex = j.asset.extras || {};
     if (ex.span) { SPAN.lo = ex.span[0]; SPAN.hi = ex.span[1]; }
     if (ex.profile) { const pr = ex.profile; trackY = x => { const f = (x - pr.x0) / pr.step, i = Math.max(0, Math.min(pr.y.length - 2, Math.floor(f))), t = Math.max(0, Math.min(1, f - i)); return pr.y[i] + (pr.y[i + 1] - pr.y[i]) * t; }; }
@@ -653,16 +655,23 @@ function carCircuits() {
   const m = new Map();
   for (const x of (KB.getSessions && KB.getSessions()) || []) if (x.circuit_key != null && !m.has(x.circuit_key)) m.set(x.circuit_key, x);
   for (const x of (KB.getModelSessions && KB.getModelSessions()) || []) if (!m.has(x.circuit_key)) m.set(x.circuit_key, x); // circuits with a 3D model from other seasons (Imola)
-  return [...m.values()];
+  const list = [...m.values()];
+  if (window.KBRally && KBRally.on()) { if (look_ === 'desert') list.unshift(KBRally.SESSION); else list.push(KBRally.SESSION); }
+  return list;
 }
 function seatSpotInCar() { // where your eyes go: the cockpit, moved by your seat setting (drive.js cfg)
   const st = window.KBDrive && KBDrive.setup ? KBDrive.setup.cfg : { seatDy: 0, seatDz: 0 };
+  if (desertShown()) { // the rally vehicle's cab: it faces -z like the race car, so its left is -x here
+    const E = KBRally.spec(desert.kind).eye, P = desert.g.show.position;
+    return { pos: new THREE.Vector3(P.x - E.x, E.y - 1.2 + st.seatDy, P.z - E.z - st.seatDz), yaw: Math.PI, eye: 1.2, pitch: -0.1, car: true };
+  }
   return { pos: new THREE.Vector3(CAR_SEAT.x, CAR_SEAT.y - 1.2 + st.seatDy, CAR_SEAT.z - st.seatDz), yaw: Math.PI, eye: 1.2, pitch: -0.1, car: true }; // floor lowered so a seated player's eyes are in the cockpit; the car faces -z
 }
 function getInCar() {
   if (KB.loadModelSessions) KB.loadModelSessions().then(() => { if (car.list) { const cur = car.list[car.i]; car.list = carCircuits(); car.i = Math.max(0, car.list.indexOf(cur)); } });
   car.list = carCircuits(); const ck = App.track && App.track.circuitKey;
   car.i = Math.max(0, car.list.findIndex(x => String(x.circuit_key) === String(ck)));
+  if (look_ === 'desert' && car.list[0] && car.list[0].desert) car.i = 0; // in the bivouac, the stage comes first
   car.tab = isGuest() ? 'setup' : 'race';
   setSpot(seatSpotInCar());
   if (window.KBCarPrep) KBCarPrep(); // load the drive code now, for the setup page and a quick start
@@ -705,20 +714,29 @@ function drawCarPanel() {
       lab('CIRCUIT', 146); btn(24, 156, 80, '◀', false, () => { if (L) car.i = (car.i - 1 + L) % L; });
       c.fillStyle = '#E9E6DF'; c.font = '700 34px "Barlow Condensed"'; c.textAlign = 'center'; c.fillText(name, CPW / 2, 188, CPW - 260);
       if (cur) { // the country, and whether the circuit has its full 3D model yet or is still the outline from the timing data
-        const full = KB.hasCircuitModel && KB.hasCircuitModel(cur.circuit_key), country = cur.country_name || '';
-        c.font = '600 20px Barlow, sans-serif'; const tag = full ? 'Fully modelled' : 'In progress', sep = country ? '  ·  ' : '';
+        const full = !cur.desert && KB.hasCircuitModel && KB.hasCircuitModel(cur.circuit_key), country = cur.country_name || '';
+        c.font = '600 20px Barlow, sans-serif'; const tag = cur.desert ? 'Dev preview' : full ? 'Fully modelled' : 'In progress', sep = country ? '  ·  ' : '';
         const wC = c.measureText(country + sep).width, wT = c.measureText(tag).width, x0 = CPW / 2 - (wC + wT) / 2;
         c.textAlign = 'left'; c.fillStyle = '#94A1A8'; c.fillText(country + sep, x0, 220); c.fillStyle = full ? '#6FCF7A' : '#E8B04A'; c.fillText(tag, x0 + wC, 220);
       }
       c.textAlign = 'left';
       btn(CPW - 104, 156, 80, '▶', false, () => { if (L) car.i = (car.i + 1) % L; });
+      const S2 = window.KBDrive && KBDrive.setup, lvl = S2 ? S2.cfg.aiLevel || 'amateur' : 'amateur';
+      if (cur && cur.desert && window.KBRally) { // the desert stage: grid, bots and your vehicle, a little tighter
+        lab('GRID', 236); btn(24, 244, 352, 'Fill the field with bots', false, () => { car.bots = true; }, car.bots, 48);
+        btn(392, 244, 352, n ? 'Friends only' : 'No bots (time trial)', false, () => { car.bots = false; }, !car.bots, 48);
+        lab('BOTS', 312); [['beginner', 'Beginner'], ['amateur', 'Amateur'], ['pro', 'Pro']].forEach(([v, l], k) => btn(24 + k * 242, 320, 232, l, false, () => { if (S2) { S2.cfg.aiLevel = v; S2.save(); } }, lvl === v, 48));
+        lab('YOUR VEHICLE', 388); const vk = KBRally.veh();
+        KBRally.KINDS.forEach((k, i) => btn(24 + i * 182, 396, 172, KBRally.spec(k).name, false, () => { KBRally.setVeh(k); if (look_ === 'desert') { showVehicle(); if (inCar()) setSpot(seatSpotInCar()); } }, vk === k, 48));
+        btn(24, 458, 720, 'Start stage', true, startCarRace, false, 60);
+      } else {
       lab('GRID', 240); btn(24, 248, 352, 'Fill the grid with bots', false, () => { car.bots = true; }, car.bots, 56);
       btn(392, 248, 352, n ? 'Friends only' : 'No bots (time trial)', false, () => { car.bots = false; }, !car.bots, 56);
-      const S2 = window.KBDrive && KBDrive.setup, lvl = S2 ? S2.cfg.aiLevel || 'amateur' : 'amateur';
       lab('BOTS', 326);
       [['beginner', 'Beginner'], ['amateur', 'Amateur'], ['pro', 'Pro']].forEach(([v, l], k) => btn(24 + k * 242, 334, 232, l, false, () => { if (S2) { S2.cfg.aiLevel = v; S2.save(); } }, lvl === v, 56));
       btn(24, 410, 720, 'Start race', true, startCarRace, false, 70);
       c.font = '500 20px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText(lvl === 'pro' && car.bots ? 'Pro: manual gears, no assists, wheelspin and lock-ups on.' : 'Set your seat, wheel and assists under Car setup first.', 24, 512);
+      }
     }
   } else {
     const S = window.KBDrive && KBDrive.setup;
@@ -773,8 +791,9 @@ function updateCar(dt) {
   if (!built) return;
   const U = built.carUI, on = carShown();
   U.panel.visible = on && inCar(); U.label.visible = on && !inCar();
+  U.label.position.y = desertShown() ? KBRally.spec(desert.kind).h + 0.4 : 1.75; // over the show vehicle's roof
   const S = window.KBDrive && KBDrive.setup;
-  if (S) S.garageRig(on && inCar() ? built.car : null); // your wheel in the show car while you sit in it
+  if (S) S.garageRig(on && inCar() ? carHost() : null); // your wheel in the show car while you sit in it
   if (U.panel.visible) { // from where your head really is: just above the halo, straight ahead along the car (it faces the garage's -z), turned to you
     const head = KB.xrHead();
     if (!U.anchor || U.anchor.distanceTo(head) > 0.35) {
@@ -798,13 +817,45 @@ function updateCar(dt) {
   c.fillText(hot ? 'Click to get in' : isGuest() ? '🏁 Get in: car setup' : '🏁 Get in to race', 210, 50); U.ltex.needsUpdate = true;
 }
 function setLook(l) {
-  look_ = l === 'casino' ? 'casino' : 'team';
+  const was = look_;
+  look_ = l === 'casino' || (l === 'desert' && window.KBRally) ? l : 'team';
   const C = look_ === 'casino' ? CASINO : SAVED;
   M.inWall.color.setHex(C.inWall); M.inBack.color.setHex(C.inBack); M.ceil.color.setHex(C.ceil); M.glow.color.setHex(C.glow);
   teamMat.color.set(look_ === 'casino' ? CASINO.team : teamHex);
   if (built) built.casino.group.visible = look_ === 'casino';
   if (look_ !== 'casino' && spot && spot.seat != null) setSpot(null);
+  applyDesert();
+  if (was !== look_ && inCar()) getOutOfCar(); // the show vehicle changed under you
 }
+/* ---------------- Desert look (the rally bivouac, rally.js) ---------------- */
+// The pit garage, the pit lane, Spa and the pitwall are hidden; a tent bay in the dunes takes their place, with the
+// screens, the circuit table, the menu, the news board and the race bar where they always are. The show vehicle is the
+// rally vehicle you've picked; get in it to race the desert stage.
+const desert = { g: null, loading: false, show: null, kind: '' };
+function applyDesert() {
+  if (!built) return;
+  const on = look_ === 'desert';
+  for (const o of built.G.children) if (o.userData.baked) o.visible = !on;
+  for (const o of built.pitwall) o.visible = !on;
+  built.car.visible = !on; built.traffic.visible = !on; built.plain.visible = false;
+  const spa = built.G.getObjectByName('spa'); if (spa) spa.visible = !on; else if (!on) built.plain.visible = true;
+  const su = built.sky.material.uniforms; su.top.value.setHex(on ? 0x3f86cc : 0x5d93c9); su.hor.value.setHex(on ? 0xf0d9b0 : 0xd6e0e6);
+  if (desert.g) desert.g.group.visible = on;
+  if (on && !desert.g && !desert.loading && window.KBRally) {
+    desert.loading = true;
+    KBRally.garage({ W, Dfront, Dback, Ht }).then(d => { desert.g = d; d.group.traverse(o => { if (o.material) [].concat(o.material).forEach(outsideWindow); }); built.G.add(d.group); d.group.visible = look_ === 'desert'; showVehicle(); })
+      .catch(e => window.KBLog && KBLog('desert garage: ' + e.message)).finally(() => { desert.loading = false; });
+  }
+  if (on) showVehicle();
+}
+function showVehicle() { // the rally vehicle you'll race, where the race car usually stands
+  if (!desert.g || !window.KBRally) return;
+  const k = KBRally.veh(); if (desert.kind === k && desert.show) return;
+  if (desert.show) desert.g.show.remove(desert.show);
+  desert.kind = k; desert.show = KBRally.vehicle(k, false, teamHex); desert.g.show.add(desert.show);
+}
+const desertShown = () => look_ === 'desert' && !!desert.show;
+const carHost = () => desertShown() ? desert.show : built.car; // what you sit in
 
 /* ---------------- Screens ---------------- */
 // Canvas screens (timing, track map, weather) redraw a few times a second; the two camera screens are

@@ -24,12 +24,15 @@ function makeSim(THREE) {
     amateur:  { pace: 0.9,   err: 0.03, wob: 0.35, agg: true, wide: 9 },
     pro:      { pace: 1.0,   err: 0.015, wob: 0.15, agg: true, wide: 7.6 }
   };
+  // the desert rally's vehicles (rally.js) bring their own handling: no downforce, their own top speed and wheelbase
+  const phOf = c => (c && c.vk) || PH, wbOf = c => (c && c.vk && c.vk.wb) || WHEELBASE;
   const wrapA = a => { a = (a + Math.PI) % (2 * Math.PI); if (a < 0) a += 2 * Math.PI; return a - Math.PI; };
   const wrapD = (d, L) => { d = ((d % L) + L) % L; return d > L / 2 ? d - L : d; };
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tan = new THREE.Vector3();
 
   // a car's height: the circuit model's road right under it when there is one (index.html), else the line's height
   function carY(tr, c, s) { // the model's ground right here; on a road passing under another (a crossover), the lap's own height
+    if (tr.open && tr.hAt) return tr.hAt(c.x, c.z); // open country (the desert): always the ground under the car
     const h = tr.hAt ? tr.hAt(c.x, c.z) : null, t = trackY(tr, s); return h != null && (h - t < 3 || Math.abs(c.lat || 0) > 9) ? h : t; // off the road (a bank beside it) the ground wins
   }
   function trackY(tr, s) {
@@ -51,11 +54,12 @@ function makeSim(THREE) {
   // follows every wobble of the GPS outline, so on a 'straight' it dips and recovers every few hundred metres and the
   // cars followed it, surging back and forth. This keeps only the real corners: smooth out the wobble, ignore any dip of
   // less than about 20 km/h, then brake steadily into each corner's slowest point (the apex) and accelerate out of it.
-  function planSpeeds(vmax, N, seg, kap) {
+  function planSpeeds(vmax, N, seg, kap, ph) {
+    ph = ph || PH; const TOP = ph.top || VTOP, WB = ph.wb || WHEELBASE;
     // also slow enough for the front wheels to make the turn (they turn less at speed): a hairpin is steering-limited
     const vs = new Float32Array(N);
     for (let i = 0; i < N; i++) {
-      let lo = 5, hi = VTOP; for (let n = 0; n < 18; n++) { const mid = (lo + hi) / 2; if (kap[i] * WHEELBASE / Math.tan(PH.steerMax(mid) * 0.8) <= 1) lo = mid; else hi = mid; }
+      let lo = 5, hi = TOP; for (let n = 0; n < 18; n++) { const mid = (lo + hi) / 2; if (kap[i] * WB / Math.tan(ph.steerMax(mid) * 0.8) <= 1) lo = mid; else hi = mid; }
       vs[i] = Math.min(vmax[i], lo);
     }
     const r = Math.max(2, Math.round(32 / seg)), m = new Float32Array(N), v = new Float32Array(N);
@@ -70,21 +74,22 @@ function makeSim(THREE) {
       let before = 0, after = 0; for (let k = 1; k <= far; k++) { before = Math.max(before, v[(i - k + N) % N]); after = Math.max(after, v[(i + k) % N]); }
       if (Math.min(before, after) - v[i] >= 5.5) apex.push(i);
     }
-    const out = new Float32Array(N).fill(VTOP);
+    const out = new Float32Array(N).fill(TOP);
     for (const i of apex) out[i] = v[i];
     for (let k = 2 * N; k > 0; k--) { // brake into each apex a little under the car's best, so it looks committed but smooth
-      const i = k % N, j = (k + 1) % N, lim = Math.sqrt(out[j] * out[j] + 2 * PH.brk(out[j]) * 0.7 * seg);
+      const i = k % N, j = (k + 1) % N, lim = Math.sqrt(out[j] * out[j] + 2 * ph.brk(out[j]) * 0.7 * seg);
       if (out[i] > lim) out[i] = lim;
     }
     for (let k = 0; k < 2 * N; k++) { // and power out of it
-      const i = k % N, j = (k + 1) % N, lim = Math.sqrt(out[i] * out[i] + 2 * Math.max(0.4, PH.eng(out[i]) - PH.drag(out[i])) * 0.9 * seg);
+      const i = k % N, j = (k + 1) % N, lim = Math.sqrt(out[i] * out[i] + 2 * Math.max(0.4, ph.eng(out[i]) - ph.drag(out[i])) * 0.9 * seg);
       if (out[j] > lim) out[j] = lim;
     }
     return out;
   }
 
   // Speed the circuit allows at each point, and a racing line that cuts to the inside of corners.
-  function buildProfile(tr) {
+  function buildProfile(tr, ph) {
+    ph = ph || PH; const TOP = ph.top || VTOP;
     const N = tr.N, seg = tr.length / N, raw = new Float32Array(N), kap = new Float32Array(N);
     for (let i = 0; i < N; i++) { // turn angle over ±1 point (about 16 m), so short tight corners aren't averaged away
       const a = tr.tan[(i - 1 + N) % N], b = tr.tan[(i + 1) % N];
@@ -92,19 +97,20 @@ function makeSim(THREE) {
     }
     for (let i = 0; i < N; i++) { let m = 0; for (let k = -2; k <= 2; k++) m = Math.max(m, raw[(i + k + N) % N]); kap[i] = m; } // tightest nearby
     const vmax = new Float32Array(N);
-    for (let i = 0; i < N; i++) vmax[i] = kap[i] > 0.0043 ? Math.min(VTOP, Math.sqrt(14 / (kap[i] - 0.0042))) : VTOP;
+    // (the race cars' grip grows with downforce; a rally vehicle's on sand doesn't: v = sqrt(grip / curvature))
+    for (let i = 0; i < N; i++) vmax[i] = ph === PH ? (kap[i] > 0.0043 ? Math.min(VTOP, Math.sqrt(14 / (kap[i] - 0.0042))) : VTOP) : Math.min(TOP, Math.sqrt(ph.lat(0) * 0.9 / Math.max(1e-5, kap[i])));
     for (let k = 2 * N; k > 0; k--) {
-      const i = k % N, j = (k + 1) % N, lim = Math.sqrt(vmax[j] * vmax[j] + 2 * PH.brk(vmax[j]) * 0.9 * seg);
+      const i = k % N, j = (k + 1) % N, lim = Math.sqrt(vmax[j] * vmax[j] + 2 * ph.brk(vmax[j]) * 0.9 * seg);
       if (vmax[i] > lim) vmax[i] = lim;
     }
     for (let k = 0; k < 2 * N; k++) {
-      const i = k % N, j = (k + 1) % N, lim = Math.sqrt(vmax[i] * vmax[i] + 2 * Math.max(0.4, PH.eng(vmax[i]) - PH.drag(vmax[i])) * seg);
+      const i = k % N, j = (k + 1) % N, lim = Math.sqrt(vmax[i] * vmax[i] + 2 * Math.max(0.4, ph.eng(vmax[i]) - ph.drag(vmax[i])) * seg);
       if (vmax[j] > lim) vmax[j] = lim;
     }
     const lineRaw = new Float32Array(N), line = new Float32Array(N);
     for (let i = 0; i < N; i++) lineRaw[i] = Math.sign(tr.curv[i]) * Math.min(4.5, kap[i] * 300);
     for (let i = 0; i < N; i++) { let s = 0; for (let k = -12; k <= 12; k++) s += lineRaw[(i + k + N) % N]; line[i] = s / 25; }
-    return { vmax, line, seg, kap, vplan: planSpeeds(vmax, N, seg, kap) };
+    return { vmax, line, seg, kap, vplan: planSpeeds(vmax, N, seg, kap, ph) };
   }
   const profIdx = (P, tr, s) => Math.floor((((s % tr.length) + tr.length) % tr.length) / P.seg) % tr.N;
 
@@ -122,11 +128,11 @@ function makeSim(THREE) {
   // One physics step for a driven car. Steer +1 is right. Heading h: forward is (sin h, 0, cos h).
   function stepCar(c, inp, dt, tr) {
     const pr = tr.project(tmp.set(c.x, 0, c.z), c.hint); c.hint = pr.i;
-    const off = Math.abs(pr.lat);
+    const off = Math.abs(pr.lat), PH = phOf(c), WHEELBASE = wbOf(c), open = !!tr.open;
     c.lat = pr.lat;
     // gravel traps and sand (from the map and the satellite photo, index.html KBGravel): less grip than grass and it drags hard
-    const gravel = off > KERB && !!(window.KBGravel && window.KBGravel(c.x, c.z));
-    c.surf = off <= HW ? 1 : off <= KERB ? 0.92 : gravel ? 0.38 : 0.5;
+    const gravel = !open && off > KERB && !!(window.KBGravel && window.KBGravel(c.x, c.z));
+    c.surf = open ? 1 : off <= HW ? 1 : off <= KERB ? 0.92 : gravel ? 0.38 : 0.5; // the desert: sand everywhere, and the vehicles' grip is for sand
     c.gravel = gravel;
     const grass = c.surf < 0.6, v = c.v, av = Math.abs(v);
     let a = 0, spin = 0, lock = 0;
@@ -154,6 +160,10 @@ function makeSim(THREE) {
       else if (inp.throttle < 0.05) a -= 5 * inp.brake; // reverse at walking pace
     }
     c.spin = (c.spin || 0) + (spin - (c.spin || 0)) * Math.min(1, dt * 10); c.lock = (c.lock || 0) + (lock - (c.lock || 0)) * Math.min(1, dt * 12);
+    if (open && tr.hAt) { // up and down the dunes: gravity along the way the car points slows it climbing and speeds it down
+      const fx = Math.sin(c.h), fz = Math.cos(c.h), g = (tr.hAt(c.x + fx * 1.5, c.z + fz * 1.5) - tr.hAt(c.x - fx * 1.5, c.z - fz * 1.5)) / 3;
+      a -= 9.81 * g / Math.sqrt(1 + g * g) * 0.85;
+    }
     a -= Math.sign(v) * (PH.drag(av) + (gravel ? 7 + 0.012 * v * v : grass ? 2.5 + 0.004 * v * v : 0));
     let nv = v + a * dt;
     if (v > 0.3 && nv < 0) nv = 0;
@@ -175,18 +185,19 @@ function makeSim(THREE) {
     c.x += Math.sin(c.h) * c.v * dt; c.z += Math.cos(c.h) * c.v * dt;
     // the circuit model's own walls where it has them (index.html loadCircuitModel), else an invisible barrier at the edge
     // of the run-off; the car's body is about a metre either side of its centre
-    const wall = tr.walls ? (pr.lat > 0 ? tr.walls.L[pr.i] : tr.walls.R[pr.i]) - 1 : WALL;
+    const wall = open ? Infinity : tr.walls ? (pr.lat > 0 ? tr.walls.L[pr.i] : tr.walls.R[pr.i]) - 1 : WALL;
     if (off > wall) { // bounce back off it
       const n = tr.nrm[pr.i], sg = Math.sign(pr.lat), ex = off - wall + (tr.walls ? 0.3 : 0);
       c.x -= n.x * sg * ex; c.z -= n.z * sg * ex;
       const ty = Math.atan2(tr.tan[pr.i].x, tr.tan[pr.i].z);
       c.h = wrapA(c.h + wrapA(ty - c.h) * 0.5); c.v *= 0.6; c.wallHit = { s: pr.s, lat: pr.lat, wall, t: Date.now() };
     }
-    if (off > LIMIT) { c.offT += dt; if (c.offT > 0.25) c.invalid = true; } else c.offT = 0;
+    if (off > LIMIT && !open) { c.offT += dt; if (c.offT > 0.25) c.invalid = true; } else c.offT = 0;
     // lost off the track (stuck on a bank, wedged, far out on the run-off): after 4 s slow and well wide, put the car back
-    // on the line where it left, pointing along it
-    if (off > 15 && Math.abs(c.v) < 4) c.lostT = (c.lostT || 0) + dt; else c.lostT = 0;
-    if (c.lostT > 4) {
+    // on the line where it left, pointing along it. In the desert, anywhere is fair: only very far from the route, or dug
+    // in (full throttle, going nowhere) for 6 s.
+    if (open ? (off > 400 || (inp.throttle > 0.5 && Math.abs(c.v) < 1.5 && !c.remote)) : (off > 15 && Math.abs(c.v) < 4)) c.lostT = (c.lostT || 0) + dt; else c.lostT = 0;
+    if (c.lostT > (open ? (off > 400 ? 0.5 : 6) : 4)) {
       const p = tr.pts[pr.i]; c.x = p.x; c.z = p.z; c.h = Math.atan2(tr.tan[pr.i].x, tr.tan[pr.i].z); c.v = 0; c.lostT = 0;
       KBLog(`back on the track at ${Math.round(pr.s)} m`);
     }
@@ -201,6 +212,7 @@ function makeSim(THREE) {
   // brake to hit the speed it planned for each corner. Speed comes only from the physics, so it can't jump or surge.
   const aimT = new THREE.Vector3();
   function stepAI(ai, dt, tr, P, others) {
+    P = ai.prof || P; const PH = phOf(ai), WHEELBASE = wbOf(ai), VTOP = PH.top || 93;
     const L = tr.length, i = profIdx(P, tr, ai.dist), VP = P.vplan || P.vmax;
     // speed it wants: the plan a little ahead (so it brakes in time), scaled by skill
     const sa = ai.dist + Math.max(0, ai.v) * 0.35, ia = profIdx(P, tr, sa), sw = (((sa % L) + L) % L) / P.seg, fr = sw - Math.floor(sw), j = (ia + 1) % tr.N;
@@ -306,6 +318,7 @@ function makeSim(THREE) {
   // Steering towards a point ahead on the racing line (pure pursuit). Used by the steering assist.
   const ppT = new THREE.Vector3();
   function autoSteer(c, tr, P) {
+    const PH = phOf(c), WHEELBASE = wbOf(c);
     const Ld = Math.max(9, Math.abs(c.v) * 0.55), sAhead = c.dist + Ld;
     const i = profIdx(P, tr, sAhead);
     poseAt(tr, sAhead, P.line[i], ppT);
@@ -395,7 +408,16 @@ function carGroup(color, opacity) {
   const post = new THREE.Mesh(KB.CarGeo.post, darkM); g.add(post); g.userData.post = post;
   return KB.addSteerWheels(g, darkM);
 }
+const RL = () => window.KBRally;
 function addMeshes(ent, color, tla, opacity) {
+  if (D.rally && RL()) { // the desert rally: the vehicle's own model (the lighter copy for everyone but you)
+    const k = ent.veh || 'car', lod = !ent.isPlayer;
+    ent.model = RL().vehicle(k, lod, color); ent.real = RL().vehicle(k, lod, color, KB.REAL);
+    if (opacity < 1) for (const g of [ent.model, ent.real]) g.traverse(o => { if (o.material && !o.material.userData.ghost) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = opacity; o.material.depthWrite = false; o.material.userData.ghost = true; } });
+    KB.modelGroup.add(ent.model); KB.realWorld.add(ent.real);
+    ent.label = KB.labelSprite(tla, color); KB.modelGroup.add(ent.label);
+    ent.color = color; ent.tla = tla; return;
+  }
   ent.model = carGroup(color, opacity); KB.modelGroup.add(ent.model);
   ent.real = KB.onLayer(carGroup(color, opacity), KB.REAL); KB.realWorld.add(ent.real);
   ent.label = KB.labelSprite(tla, color); KB.modelGroup.add(ent.label);
@@ -434,6 +456,17 @@ function bumpWatch(c, y, p) {
 }
 function carPitch(ent, x, z, h) {
   const tr = D.track; if (!tr) return 0;
+  if (tr.open && tr.hAt) { // the desert: the ground's own slope under the wheels, along and across the vehicle
+    const S = RL() ? RL().spec(ent.veh) : null, half = S ? S.len * 0.38 : 1.8, side = S ? Math.max(0.4, S.w * 0.42) : 0.9;
+    const fx = Math.sin(h), fz = Math.cos(h), lx = Math.cos(h), lz = -Math.sin(h);
+    const want = -Math.atan((tr.hAt(x + fx * half, z + fz * half) - tr.hAt(x - fx * half, z - fz * half)) / (2 * half));
+    let roll = Math.atan((tr.hAt(x + lx * side, z + lz * side) - tr.hAt(x - lx * side, z - lz * side)) / (2 * side));
+    if (ent.veh === 'bike') roll = clamp(Math.atan((ent.latAcc || 0) / 9.81), -0.7, 0.7); // a bike leans into the turn instead
+    if (ent === D.player && D.view === 'cockpit') roll = 0; // your own cab stays level side to side (comfort): the dunes tilt past it
+    ent._pitch = ent._pitch == null ? want : ent._pitch + (want - ent._pitch) * 0.2;
+    ent._roll = ent._roll == null ? roll : ent._roll + (roll - ent._roll) * 0.2;
+    return ent._pitch;
+  }
   const pr = tr.project(pitchV.set(x, 0, z), ent._ph == null ? -1 : ent._ph); ent._ph = pr.i;
   const a = tr.pts[(pr.i - 3 + tr.N) % tr.N], b = tr.pts[(pr.i + 3) % tr.N], run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
   const along = (Math.sin(h) * (b.x - a.x) + Math.cos(h) * (b.z - a.z)) / run; // +1 driving with the track, -1 against it
@@ -449,9 +482,12 @@ function placeMesh(ent, x, y, z, h, visible) {
   ent.model.scale.setScalar(rc ? k : 1);
   // your own car in the cockpit stays level unless you've turned on Tilt on hills (then the world tilts round it instead)
   const p = visible ? carPitch(ent, x, z, h) : 0; // every car pitches with the road; in the cockpit the world then tilts round yours (always on)
-  ent.model.position.set(x, y, z); ent.model.rotation.set(p, h, 0, 'YXZ');
+  const roll = visible && D.rally ? ent._roll || 0 : 0;
+  ent.model.position.set(x, y, z); ent.model.rotation.set(p, h, roll, 'YXZ');
   if (ent === D.player && App.debug && visible) bumpWatch(ent, y, p); // debug info on: log jumps in height or pitch, and wall hits, with where they happened
-  ent.real.position.set(x, y, z); ent.real.rotation.set(p, h, 0, 'YXZ');
+  ent.real.position.set(x, y, z); ent.real.rotation.set(p, h, roll, 'YXZ');
+  if (ent.model.userData.rider) ent.model.userData.rider.visible = !(ent === D.player && D.view === 'cockpit'); // on the bike, you are the rider
+  if (ent.real.userData.rider) ent.real.userData.rider.visible = !(ent === D.player && D.view === 'cockpit');
   const wa = visible ? ent.wheelA || 0 : 0; KB.steerWheels(ent.model, wa); KB.steerWheels(ent.real, wa);
   const showLabel = visible && D.view === 'rc' && !fullSizeXR();
   ent.label.visible = showLabel;
@@ -574,8 +610,9 @@ function rpmIn(g, v) { const lo = GEAR_V[g - 1], hi = GEAR_V[g] === 200 ? 95 : G
 // Hand tracking is the exception: no grip buttons to shift with and no real pedals, so it keeps its auto pedals and gears.
 const proRules = () => !!D.pro && !D.handsDriving;
 const manual = () => (cfg.gears === 'manual' || proRules()) && !D.handsDriving;
+const gv = v => v * (D.player && D.player.vk ? 88 / D.player.vk.top : 1); // a rally vehicle's gears spread over its own top speed
 function playerGear(p) {
-  const g = manual() ? (D.gear = D.gear || 1, { gear: D.gear, rpm: clamp(rpmIn(D.gear, p.v), 3000, 12400) }) : gearRpm(p.v);
+  const g = manual() ? (D.gear = D.gear || 1, { gear: D.gear, rpm: clamp(rpmIn(D.gear, gv(p.v)), 3000, 12400) }) : gearRpm(gv(p.v));
   if (p.spin > 0.05) g.rpm = Math.min(12400, g.rpm + p.spin * 3000); // spinning wheels: the revs flare
   return g;
 }
@@ -607,12 +644,12 @@ const Tyre = {
 function shift(d) {
   if (!manual() || !D.player) return;
   const g = clamp((D.gear || 1) + d, 1, 8);
-  if (d < 0 && rpmIn(g, D.player.v) > 12600) { if (window.KBSfx) KBSfx('deny'); return; } // would over-rev: the box refuses
+  if (d < 0 && rpmIn(g, gv(D.player.v)) > 12600) { if (window.KBSfx) KBSfx('deny'); return; } // would over-rev: the box refuses
   D.gear = g;
 }
 function gearLimits(inp, p) {
   if (!manual()) return inp;
-  const r = rpmIn(D.gear || 1, p.v);
+  const r = rpmIn(D.gear || 1, gv(p.v));
   if (r >= 12000) inp.throttle = 0; // the limiter
   else if (r < 5000) inp.throttle *= clamp(0.25 + 0.75 * (r - 1500) / 3500, 0.25, 1); // lugging in too high a gear
   return inp;
@@ -732,7 +769,7 @@ function xrInput(frame) {
   }
   D.handsDriving = res.hands; // hand tracking has no grip buttons: gears stay automatic
   const wantWheel = cfg.quest === 'wheel' || res.hands;
-  if (wantWheel && cockpit.rig.visible && D.view === 'cockpit') { // the wheel is there: only hands locked on its grips turn it
+  if (wantWheel && cockpit.rig.visible && !D.noWheel && D.view === 'cockpit') { // the wheel is there: only hands locked on its grips turn it
     const a = wheelHands(); D.wheelAngle = a; res.steer = clamp(-a / 1.15, -1, 1); res.wheel = true;
   } else if (wantWheel && gotL && gotR) { // other views: hold both hands up like on a wheel
     const f = KB.xrForward(), right = new THREE.Vector3(-f.z, 0, f.x);
@@ -832,7 +869,7 @@ const Net = {
     }
     else if (m.t === 'pong') { const now = Date.now(), rtt = now - m.c; if (rtt < this.rttBest * 1.5) { this.rttBest = Math.min(this.rttBest, rtt); this.offset = m.s - (m.c + rtt / 2); } }
     else if (m.t === 'setup') { this.applySetup(m.setup); UI.lobby(); }
-    else if (m.t === 'start') { this.startAt = m.at || null; this.grid = m.grid || []; const R = raceBets(); if (R) R.close(); startRace('online'); }
+    else if (m.t === 'start') { this.startAt = m.at || null; this.grid = m.grid || []; const R = raceBets(); if (R) R.close(); if (this.trackP) this.trackP.then(() => startRace('online')); else startRace('online'); } // the desert stage may still be being made here
     else if (m.t === 'seated') {
       this.readyN = m.n; this.readyOf = m.of;
       if (D.preStart) drawStartCard();
@@ -846,7 +883,7 @@ const Net = {
       let r = D.remotes.get(m.id);
       if (!r) {
         const p = this.peers.find(x => x.id === m.id) || {};
-        r = { id: m.id, buf: [], remote: true, x: 0, z: 0, h: 0, v: 0, dist: -1e9, lat: 0 };
+        r = { id: m.id, buf: [], remote: true, x: 0, z: 0, h: 0, v: 0, dist: -1e9, lat: 0, veh: m.s && m.s.k };
         addMeshes(r, p.color || '#9aa5ab', (p.name || '???').slice(0, 3).toUpperCase(), 1); D.remotes.set(m.id, r);
       }
       r.buf.push(m.s); if (r.buf.length > 40) r.buf.shift();
@@ -854,14 +891,19 @@ const Net = {
     else if (m.t === 'finish') { this.finishes.set(m.id, m.time); }
     else if (m.t === 'bots' && Array.isArray(m.b) && !this.isHost()) { // the host's bots, shown like friends' cars
       for (const b of m.b.slice(0, 12)) {
-        const [id, tla, color, x, z, y, h, v, dist, lat] = b; let r = D.remotes.get(id);
-        if (!r) { r = { id, bot: true, buf: [], remote: true, x: 0, z: 0, h: 0, v: 0, dist: -1e9, lat: 0 }; addMeshes(r, /^#[0-9a-f]{6}$/i.test(color) ? color : '#9aa5ab', String(tla).slice(0, 3), 1); D.remotes.set(id, r); }
+        const [id, tla, color, x, z, y, h, v, dist, lat, k] = b; let r = D.remotes.get(id);
+        if (!r) { r = { id, bot: true, buf: [], remote: true, x: 0, z: 0, h: 0, v: 0, dist: -1e9, lat: 0, veh: typeof k === 'string' ? k : undefined }; addMeshes(r, /^#[0-9a-f]{6}$/i.test(color) ? color : '#9aa5ab', String(tla).slice(0, 3), 1); D.remotes.set(id, r); }
         r.buf.push({ ts: m.ts, x, z, y, h, v, dist, lat }); if (r.buf.length > 40) r.buf.shift();
       }
     }
   },
   applySetup(s) {
     this.setup = s;
+    if (s && s.rally) { // the desert stage: every headset makes the same one
+      if (D.track && D.track.rally) return;
+      this.trackP = KB.loadRally().then(() => { RL().preload(); return RL().makeTrack(); }).then(tr => { KB.setTrack(tr); setDriveTrack(tr, s.name); }).catch(e => toast('Could not build the desert stage: ' + e.message, 7000)).finally(() => { this.trackP = null; });
+      return;
+    }
     if (!s || !s.outline) return;
     if (D.track && String(D.track.circuitKey) === String(s.circuitKey) && Math.abs(D.track.raw.length - s.outline.length) < 3) return;
     try {
@@ -871,16 +913,17 @@ const Net = {
   },
   publishSetup() {
     if (!D.track || !this.isHost()) return;
+    if (D.track.rally) { this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, rally: true, name: D.trackName || 'Desert rally stage', laps: 1, aiLevel: cfg.aiLevel } }); return; }
     this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, aiLevel: cfg.aiLevel, outline: KB.packTrack(D.track) } }); // the host's bot level (and its rules) apply to everyone
   },
   sendBots() {
     const now = performance.now(); if (now - (this.lastBots || 0) < 95) return; this.lastBots = now;
     const r = v => Math.round(v * 100) / 100;
-    this.send({ t: 'bots', ts: this.now(), b: D.ais.map(a => [a.botId, a.tla, a.color, r(a.x), r(a.z), r(a.y), Math.round(a.h * 1000) / 1000, Math.round(a.v * 10) / 10, Math.round(a.dist * 10) / 10, Math.round(a.lat * 10) / 10]) });
+    this.send({ t: 'bots', ts: this.now(), b: D.ais.map(a => [a.botId, a.tla, a.color, r(a.x), r(a.z), r(a.y), Math.round(a.h * 1000) / 1000, Math.round(a.v * 10) / 10, Math.round(a.dist * 10) / 10, Math.round(a.lat * 10) / 10, a.veh || 0]) });
   },
   sendState(c) {
     const now = performance.now(); if (now - (this.lastSend || 0) < 95) return; this.lastSend = now;
-    this.send({ t: 'state', s: { ts: this.now(), x: Math.round(c.x * 100) / 100, z: Math.round(c.z * 100) / 100, y: Math.round(c.y * 100) / 100, h: Math.round(c.h * 1000) / 1000, v: Math.round(c.v * 10) / 10, dist: Math.round(c.dist * 10) / 10, lat: Math.round(c.lat * 10) / 10 } });
+    this.send({ t: 'state', s: { ts: this.now(), x: Math.round(c.x * 100) / 100, z: Math.round(c.z * 100) / 100, y: Math.round(c.y * 100) / 100, h: Math.round(c.h * 1000) / 1000, v: Math.round(c.v * 10) / 10, dist: Math.round(c.dist * 10) / 10, lat: Math.round(c.lat * 10) / 10, k: c.veh } });
   },
   interp(r) {
     const t = this.now() - 150, b = r.buf; if (!b.length) return false;
@@ -898,7 +941,7 @@ const roomCode = () => { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ'; let s = ''; for (l
 
 /* ---------------- Circuit ---------------- */
 function setDriveTrack(tr, name) {
-  D.track = tr; D.prof = Sim.buildProfile(tr);
+  D.track = tr; D.prof = Sim.buildProfile(tr); D.profs = {};
   if (name) D.trackName = name;
   const b = store.get('drive:best:' + tr.circuitKey + ':' + Math.round(tr.keyLen || tr.length), null);
   D.ttBest = b ? b.time : null; D.ownGhost = b && b.ghost ? b : null;
@@ -906,6 +949,10 @@ function setDriveTrack(tr, name) {
   UI.refresh && UI.refresh();
 }
 async function loadCircuitFor(sess) {
+  if (sess && (sess.desert || (RL() && RL().isKey(sess.circuit_key)))) { // the desert rally stage: made here, not from timing data
+    await KB.loadRally(); RL().preload();
+    const tr = await RL().makeTrack(); KB.setTrack(tr); setDriveTrack(tr, 'Desert rally stage'); return;
+  }
   let tr = KB.cachedTrack(sess.circuit_key) || await KB.sharedTrack(sess.circuit_key);
   if (!tr) { try { const raw = await KB.outlineFromSession(sess.session_key); if (raw) { tr = new KB.Track(raw, sess.circuit_key); KB.cacheTrack(tr); } } catch (e) { tr = null; } }
   if (!tr && KB.trackForCircuit) tr = await KB.trackForCircuit(sess.circuit_key, sess.session_key); // this session's positions were too coarse: another session there (other years too)
@@ -921,13 +968,23 @@ function clearField() {
   if (D.ownGhostEnt) { dropMeshes(D.ownGhostEnt); D.ownGhostEnt = null; }
   if (D.player) dropMeshes(D.player);
 }
-function gridSlot(k) { return { s: -14 - 8 * k, lat: k % 2 ? -2.6 : 2.6 }; }
+function gridSlot(k) { return D.rally ? { s: -12 - 12 * k, lat: k % 2 ? -4.5 : 4.5 } : { s: -14 - 8 * k, lat: k % 2 ? -2.6 : 2.6 }; } // the desert: a mass start, wider apart
+// the rally vehicles' handling, and the speed plan for each kind (bots of every kind, and the assists for yours)
+const profFor = k => D.profs[k] || (D.profs[k] = Sim.buildProfile(D.track, RL().spec(k).ph));
+function setVehicle(ent, k) { ent.veh = k; ent.vk = RL().spec(k).ph; ent.prof = profFor(k); return ent; }
+const EYE0 = { x: 0, y: 0.84, z: -0.15 }, WHEEL0 = { y: 0.64, z: 0.30, tilt: 0.3 };
+function setCabin(k) { // where you sit and where the wheel is: the race car's cockpit, or the rally vehicle's cab
+  const S = k && RL() ? RL().spec(k) : null;
+  Object.assign(EYE, S ? S.eye : EYE0); Object.assign(WHEEL, S && S.wheel ? S.wheel : WHEEL0);
+  D.noWheel = !!(S && S.bars); // the bike has bars, not a wheel: steer with your hands held up, or the thumbstick
+}
 function startRace(kind) {
   const tr = D.track; if (!tr) { toast('Load a circuit first.'); return; }
   clearField(); Snd.start();
   D.gear = 1; D.wheelFitted = false; D.kind = kind || cfg.type; D.pro = D.kind === 'ai' ? cfg.aiLevel === 'pro' : D.kind === 'online' && (Net.grid || []).some(g => typeof g === 'string' && g[0] === 'b') && (Net.isHost() ? cfg.aiLevel : Net.setup && Net.setup.aiLevel) === 'pro'; D.raceT = 0; D.lightsT = 0; D.accum = 0; D.results = null; D.finishT = null; D.fieldT = 0;
   D.lap = { n: 0, start: 0, best: D.kind === 'tt' ? D.ttBest : null, last: null, sectors: [], invalid: false, sectorStart: 0, lastSectors: [] };
   D.ghostRec = [];
+  D.rally = !!(tr.rally && RL()); D.wp = 0; D.pen = 0; setCabin(D.rally ? RL().veh() : null);
   let slot = 0, field = 1;
   if (D.kind === 'ai') {
     field = cfg.rivals + 1;
@@ -937,10 +994,14 @@ function startRace(kind) {
     const ids = (Net.grid && Net.grid.length ? Net.grid : Net.peers.map(p => p.id));
     slot = Math.max(0, ids.indexOf(Net.id)); field = ids.length;
   }
-  const rolling = D.kind === 'tt' || D.kind === 'ghosts';
+  const rolling = !D.rally && (D.kind === 'tt' || D.kind === 'ghosts'); // a rally stage always starts standing
   if (rolling) D.player = Sim.newCar(tr, -320, 0, 45);
-  else { const g = gridSlot(slot); D.player = Sim.newCar(tr, g.s, g.lat, 0); }
+  else { const g = D.rally && D.kind === 'tt' ? { s: -6, lat: 0 } : gridSlot(slot); D.player = Sim.newCar(tr, g.s, g.lat, 0); }
   D.player.isPlayer = true;
+  if (D.rally) {
+    setVehicle(D.player, RL().veh()); D.prof = D.player.prof;
+    if (D.kind === 'tt') { const b = store.get('drive:best:' + tr.circuitKey + ':' + D.player.veh, null); D.ttBest = b ? b.time : null; D.ownGhost = b && b.ghost ? b : null; D.lap.best = D.ttBest; } // best stage per vehicle
+  }
   addMeshes(D.player, cfg.color, playerTla(), 1);
   if (D.kind === 'ai') {
     let k = 0;
@@ -949,6 +1010,7 @@ function startRace(kind) {
       const g = gridSlot(n), i = k++;
       const ai = Object.assign(Sim.newCar(tr, g.s, g.lat, 0), { wait: 0.15 + Math.random() * 0.35,
         lv: Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur, skill: (Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur).pace * (0.975 + Math.random() * 0.025) * (1 - n * 0.002), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 });
+      if (D.rally) setVehicle(ai, RL().KINDS[(i + 1) % 4]); // a mixed field: cars, trucks, buggies and bikes
       addMeshes(ai, AI_COLORS[i % AI_COLORS.length], ai.tla, 1);
       D.ais.push(ai);
     }
@@ -960,13 +1022,14 @@ function startRace(kind) {
       const g = gridSlot(n), i = k++;
       const ai = Object.assign(Sim.newCar(tr, g.s, g.lat, 0), { botId: bid, wait: 0.15 + Math.random() * 0.35,
         lv: Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur, skill: (Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur).pace * (0.975 + Math.random() * 0.025) * (1 - n * 0.002), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 });
+      if (D.rally) setVehicle(ai, RL().KINDS[(i + 1) % 4]);
       addMeshes(ai, AI_COLORS[i % AI_COLORS.length], ai.tla, 1); D.ais.push(ai);
     });
   }
   if (D.kind === 'ghosts') {
     for (const g of D.fieldGhosts || []) { const e = { g, dist: -1e9, lat: 0, v: 0 }; addMeshes(e, g.color, g.tla, 0.55); D.ghosts.push(e); }
   }
-  if (D.kind === 'tt' && cfg.ownGhost && D.ownGhost) { D.ownGhostEnt = { dist: 0 }; addMeshes(D.ownGhostEnt, '#E9E6DF', 'PB', 0.4); }
+  if (D.kind === 'tt' && cfg.ownGhost && D.ownGhost) { D.ownGhostEnt = { dist: 0, veh: D.ownGhost.veh || (D.player && D.player.veh) }; addMeshes(D.ownGhostEnt, '#E9E6DF', 'PB', 0.4); }
   D.state = rolling ? 'race' : 'lights';
   D.goHold = 0.6 + Math.random() * 1.6;
   if (D.kind === 'online' && Net.startAt) { const ms = Net.startAt % 1000; D.goHold = 0.6 + ms / 1000 * 1.6; }
@@ -1106,6 +1169,35 @@ function simStep(dt, inp) {
   if (racing) D.raceT += dt;
   c.slip = (!!cfg.slip || proRules()) && D.state !== 'finished';
   Sim.stepCar(c, D.state === 'finished' ? { steer: inp.steer, throttle: 0, brake: 0.25 } : inp, dt, tr);
+  if (D.rally) rallyStep(c); else lapTiming(c, L, tr);
+  rivalsAndNet(c, dt, tr, P, L);
+}
+// The desert stage: pass each numbered waypoint gate in order (within its width of the route; missing one costs 30 s),
+// and the stage ends at the finish arch. A time trial keeps your best stage and its ghost.
+function rallyStep(c) {
+  const S = D.track.stage;
+  while (D.wp < S.gates.length && c.dist >= S.gates[D.wp].s) {
+    const g = S.gates[D.wp++], ok = Math.abs(c.lat) <= g.w;
+    if (ok) UI.flash(`Waypoint ${g.n} ✓`); else { D.pen += 30; UI.flash(`Missed waypoint ${g.n} · +30 s`); if (window.KBSfx) KBSfx('deny'); }
+    if (window.KBLog) KBLog(`rally: waypoint ${g.n} ${ok ? 'passed' : 'missed'} at ${fmt(D.raceT)} (${Math.abs(c.lat).toFixed(0)} m off the route)`);
+  }
+  if (D.kind === 'tt' && D.state === 'race') {
+    const lt = D.raceT;
+    if (!D.ghostRec.length || lt - D.ghostRec[D.ghostRec.length - 1][0] >= 0.1) D.ghostRec.push([Math.round(lt * 1000) / 1000, Math.round(c.x * 10) / 10, Math.round(c.z * 10) / 10, Math.round(c.h * 100) / 100, Math.round(c.y * 10) / 10]);
+  }
+  if (D.finishT == null && c.dist >= S.len) {
+    const t = D.raceT + D.pen; D.finishT = t * 1000; D.lap.last = { time: t, valid: true }; D.lap.n = 1;
+    if (D.lap.best == null || t < D.lap.best) {
+      D.lap.best = t;
+      if (D.kind === 'tt') { const rec = { time: t, ghost: D.ghostRec.slice(), veh: c.veh }; try { store.set('drive:best:' + D.track.circuitKey + ':' + c.veh, rec); } catch (e) {} D.ownGhost = rec; D.ttBest = t; }
+    }
+    D.state = 'finished';
+    UI.flash(D.kind === 'tt' ? 'Stage ' + fmt(t) + (D.pen ? ` (with ${D.pen} s of penalties)` : '') : 'Finished P' + (standings().findIndex(r => r.you) + 1));
+    if (D.kind === 'online') Net.send({ t: 'finish', time: D.finishT });
+    setTimeout(() => { if (D.active && D.state === 'finished') showResults(); }, 3500);
+  }
+}
+function lapTiming(c, L, tr) {
   // timing
   const lapsDone = Math.floor(c.dist / L);
   if (!D.lapStarted && c.dist >= 0) { D.lapStarted = true; D.lap.start = D.raceT; D.lap.sectorStart = D.raceT; D.lap.invalid = false; c.invalid = false; D.ghostRec = []; D.fieldT0 = D.raceT; }
@@ -1137,13 +1229,15 @@ function simStep(dt, inp) {
       if (!D.ghostRec.length || lt - D.ghostRec[D.ghostRec.length - 1][0] >= 0.05) D.ghostRec.push([Math.round(lt * 1000) / 1000, Math.round(c.x * 10) / 10, Math.round(c.z * 10) / 10, Math.round(c.h * 100) / 100, Math.round(c.y * 10) / 10]);
     }
   }
+}
+function rivalsAndNet(c, dt, tr, P, L) {
   // rivals
   if (D.ais.length) {
     const field = D.ais.concat([c]);
     if (D.state === 'race' || D.state === 'finished') {
       for (const a of D.ais) {
         Sim.stepAI(a, dt, tr, P, field);
-        if (a.fin == null && a.dist >= cfg.laps * L) { a.fin = D.raceT * 1000; if (a.botId && D.kind === 'online') Net.send({ t: 'finish', bot: a.botId, time: a.fin }); }
+        if (a.fin == null && a.dist >= (D.rally ? D.track.stage.len : cfg.laps * L)) { a.fin = D.raceT * 1000; if (a.botId && D.kind === 'online') Net.send({ t: 'finish', bot: a.botId, time: a.fin }); }
       }
     }
     for (const a of D.ais) Sim.collide(c, a, 0.75);
@@ -1168,8 +1262,9 @@ const driveCam = new THREE.PerspectiveCamera(70, 1, 0.1, 16000); driveCam.layers
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(); let camYaw = 0, camInit = false;
 function eyeFor(view, c, yaw, out) {
   const f = tmpV.set(Math.sin(yaw), 0, Math.cos(yaw));
-  if (view === 'cockpit') return out.set(c.x, c.y + EYE.y + cfg.seatDy, c.z).addScaledVector(f, EYE.z + cfg.seatDz); // your seat, moved as you set it
-  return out.set(c.x, c.y + 2.6, c.z).addScaledVector(f, -7.5);
+  if (view === 'cockpit') return out.set(c.x + Math.cos(yaw) * (EYE.x || 0), c.y + EYE.y + cfg.seatDy, c.z - Math.sin(yaw) * (EYE.x || 0)).addScaledVector(f, EYE.z + cfg.seatDz); // your seat, moved as you set it (a rally cab's is off to the left)
+  const S = D.rally && c.veh && RL() ? RL().spec(c.veh) : null, k = S ? Math.max(1, S.len / 4.2) : 1;
+  return out.set(c.x, c.y + 2.6 * k, c.z).addScaledVector(f, -7.5 * k);
 }
 function updateFlatCam(dt) {
   KB.setGhostPost(D.view === 'cockpit' && D.player ? D.player.real : null);
@@ -1347,11 +1442,12 @@ function updateCockpit() {
   if (cockpit.body && (!on || cockpit.body.parent !== host)) { cockpit.body.geometry = KB.CarGeo.body; cockpit.body = null; }
   if (cockpit.rig.parent !== host) { if (cockpit.rig.parent) cockpit.rig.parent.remove(cockpit.rig); if (host) host.add(cockpit.rig); }
   cockpit.rig.visible = on; if (!on) return;
-  if (!cockpit.body) { cockpit.body = host.children[0]; cockpit.body.geometry = KB.CarGeo.bodyOpen; }
+  const rally = !!host.userData.rally; cockpit.rig.position.x = rally ? EYE.x || 0 : 0; wheel.visible = !D.noWheel;
+  if (!cockpit.body && !rally) { cockpit.body = host.children[0]; cockpit.body.geometry = KB.CarGeo.bodyOpen; }
   const a = D.wheelAngle != null ? D.wheelAngle : -p.steer * 1.15; // as seen by you: positive is anticlockwise
   wheel.position.set(0, WHEEL.y + cfg.wheelDy, WHEEL.z + cfg.wheelDz); wheel.rotation.set(WHEEL.tilt, 0, -a, 'XYZ');
   const own = renderer.xr.isPresenting; // in the headset your own hands (the driver's gloves) show instead of the stand-ins
-  for (const g of cockpit.gloves) g.visible = !own; for (const a2 of cockpit.arms) a2.visible = !own;
+  for (const g of cockpit.gloves) g.visible = !own; for (const a2 of cockpit.arms) a2.visible = !own && !D.noWheel;
   const ct = Math.cos(WHEEL.tilt), st = Math.sin(WHEEL.tilt);
   cockpit.arms.forEach((arm, i) => {
     const sx = i ? 1 : -1, hx = sx * 0.14 * Math.cos(-a), hy = sx * 0.14 * Math.sin(-a), hz = -0.03; // hand on its grip, in the wheel's plane
@@ -1581,9 +1677,10 @@ function drawHud() {
   if (D.kind !== 'tt') c.fillText('P' + pos + '/' + st.length, 340, 72);
   c.font = '600 34px "Barlow Condensed"'; c.fillStyle = '#94A1A8';
   const lapNo = Math.min(D.lap.n + 1, D.kind === 'tt' ? 999 : cfg.laps);
-  c.fillText(D.kind === 'tt' ? 'Lap ' + lapNo : 'Lap ' + lapNo + '/' + cfg.laps, 340, 118);
+  if (D.rally) c.fillText('WP ' + D.wp + '/' + D.track.stage.gates.length + (D.pen ? '  +' + D.pen + 's' : ''), 340, 118);
+  else c.fillText(D.kind === 'tt' ? 'Lap ' + lapNo : 'Lap ' + lapNo + '/' + cfg.laps, 340, 118);
   c.fillStyle = D.player.invalid ? '#F2B233' : '#E9E6DF';
-  c.fillText(D.lapStarted ? fmt(D.raceT - D.lap.start) : '–', 540, 72);
+  c.fillText(D.rally ? fmt(D.finishT != null ? D.finishT / 1000 : D.raceT + D.pen) : D.lapStarted ? fmt(D.raceT - D.lap.start) : '–', 540, 72);
   c.fillStyle = '#94A1A8'; c.fillText('Best ' + fmt(D.lap.best), 540, 118);
   const lights = UI.lightsN || 0;
   if (D.state === 'lights') for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(80 + i * 120, 190, 22, 0, Math.PI * 2); c.fillStyle = i < lights ? '#D2342B' : '#3A454C'; c.fill(); }
@@ -1801,10 +1898,10 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
     $('#hKmh').textContent = Math.round(Math.abs(p.v) * 3.6); $('#hGear').textContent = p.v < -0.5 ? 'R' : gear;
     const st = standings(), pos = st.findIndex(r => r.you) + 1;
     $('#hPos').textContent = D.kind === 'tt' ? 'TT' : 'P' + pos + '/' + st.length;
-    $('#hLap').textContent = D.kind === 'tt' ? String(D.lap.n + 1) : Math.min(D.lap.n + 1, cfg.laps) + '/' + cfg.laps;
-    $('#hTime').textContent = D.lapStarted ? fmt(D.raceT - D.lap.start) : '–';
+    $('#hLap').textContent = D.rally ? 'WP ' + D.wp + '/' + D.track.stage.gates.length : D.kind === 'tt' ? String(D.lap.n + 1) : Math.min(D.lap.n + 1, cfg.laps) + '/' + cfg.laps;
+    $('#hTime').textContent = D.rally ? fmt(D.finishT != null ? D.finishT / 1000 : D.raceT + D.pen) : D.lapStarted ? fmt(D.raceT - D.lap.start) : '–';
     $('#hTime').style.color = p.invalid ? 'var(--flag)' : '';
-    $('#hTimeL').textContent = p.invalid ? 'track limits' : 'lap time';
+    $('#hTimeL').textContent = D.rally ? (D.pen ? `stage time (+${D.pen} s)` : 'stage time') : p.invalid ? 'track limits' : 'lap time';
     $('#hBest').textContent = fmt(D.lap.best);
     if (D.kind !== 'tt') {
       const you = st.findIndex(r => r.you), lo = Math.max(0, Math.min(you - 2, st.length - 5)), show = st.slice(lo, lo + 5);
@@ -1824,9 +1921,9 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
     const racing = D.state === 'race' || D.state === 'lights' || D.state === 'finished';
     let h = '';
     if (D.state === 'results' && this.resultRows) {
-      h += `<h2>Results</h2><p class="sub">${D.trackName || 'Circuit'} · ${cfg.laps} laps</p><ol class="res">` +
+      h += `<h2>Results</h2><p class="sub">${D.trackName || 'Circuit'} · ${D.rally ? (D.track.stage.len / 1000).toFixed(1) + ' km stage' : cfg.laps + ' laps'}</p><ol class="res">` +
         this.resultRows.map(r => `<li class="${r.you ? 'you' : ''}"><span style="background:${r.color};height:18px"></span><span>${r.tla}</span><span>${r.fin != null ? fmt(r.fin / 1000) : r.gap || 'running'}</span></li>`).join('') + '</ol>';
-      if (D.lap.best != null) h += `<p class="sub">Your best lap ${fmt(D.lap.best)}</p>`;
+      if (D.lap.best != null) h += `<p class="sub">${D.rally ? 'Your best stage' : 'Your best lap'} ${fmt(D.lap.best)}</p>`;
     } else {
       h += `<h2>${D.paused ? 'Paused' : 'Drive'}</h2><p class="sub">${tr ? (D.trackName || 'Loaded circuit') : 'Choose a circuit to drive.'}</p>`;
     }
@@ -2071,7 +2168,7 @@ async function carRace(o) {
   setView('cockpit');
   const H = window.KBHang, friends = !!(H && H.active && H.active() && H.others && H.others() > 0);
   if (!friends) {
-    cfg.type = o.bots ? 'ai' : 'tt'; if (o.bots) cfg.rivals = 9; saveCfg(); UI.refresh();
+    cfg.type = o.bots ? 'ai' : 'tt'; if (o.bots) cfg.rivals = D.track && D.track.rally ? 7 : 9; saveCfg(); UI.refresh();
     closeMenu(); return startFromMenu();
   }
   cfg.type = 'online'; saveCfg(); raceFriends(); closeMenu();
@@ -2085,7 +2182,7 @@ async function carRace(o) {
   Net.publishSetup();
   await new Promise(r => setTimeout(r, 600)); // friends build the circuit first
   closeMenu();
-  Net.send({ t: 'start', hold: true, bots: o.bots ? Math.max(0, 10 - Net.peers.length) : 0 }); // lights wait until everyone is ready and the host starts
+  Net.send({ t: 'start', hold: true, bots: o.bots ? Math.max(0, (D.track && D.track.rally ? 8 : 10) - Net.peers.length) : 0 }); // lights wait until everyone is ready and the host starts
 }
 
 /* Car setup from the garage car (garage.js): the same settings as the race menu, with your wheel shown in the show car
@@ -2099,9 +2196,11 @@ function garageRig(host) {
     return;
   }
   host.userData.garageCar = true;
-  if (!garageBody) drawDash(); // a blank screen, not an empty (see-through) one
+  const rally = !!host.userData.rally; setCabin(rally ? host.userData.rally : null); // the desert garage's show vehicle: its own cab
+  if (!garageBody && !rally) drawDash(); // a blank screen, not an empty (see-through) one
   if (cockpit.rig.parent !== host) { if (cockpit.rig.parent) cockpit.rig.parent.remove(cockpit.rig); host.add(cockpit.rig); }
-  if (!garageBody) { garageBody = host.children[0]; garageBody.geometry = KB.CarGeo.bodyOpen; }
+  if (!garageBody && !rally) { garageBody = host.children[0]; garageBody.geometry = KB.CarGeo.bodyOpen; }
+  if (rally) { drawDash(); cockpit.rig.position.x = EYE.x || 0; wheel.visible = !D.noWheel; } else cockpit.rig.position.x = 0;
   cockpit.rig.visible = true;
   wheel.position.set(0, WHEEL.y + cfg.wheelDy, WHEEL.z + cfg.wheelDz); wheel.rotation.set(WHEEL.tilt, 0, 0, 'XYZ');
   for (const g of cockpit.gloves) g.visible = false; for (const a of cockpit.arms) a.visible = false;
