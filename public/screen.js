@@ -329,10 +329,12 @@
   function imeDone() { imeMode = null; imePrev = ''; ime.value = ''; try { ime.blur(); } catch (e) { } }
   function imeSubmit() {
     const text = ime.value.trim(), mode = imeMode; imeDone(); if (!text) return;
+    window.KBLog && KBLog('typed (' + mode + '): ' + (/^dev:/i.test(text) ? 'dev code' : text.slice(0, 40)));
     if (mode === 'link') { if (/^dev:/i.test(text) && window.KBUnlock) { KBUnlock.devCode(text.slice(4).trim()); return; } playLink(/^https?:\/\//i.test(text) ? text : 'https://' + text); }
     else go(text);
   }
   ime.addEventListener('input', () => {
+    if (imeMode && imeMode !== 'page' && ime.value.includes('\n')) { ime.value = ime.value.replace(/\n/g, ''); imeSubmit(); return; } // the keyboard's return key typed a new line instead of pressing Enter
     if (imeMode !== 'page') return;
     let v = ime.value;
     if (!v.startsWith(SENT)) { hbKey('Backspace'); v = SENT + v.replace(/^ ?/, ''); ime.value = v; } // the guard space was deleted: that was a Backspace
@@ -346,7 +348,9 @@
     if (e.key === 'Enter') { e.preventDefault(); if (imeMode === 'page') { hbKey('Enter'); ime.value = imePrev = SENT; } else imeSubmit(); }
     else if (e.key === 'Tab' && imeMode === 'page') { e.preventDefault(); hbKey('Tab'); }
   });
-  ime.addEventListener('blur', () => { if (imeMode && imeMode !== 'page') imeMode = null; });
+  // Closing the headset keyboard (its Done or Go key, or the X) only takes focus away, with no Enter: what was typed for a
+  // link or an address still goes (a typed dev: code was being dropped this way)
+  ime.addEventListener('blur', () => { if (imeMode && imeMode !== 'page') { if (ime.value.trim()) imeSubmit(); else imeMode = null; } });
   // The page asked for typing (you tapped a text box on it): the cloud browser's player takes focus, and the headset keyboard
   // that pops up for it types nowhere. Move that focus to our hidden box, so the same keyboard types into the page.
   document.addEventListener('focusin', e => {

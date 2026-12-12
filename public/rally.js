@@ -1,6 +1,6 @@
 /* PitSide desert rally: a point-to-point stage over one giant field of dunes, with numbered waypoint gates to pass in
    order, raced in a rally car, a rally truck, a buggy or a rally bike. Also the desert bivouac dressing for the garage.
-   For now only on a headset that has it switched on: type dev:desert on the room keyboard (again to switch it off).
+   For now only on a headset that has it switched on: type dev:desert on the room keyboard (dev:desert off to switch it off).
    Used by index.html (the stage's ground, sky and gates, as the 'desert' circuit's model), drive.js (the vehicles, their
    handling, the stage rules) and garage.js (the desert look).
    Models (public/models/desert, see LICENSE.md there): tools/rally_vehicle.py and tools/rally_dunes.py. */

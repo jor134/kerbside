@@ -133,7 +133,7 @@ window.KBUnlock = (() => {
   };
   // creator code typed on the room keyboard as dev:CODE (Type a link): unlocks this headset for testing
   U.devCode = async code => {
-    if (/^desert$/i.test(code)) { const R = window.KBRally; if (!R) { toastU('The desert rally isn’t loaded yet. Try again in a moment.'); return; } const on = R.toggle(); toastU(on ? 'Desert rally on for this headset: the Desert look in the menu, and the desert stage in the car’s circuit list.' : 'Desert rally off for this headset.'); window.KB && KB.desertChanged && KB.desertChanged(); return; } // the desert rally, still in the making: only on headsets that ask for it
+    if (/^desert\b/i.test(code)) { const R = window.KBRally; if (!R) { toastU('The desert rally isn’t loaded yet. Try again in a moment.'); return; } const want = !/off$/i.test(code); if (R.on() !== want) R.toggle(); const on = R.on(); window.KBLog && KBLog('desert rally ' + (on ? 'on' : 'off')); toastU(on ? 'Desert rally on for this headset: the Desert look in the menu, and the desert stage in the car’s circuit list.' : 'Desert rally off for this headset.'); window.KB && KB.desertChanged && KB.desertChanged(); return; } // the desert rally, still in the making: only on headsets that ask for it
     if (/^off$/i.test(code)) { U.dev = ''; put('ps_dev', ''); await refresh(); toastU('Creator unlock off: this headset sees PitSide Pass like a buyer does.'); return; }
     try { const j = await api('/api/unlock', { code }); if (j.dev) { U.dev = j.dev; put('ps_dev', j.dev); await refresh(); toastU('Creator unlock on for this headset.'); } }
     catch (e) { toastU('Creator code not accepted (' + e.message + ').'); }
