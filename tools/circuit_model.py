@@ -346,7 +346,8 @@ for mi, lst in by_mat.items():
         ii, has_a = texture(pbr['baseColorTexture']['index'], kb); mat['pbrMetallicRoughness']['baseColorTexture'] = {'index': ii}
         if kb: blend = 'cutout'
         elif has_a and m.get('alphaMode') in ('BLEND', 'MASK'):
-            ground = re.search(r'(?i)road|asphalt|kerb|groove|mark|line|grass|gravel|sand|runoff|beton|rmbl|grvl|gbrm|tarmac|paint', name) and not re.search(r'(?i)tree|bush|hedge|fence|stand', name) # 'treesline' is standing grass, not a painted line
+            bare = re.sub(r'^rmbla\.\d+_', '', name) # Interlagos names every material rmbla.004_N: that prefix isn't a rumble strip (it made fences, trees and walls see-through)
+            ground = re.search(r'(?i)road|asphalt|kerb|groove|mark|line|grass|gravel|sand|runoff|beton|rmbl|grvl|gbrm|tarmac|paint', bare) and not re.search(r'(?i)tree|bush|hedge|fence|stand', name) # 'treesline' is standing grass, not a painted line
             blend = 'overlay' if (m.get('alphaMode') == 'BLEND' and ground) else 'cutout'
     if 'baseColorFactor' in pbr:
         f_ = list(pbr['baseColorFactor'])
