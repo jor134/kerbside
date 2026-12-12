@@ -1854,6 +1854,22 @@ const CIRCUIT_MODELS = {
   10: { file: 'melbourne', v: 3, parts: 2, follow: true, credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // the 2018 layout: race its line
 };
 const CM = { gen: 0, model: null, real: null, fit: null, loading: false };
+function fillGround(G) { // a grass sheet 0.35 m under the road grid's heights, within 55 m of the road, every 2 cells
+  const st = 2, nx = Math.floor((G.nx - 1) / st) + 1, nz = Math.floor((G.nz - 1) / st) + 1, pos = new Float32Array(nx * nz * 3), ok = new Uint8Array(nx * nz);
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+    const gi = Math.min(G.nx - 1, i * st), gk = Math.min(G.nz - 1, k * st), q = gk * G.nx + gi, v = k * nx + i;
+    pos[v * 3] = G.x0 + (gi + 0.5) * G.cell; pos[v * 3 + 2] = G.z0 + (gk + 0.5) * G.cell; pos[v * 3 + 1] = G.y0 + G.h[q] / 100 - 0.35;
+    ok[v] = G.sd[q] <= 550;
+  }
+  const idx = [];
+  for (let k = 0; k < nz - 1; k++) for (let i = 0; i < nx - 1; i++) {
+    const a = k * nx + i, b = a + 1, c = a + nx, d = c + 1;
+    if (ok[a] && ok[b] && ok[c] && ok[d]) idx.push(a, c, b, b, c, d);
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setIndex(nx * nz > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1)); geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, KBMat({ color: 0x55803f, side: THREE.DoubleSide }, 'matte')); m.name = 'fillGround'; return m;
+}
 const CM_BRIGHT = 1.15; // circuit models' brightness
 function circuitModelShown() { return !!(CM.model && modelTrackMode === 'real'); }
 function clearCircuitModel() {
@@ -2036,6 +2052,9 @@ async function loadCircuitModel(tr) {
     if (gen !== CM.gen) return;
     // every circuit 15% brighter: the models read dark under the headset's lighting
     const lit = new Set(); group.traverse(o => { for (const m of [].concat(o.material || [])) if (m.color && !lit.has(m)) { lit.add(m); m.color.multiplyScalar(CM_BRIGHT); } });
+    // ground under the model near the track (from the road grid's heights): holes in the model's own ground show
+    // grass at about the right height instead of the flat ground far below
+    try { group.add(fillGround(G)); } catch (e) { KBLog('circuit model: fill ground ' + e.message); }
     const c = Math.cos(F.th), sn = Math.sin(F.th), s = F.s, r = F.refl;
     const M = new THREE.Matrix4().set(s * c * r, 0, -s * sn, F.tx, 0, s, 0, dy, s * sn * r, 0, s * c, F.tz, 0, 0, 0, 1);
     group.matrixAutoUpdate = false; group.matrix.copy(M);
