@@ -1855,6 +1855,7 @@ const CIRCUIT_MODELS = {
   70: { file: 'yasmarina', v: 11, fill: 0x545938, parts: 2, follow: true, credit: 'Yas Marina Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   9: { file: 'austin', v: 8, fill: 0x38441d, parts: 2, credit: 'Circuit of the Americas model by Dave Love (Sketchfab), CC BY 4.0' },
   61: { file: 'singapore', v: 1, parts: 2, follow: true, fill: 0x494740, credit: 'Marina Bay Street Circuit model by Dave Bored (Tyler_Dave, Sketchfab), CC BY 4.0' }, // an older layout (the bay section before 2023): race its line
+  46: { file: 'suzuka', v: 1, parts: 2, fill: 0x6a7039, credit: 'Suzuka Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   23: { file: 'montreal', v: 7, fill: 0x535a2d, credit: 'Circuit Gilles Villeneuve model by Dave Love (Sketchfab), CC BY 4.0' },
   7: { file: 'spa', v: 6, fill: 0x445238, parts: 2, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
   2: { file: 'silverstone', v: 10, fill: 0x545938, parts: 2, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
@@ -2048,6 +2049,15 @@ async function loadCircuitModel(tr) {
     const diffs = []; tr.pts.forEach((p, i) => { if (hs[i] != null) diffs.push(p.y - hs[i]); }); diffs.sort((a, b) => a - b);
     const dy = diffs.length ? diffs[diffs.length >> 1] : 0;
     const raw = tr.pts.map((p, i) => hs[i] != null ? hs[i] + dy : p.y), N = tr.N;
+    // where the lap passes under itself (Suzuka's crossover) the grid holds the bridge's height: a stretch that jumps
+    // well above the line through its neighbours ~30 m either side is the underpass, so it takes that line instead
+    { const k = Math.max(2, Math.round(30 / (tr.length / N))), up = new Uint8Array(N);
+      for (let i = 0; i < N; i++) { const a = raw[(i - k + N) % N], b = raw[(i + k) % N]; if (raw[i] - (a + b) / 2 > 3.5) up[i] = 1; }
+      for (let i = 0; i < N; i++) if (up[i] && !up[(i - 1 + N) % N]) {
+        let j = i; while (up[(j + 1) % N] && j - i < N) j++;
+        const i0 = (i - 1 + N) % N, j1 = (j + 1) % N, n = j - i + 2;
+        for (let t = 1; t < n; t++) raw[(i0 + t) % N] = raw[i0] + (raw[j1] - raw[i0]) * t / n;
+      } }
     for (let i = 0; i < N; i++) tr.pts[i].y = raw[i];
     // cars take their height from the model's road right where they are (drive.js): following the line's points every
     // 8 m cut across crests like Raidillon and sank the cars into the road
@@ -4334,7 +4344,7 @@ const TUT_VER = '7', SCREEN_VER = '25';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs PitSide Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '62'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '63'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

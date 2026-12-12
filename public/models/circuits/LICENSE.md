@@ -20,3 +20,4 @@ as PITSIDE boards, textures resized and recompressed, geometry stored more compa
 - yasmarina.glb: "Yas Marina Circuit Abu Dhabi 2021 layout" (sponsor boards repainted as PITSIDE boards)
 - austin.glb: "Austin Circuit of the Americas 2012 layout" (sponsor boards repainted as PITSIDE boards)
 - singapore.glb: "Marina Bay Street Circuit" (credited there as Dave Bored, same Sketchfab account; Singapore Airlines boards repainted as PITSIDE boards; cars race its own road, an older layout than the timing data)
+- suzuka.glb: "Suzuka Circuit 2001 layout" (Panasonic, Canon, Bridgestone and Mild Seven boards repainted as PITSIDE boards)

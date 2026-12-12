@@ -29,7 +29,9 @@ function makeSim(THREE) {
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tan = new THREE.Vector3();
 
   // a car's height: the circuit model's road right under it when there is one (index.html), else the line's height
-  function carY(tr, c, s) { const h = tr.hAt ? tr.hAt(c.x, c.z) : null; return h != null ? h : trackY(tr, s); }
+  function carY(tr, c, s) { // the model's ground right here; on a road passing under another (a crossover), the lap's own height
+    const h = tr.hAt ? tr.hAt(c.x, c.z) : null, t = trackY(tr, s); return h != null && (h - t < 3 || Math.abs(c.lat || 0) > 9) ? h : t; // off the road (a bank beside it) the ground wins
+  }
   function trackY(tr, s) {
     const seg = tr.length / tr.N, f = ((s % tr.length) + tr.length) % tr.length / seg;
     const i = Math.floor(f) % tr.N, j = (i + 1) % tr.N, u = f - Math.floor(f);
