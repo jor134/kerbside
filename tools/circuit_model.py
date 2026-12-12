@@ -312,6 +312,7 @@ def texture(ti, key=False):
 by_mat = {}; dropped = kept = 0
 for p in parts:
     if drop_re and drop_re.search(mname(p['mi'])): dropped += len(p['I']); continue
+    if not len(p['I']): continue # everything of it cut
     f_ = (j['materials'][p['mi']].get('pbrMetallicRoughness', {}).get('baseColorFactor') if p['mi'] >= 0 else None) or [1, 1, 1, 1]
     if f_[3] < 0.05 and j['materials'][p['mi']].get('alphaMode') == 'BLEND': dropped += len(p['I']); continue # fully see-through in the original
     kept += len(p['I']); by_mat.setdefault(p['mi'], []).append(p)
