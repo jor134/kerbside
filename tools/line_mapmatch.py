@@ -1,5 +1,5 @@
 # model racing line by map-matching the real timing line onto the model road's skeleton
-import numpy as np,struct,json,sys
+import numpy as np,struct,json,sys,os
 from skimage.morphology import skeletonize
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
@@ -7,7 +7,10 @@ from scipy.spatial import cKDTree
 rb,ptsf,out=sys.argv[1:4]
 g=open(rb,'rb').read(); nx,nz,cm,_=struct.unpack_from('<4i',g,0); x0,z0=struct.unpack_from('<2f',g,16); C=cm/100
 sd=np.frombuffer(g,'<i2',nx*nz,32).reshape(nz,nx)/10
-sk=skeletonize(sd<=0); ks,is_=np.nonzero(sk); n=len(ks); idx=-np.ones(sk.shape,int); idx[ks,is_]=np.arange(n)
+sk=skeletonize(sd<=0)
+from scipy import ndimage as _nd
+_l,_n=_nd.label(sk,structure=np.ones((3,3))); sk=_l==(1+int(np.argmax(np.bincount(_l.ravel())[1:])))  # the main road only: stray bits of surface can't be joined to anything
+ks,is_=np.nonzero(sk); n=len(ks); idx=-np.ones(sk.shape,int); idx[ks,is_]=np.arange(n)
 r=[];c=[];w=[]
 for dk in (-1,0,1):
   for di in (-1,0,1):
@@ -21,7 +24,7 @@ P=P[::10]  # every ~40 m
 _,m=tree.query(P)
 path=[]
 for a,b in zip(m,np.r_[m[1:],m[:1]]):
-    d,pred=dijkstra(Gs,indices=a,return_predecessors=True,limit=400)
+    d,pred=dijkstra(Gs,indices=a,return_predecessors=True,limit=float(os.environ.get("LIMIT","400")))
     if not np.isfinite(d[b]): print('gap'); path.append(a); continue
     seg=[b]; 
     while seg[-1]!=a: seg.append(pred[seg[-1]])
