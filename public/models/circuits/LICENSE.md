@@ -1,6 +1,6 @@
 # Circuit models
 
-All by Dave Love (https://sketchfab.com/Tyler_Dave), licensed CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
+All by Dave Love (https://sketchfab.com/Tyler_Dave) unless marked, licensed CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
 Changes for PitSide: a few pieces left out (seats, placeholder and shadow pieces, some flags), sponsor boards repainted
 as PITSIDE boards, textures resized and recompressed, geometry stored more compactly and split into parts
 (tools/circuit_model.py, tools/glb_split.py). Each .glb keeps its source link in asset.extras.
@@ -21,3 +21,5 @@ as PITSIDE boards, textures resized and recompressed, geometry stored more compa
 - austin.glb: "Austin Circuit of the Americas 2012 layout" (sponsor boards repainted as PITSIDE boards)
 - singapore.glb: "Marina Bay Street Circuit" (credited there as Dave Bored, same Sketchfab account; Singapore Airlines boards repainted as PITSIDE boards; cars race its own road, an older layout than the timing data)
 - suzuka.glb: "Suzuka Circuit 2001 layout" (Panasonic, Canon, Bridgestone and Mild Seven boards repainted as PITSIDE boards)
+- monaco.glb: "Circuit de Monaco" by SidewalkNZ (https://sketchfab.com/SidewalkNZ), CC BY 4.0 (sponsor and event boards repainted as PITSIDE boards)
+- interlagos.glb: "Interlagos Circuit 2023 layout" (sponsor and credits boards repainted as PITSIDE boards)

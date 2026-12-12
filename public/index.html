@@ -1856,6 +1856,8 @@ const CIRCUIT_MODELS = {
   9: { file: 'austin', v: 8, fill: 0x38441d, parts: 2, credit: 'Circuit of the Americas model by Dave Love (Sketchfab), CC BY 4.0' },
   61: { file: 'singapore', v: 1, parts: 2, follow: true, fill: 0x494740, credit: 'Marina Bay Street Circuit model by Dave Bored (Tyler_Dave, Sketchfab), CC BY 4.0' }, // an older layout (the bay section before 2023): race its line
   46: { file: 'suzuka', v: 1, parts: 2, fill: 0x6a7039, credit: 'Suzuka Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  22: { file: 'monaco', v: 1, parts: 2, fill: 0x716d67, credit: 'Circuit de Monaco model by SidewalkNZ (Sketchfab), CC BY 4.0' },
+  14: { file: 'interlagos', v: 1, parts: 2, fill: 0x545938, credit: 'Interlagos circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   23: { file: 'montreal', v: 7, fill: 0x535a2d, credit: 'Circuit Gilles Villeneuve model by Dave Love (Sketchfab), CC BY 4.0' },
   7: { file: 'spa', v: 6, fill: 0x445238, parts: 2, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
   2: { file: 'silverstone', v: 10, fill: 0x545938, parts: 2, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
@@ -2089,7 +2091,7 @@ async function loadCircuitModel(tr) {
     }
     applyTrackVis(); applyScenery(); placeSat();
     if (window.KBDriveTrackChanged) window.KBDriveTrackChanged(tr.followsModel); // cars waiting on the grid were placed at the old heights (and shape)
-    if (SAT.attrib && !/Dave Love/.test(SAT.attrib)) setAttrib(SAT.attrib + '. ' + conf.credit);
+    if (SAT.attrib && !SAT.attrib.includes(conf.credit)) setAttrib(SAT.attrib + '. ' + conf.credit);
     KBLog('circuit model: ' + conf.file + ' in place');
   } catch (e) { KBLog('circuit model: ' + (e.message || e)); }
   finally { if (gen === CM.gen) { CM.loading = false; if (window.KBDriveTrackChanged) window.KBDriveTrackChanged(); } }
