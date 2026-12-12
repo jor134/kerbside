@@ -366,14 +366,14 @@ const OF1 = {
 
 /* ================= Track ================= */
 class Track {
-  constructor(raw, circuitKey) {
+  constructor(raw, circuitKey, centre) { // centre: keep another track's centre (a model's own line must stay where the model was placed)
     const pts = [];
     for (const p of raw) { const l = pts[pts.length - 1]; if (!l || Math.hypot(p.x - l.x, p.y - l.y) > 2) pts.push(p); }
     while (pts.length > 30 && Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y) < 10) pts.pop();
     if (pts.length < 30) throw new Error('Track outline is too short to use');
     let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity, minz = Infinity;
     for (const p of pts) { minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x); miny = Math.min(miny, p.y); maxy = Math.max(maxy, p.y); minz = Math.min(minz, p.z); }
-    this.cx = (minx + maxx) / 2; this.cy = (miny + maxy) / 2; this.minz = minz;
+    this.cx = centre ? centre.cx : (minx + maxx) / 2; this.cy = centre ? centre.cy : (miny + maxy) / 2; this.minz = minz;
     this.w = maxx - minx; this.d = maxy - miny; this.extent = Math.max(this.w, this.d);
     this.circuitKey = circuitKey; this.raw = pts;
     const v = pts.map(p => this.toLocal(p.x, p.y, p.z, new THREE.Vector3()));
@@ -1844,8 +1844,8 @@ const CIRCUIT_MODELS = {
   19: { file: 'redbullring', v: 4, parts: 2, credit: 'Red Bull Ring model by Dave Love (Sketchfab), CC BY 4.0' },
   49: { file: 'shanghai', v: 3, parts: 2, credit: 'Shanghai International Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   63: { file: 'bahrain', v: 3, parts: 2, credit: 'Bahrain International Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  70: { file: 'yasmarina', v: 5, parts: 2, follow: true, credit: 'Yas Marina Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  9: { file: 'austin', v: 5, parts: 2, credit: 'Circuit of the Americas model by Dave Love (Sketchfab), CC BY 4.0' },
+  70: { file: 'yasmarina', v: 6, parts: 2, follow: true, credit: 'Yas Marina Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  9: { file: 'austin', v: 6, parts: 2, credit: 'Circuit of the Americas model by Dave Love (Sketchfab), CC BY 4.0' },
   23: { file: 'montreal', v: 7, credit: 'Circuit Gilles Villeneuve model by Dave Love (Sketchfab), CC BY 4.0' },
   7: { file: 'spa', v: 6, parts: 2, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
   2: { file: 'silverstone', v: 6, parts: 2, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
@@ -1999,7 +1999,7 @@ async function loadCircuitModel(tr) {
       let k0 = 0, bd = Infinity; q.forEach((p, i) => { const d = (p[0] - tr.pts[0].x) ** 2 + (p[1] - tr.pts[0].z) ** 2; if (d < bd) { bd = d; k0 = i; } });
       const n0 = q.length, nx = q[(k0 + 3) % n0], same = (nx[0] - q[k0][0]) * tr.tan[0].x + (nx[1] - q[k0][1]) * tr.tan[0].z > 0;
       const raw = []; for (let k = 0; k < n0; k++) { const p = q[((same ? k0 + k : k0 - k) % n0 + n0) % n0]; raw.push({ x: p[0] + tr.cx, y: -p[1] + tr.cy, z: tr.minz }); }
-      const keep = { circuitKey: tr.circuitKey, keyLen: tr.keyLen }, nt = new Track(raw, tr.circuitKey);
+      const keep = { circuitKey: tr.circuitKey, keyLen: tr.keyLen }, nt = new Track(raw, tr.circuitKey, { cx: tr.cx, cy: tr.cy });
       for (const key of Object.keys(nt)) tr[key] = nt[key];
       Object.assign(tr, keep, { followsModel: true });
       KBLog(`circuit model: racing the model's own line (${Math.round(tr.length)} m round, older layout than the timing data)`);
