@@ -1842,7 +1842,7 @@ const CIRCUIT_MODELS = {
   6: { file: 'imola', v: 6, parts: 2, credit: 'Imola circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   4: { file: 'hungaroring', v: 3, parts: 2, credit: 'Hungaroring model by Dave Love (Sketchfab), CC BY 4.0' },
   55: { file: 'zandvoort', v: 5, credit: 'Zandvoort circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  19: { file: 'redbullring', v: 4, parts: 2, credit: 'Red Bull Ring model by Dave Love (Sketchfab), CC BY 4.0' },
+  19: { file: 'redbullring', v: 4, fill: true, parts: 2, credit: 'Red Bull Ring model by Dave Love (Sketchfab), CC BY 4.0' },
   49: { file: 'shanghai', v: 3, parts: 2, credit: 'Shanghai International Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   63: { file: 'bahrain', v: 3, parts: 2, credit: 'Bahrain International Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   70: { file: 'yasmarina', v: 11, parts: 2, follow: true, credit: 'Yas Marina Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
@@ -2054,7 +2054,7 @@ async function loadCircuitModel(tr) {
     const lit = new Set(); group.traverse(o => { for (const m of [].concat(o.material || [])) if (m.color && !lit.has(m)) { lit.add(m); m.color.multiplyScalar(CM_BRIGHT); } });
     // ground under the model near the track (from the road grid's heights): holes in the model's own ground show
     // grass at about the right height instead of the flat ground far below
-    try { group.add(fillGround(G)); } catch (e) { KBLog('circuit model: fill ground ' + e.message); }
+    if (conf.fill) try { group.add(fillGround(G)); } catch (e) { KBLog('circuit model: fill ground ' + e.message); }
     const c = Math.cos(F.th), sn = Math.sin(F.th), s = F.s, r = F.refl;
     const M = new THREE.Matrix4().set(s * c * r, 0, -s * sn, F.tx, 0, s, 0, dy, s * sn * r, 0, s * c, F.tz, 0, 0, 0, 1);
     group.matrixAutoUpdate = false; group.matrix.copy(M);
