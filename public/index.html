@@ -1854,6 +1854,7 @@ const CIRCUIT_MODELS = {
   10: { file: 'melbourne', v: 3, parts: 2, follow: true, credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // the 2018 layout: race its line
 };
 const CM = { gen: 0, model: null, real: null, fit: null, loading: false };
+const CM_BRIGHT = 1.15; // circuit models' brightness
 function circuitModelShown() { return !!(CM.model && modelTrackMode === 'real'); }
 function clearCircuitModel() {
   CM.gen++;
@@ -2033,6 +2034,8 @@ async function loadCircuitModel(tr) {
     const group = new THREE.Group();
     for (const buf of bufs) { const r = await readCircuitGLB(buf); while (r.group.children.length) group.add(r.group.children[0]); }
     if (gen !== CM.gen) return;
+    // every circuit 15% brighter: the models read dark under the headset's lighting
+    const lit = new Set(); group.traverse(o => { for (const m of [].concat(o.material || [])) if (m.color && !lit.has(m)) { lit.add(m); m.color.multiplyScalar(CM_BRIGHT); } });
     const c = Math.cos(F.th), sn = Math.sin(F.th), s = F.s, r = F.refl;
     const M = new THREE.Matrix4().set(s * c * r, 0, -s * sn, F.tx, 0, s, 0, dy, s * sn * r, 0, s * c, F.tz, 0, 0, 0, 1);
     group.matrixAutoUpdate = false; group.matrix.copy(M);
