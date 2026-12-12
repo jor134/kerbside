@@ -1587,6 +1587,7 @@ const TABLE_GAP = { ground: 0.0012, slab: 0.0025 };
 function placeSat() {
   if (CM.model) CM.model.visible = modelTrackMode === 'real'; // the full circuit model: full size only
   if (circuitModelShown()) modelGround.visible = false;
+  realGround.position.y = CM.real ? CM.groundY : -0.4; // set even with no satellite ground (it failed to line up): the flat green must still drop below the model
   if (!SAT.mesh || !App.track) return;
   const tr = App.track, real = modelTrackMode === 'real';
   const off = real ? 0 : -tr.extent * TABLE_GAP.ground; // satellite ground sits just under the drawn track
