@@ -369,6 +369,13 @@ class Track {
   constructor(raw, circuitKey, centre) { // centre: keep another track's centre (a model's own line must stay where the model was placed)
     const pts = [];
     for (const p of raw) { const l = pts[pts.length - 1]; if (!l || Math.hypot(p.x - l.x, p.y - l.y) > 2) pts.push(p); }
+    // a lap that runs on past its own start (the timing sample overshoots the line) doubles back on itself there, which
+    // pointed grid cars backwards: end it at the point in its last quarter nearest the start
+    if (pts.length > 60) {
+      let best = -1, bd = Infinity;
+      for (let i = Math.floor(pts.length * 0.75); i < pts.length; i++) { const d = Math.hypot(pts[i].x - pts[0].x, pts[i].y - pts[0].y); if (d < bd) { bd = d; best = i; } }
+      if (best > 0 && bd < 60 && best < pts.length - 1) pts.length = best + 1;
+    }
     while (pts.length > 30 && Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y) < 10) pts.pop();
     if (pts.length < 30) throw new Error('Track outline is too short to use');
     let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity, minz = Infinity;
@@ -4326,7 +4333,7 @@ const TUT_VER = '7', SCREEN_VER = '25';
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs PitSide Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '61'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '62'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
