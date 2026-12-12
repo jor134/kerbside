@@ -28,6 +28,7 @@ ap.add_argument('--steel', default='', help='regex of shiny-metal material names
 ap.add_argument('--smooth', type=int, default=0, help='median-filter the road heights over this many cells (odd, e.g. 5): where old and new layouts or patches overlap at slightly different heights, cars would otherwise bounce')
 ap.add_argument('--minwall', type=int, default=5, help='wall pieces shorter than this many cells are left out of the wall grid')
 ap.add_argument('--plain', default='', help='regex of materials whose texture becomes one flat colour (its most common one), shape and transparency kept: a branded tent or banner with the logo gone')
+ap.add_argument('--whitegrey', type=float, default=0.68, help='grey that big untextured white parts become (0..1)')
 ap.add_argument('--tint', default='', help="'regex=k;regex=k': multiply those materials' textures by k (tone down glaring flat paint)")
 ap.add_argument('--ground', type=int, default=1, help='1: heights off the road come from the model ground beside it (0: the nearest road)')
 ap.add_argument('--cell', type=float, default=2.0)
@@ -355,7 +356,7 @@ for mi, lst in by_mat.items():
     if 'baseColorTexture' not in pbr and 'baseColorTexture' not in mat['pbrMetallicRoughness']:
         f_ = list(mat['pbrMetallicRoughness'].get('baseColorFactor', [1, 1, 1, 1]))
         if min(f_[:3]) > 0.85 and len(by_mat[mi]) and sum(len(q['I']) for q in by_mat[mi]) > 2000: # plain white with no texture over big parts of the model: its textures were lost upstream; concrete grey reads far better than glare
-            print('  untextured white -> concrete grey: %s' % name); f_[:3] = [0.68, 0.67, 0.64]; mat['pbrMetallicRoughness']['baseColorFactor'] = f_
+            print('  untextured white -> concrete grey: %s' % name); g_ = a.whitegrey; f_[:3] = [g_, g_ * 0.985, g_ * 0.94]; mat['pbrMetallicRoughness']['baseColorFactor'] = f_
     mat['extras'] = {'draw': blend, 'road': bool(road_re.search(name))}
     mat['alphaMode'] = 'MASK' if blend == 'cutout' else 'BLEND' if blend == 'overlay' else 'OPAQUE'
     materials.append(mat)
