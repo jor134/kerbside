@@ -130,6 +130,7 @@ function makeSim(THREE) {
     const pr = tr.project(tmp.set(c.x, 0, c.z), c.hint); c.hint = pr.i;
     const off = Math.abs(pr.lat), PH = phOf(c), WHEELBASE = wbOf(c), open = !!tr.open;
     c.lat = pr.lat;
+    if (open && c.air) inp = { steer: 0, throttle: 0, brake: 0 }; // in the air: the wheels have nothing to push on
     // gravel traps and sand (from the map and the satellite photo, index.html KBGravel): less grip than grass and it drags hard
     const gravel = !open && off > KERB && !!(window.KBGravel && window.KBGravel(c.x, c.z));
     c.surf = open ? 1 : off <= HW ? 1 : off <= KERB ? 0.92 : gravel ? 0.38 : 0.5; // the desert: sand everywhere, and the vehicles' grip is for sand
@@ -160,7 +161,7 @@ function makeSim(THREE) {
       else if (inp.throttle < 0.05) a -= 5 * inp.brake; // reverse at walking pace
     }
     c.spin = (c.spin || 0) + (spin - (c.spin || 0)) * Math.min(1, dt * 10); c.lock = (c.lock || 0) + (lock - (c.lock || 0)) * Math.min(1, dt * 12);
-    if (open && tr.hAt) { // up and down the dunes: gravity along the way the car points slows it climbing and speeds it down
+    if (open && tr.hAt && !c.air) { // up and down the dunes: gravity along the way the car points slows it climbing and speeds it down
       const fx = Math.sin(c.h), fz = Math.cos(c.h), g = (tr.hAt(c.x + fx * 1.5, c.z + fz * 1.5) - tr.hAt(c.x - fx * 1.5, c.z - fz * 1.5)) / 3;
       a -= 9.81 * g / Math.sqrt(1 + g * g) * 0.85;
     }
@@ -204,7 +205,28 @@ function makeSim(THREE) {
     let ds = wrapD(pr.s - c.prevS, tr.length);
     if (Math.abs(ds) > 80) ds = 0;
     c.dist += ds; c.prevS = pr.s;
-    c.y = carY(tr, c, pr.s);
+    if (open && tr.hAt) flyAndLand(c, dt, tr); else c.y = carY(tr, c, pr.s);
+    c.roll = (c.roll || 0) + c.v * dt; // distance the wheels have turned through
+  }
+  // Open country (the desert): the vehicle has its own height and climb rate. On the ground it rides the sand; over a crest
+  // that drops away faster than gravity can pull it down, it flies until it lands. Landing (and every bump) loads the
+  // suspension: the body dips on its springs and settles back.
+  function flyAndLand(c, dt, tr) {
+    const g = tr.hAt(c.x, c.z);
+    if (c.gy == null || c.y == null || Math.abs(c.y - g) > 30) { c.y = g; c.vy = 0; c.gy = g; c.air = false; c.sus = 0; c.susV = 0; return; }
+    const gv = Math.max(-40, Math.min(40, (g - c.gy) / dt)); c.gy = g; // how fast the sand under the car rises or falls
+    c.vy -= 13 * dt; c.y += c.vy * dt; // (a bit more than real gravity: game-like, short flights)
+    if (c.y > g && !c.lift) { c.lift = true; if (c.vy > 0) c.vy *= 0.4; } // leaving the sand: the springs soak up most of the kick
+    if (c.y <= g) { // on the sand (or landing on it)
+      c.lift = false;
+      const hit = c.vy - gv; // how hard it meets the ground (negative: coming down on it)
+      if (c.air && hit < -2) { c.susV += hit * 0.55; c.landed = hit; }
+      else if (hit < 0) c.susV += hit * 0.12; // bumps
+      c.y = g; c.vy = gv; c.air = false; c.airT = 0;
+    } else if (c.y > g + 0.25) { c.air = true; c.airT = (c.airT || 0) + dt; }
+    // the springs: stiff, well damped, travel limited
+    c.susV += (-60 * c.sus - 9 * c.susV) * dt; c.sus += c.susV * dt;
+    if (c.sus < -0.32) { c.sus = -0.32; c.susV = Math.max(0, c.susV); } if (c.sus > 0.12) { c.sus = 0.12; c.susV = Math.min(0, c.susV); }
   }
 
   // Computer rivals, the way a racing game does it: each one is a real car on the same physics as yours (engine, brakes,
@@ -463,6 +485,10 @@ function carPitch(ent, x, z, h) {
     let roll = Math.atan((tr.hAt(x + lx * side, z + lz * side) - tr.hAt(x - lx * side, z - lz * side)) / (2 * side));
     if (ent.veh === 'bike') roll = clamp(Math.atan((ent.latAcc || 0) / 9.81), -0.7, 0.7); // a bike leans into the turn instead
     if (ent === D.player && D.view === 'cockpit') roll = 0; // your own cab stays level side to side (comfort): the dunes tilt past it
+    if (ent.air && ent._pitch != null) { // in the air: the nose slowly follows the flight path
+      const fly = clamp(-Math.atan((ent.vy || 0) / Math.max(5, Math.abs(ent.v || 0))) * 0.8, -0.6, 0.6);
+      ent._pitch += (fly - ent._pitch) * 0.06; return ent._pitch;
+    }
     ent._pitch = ent._pitch == null ? want : ent._pitch + (want - ent._pitch) * 0.2;
     ent._roll = ent._roll == null ? roll : ent._roll + (roll - ent._roll) * 0.2;
     return ent._pitch;
@@ -489,6 +515,12 @@ function placeMesh(ent, x, y, z, h, visible) {
   if (ent.model.userData.rider) ent.model.userData.rider.visible = !(ent === D.player && D.view === 'cockpit'); // on the bike, you are the rider
   if (ent.real.userData.rider) ent.real.userData.rider.visible = !(ent === D.player && D.view === 'cockpit');
   const wa = visible ? ent.wheelA || 0 : 0; KB.steerWheels(ent.model, wa); KB.steerWheels(ent.real, wa);
+  if (D.rally && RL() && visible) { // the rally vehicles' wheels turn with the ground covered, and their bodies ride the suspension
+    if (ent._lx != null) { const d = Math.hypot(x - ent._lx, z - ent._lz); if (d < 15) ent._wd = (ent._wd || 0) + d * (ent.v < 0 ? -1 : 1); }
+    ent._lx = x; ent._lz = z;
+    const steer = clamp(wa, -0.6, 0.6);
+    RL().animate(ent.model, ent._wd || 0, steer, ent.sus || 0); RL().animate(ent.real, ent._wd || 0, steer, ent.sus || 0);
+  }
   const showLabel = visible && D.view === 'rc' && !fullSizeXR();
   ent.label.visible = showLabel;
   if (showLabel) {
@@ -1262,6 +1294,11 @@ const driveCam = new THREE.PerspectiveCamera(70, 1, 0.1, 16000); driveCam.layers
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(); let camYaw = 0, camInit = false;
 function eyeFor(view, c, yaw, out) {
   const f = tmpV.set(Math.sin(yaw), 0, Math.cos(yaw));
+  if (view === 'cockpit' && D.rally) { // the rally cab pitches over the dunes and rides its springs: your eyes go with the seat, not level with where it was
+    const p = c._pitch || 0, lx = EYE.x || 0, ly = EYE.y + cfg.seatDy + (c.sus || 0), lz = EYE.z + cfg.seatDz;
+    const y2 = ly * Math.cos(p) - lz * Math.sin(p), z2 = ly * Math.sin(p) + lz * Math.cos(p);
+    return out.set(c.x + lx * Math.cos(yaw) + z2 * Math.sin(yaw), c.y + y2, c.z - lx * Math.sin(yaw) + z2 * Math.cos(yaw));
+  }
   if (view === 'cockpit') return out.set(c.x + Math.cos(yaw) * (EYE.x || 0), c.y + EYE.y + cfg.seatDy, c.z - Math.sin(yaw) * (EYE.x || 0)).addScaledVector(f, EYE.z + cfg.seatDz); // your seat, moved as you set it (a rally cab's is off to the left)
   const S = D.rally && c.veh && RL() ? RL().spec(c.veh) : null, k = S ? Math.max(1, S.len / 4.2) : 1;
   return out.set(c.x, c.y + 2.6 * k, c.z).addScaledVector(f, -7.5 * k);
@@ -1443,6 +1480,7 @@ function updateCockpit() {
   if (cockpit.rig.parent !== host) { if (cockpit.rig.parent) cockpit.rig.parent.remove(cockpit.rig); if (host) host.add(cockpit.rig); }
   cockpit.rig.visible = on; if (!on) return;
   const rally = !!host.userData.rally; cockpit.rig.position.x = rally ? EYE.x || 0 : 0; wheel.visible = !D.noWheel;
+  cockpit.rig.position.y = rally && host.userData.body ? host.userData.body.position.y : 0; // the wheel rides the springs with the cab
   if (!cockpit.body && !rally) { cockpit.body = host.children[0]; cockpit.body.geometry = KB.CarGeo.bodyOpen; }
   const a = D.wheelAngle != null ? D.wheelAngle : -p.steer * 1.15; // as seen by you: positive is anticlockwise
   wheel.position.set(0, WHEEL.y + cfg.wheelDy, WHEEL.z + cfg.wheelDz); wheel.rotation.set(WHEEL.tilt, 0, -a, 'XYZ');

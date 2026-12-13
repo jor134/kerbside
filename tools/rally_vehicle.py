@@ -25,6 +25,7 @@ ap.add_argument('--paint', default='')
 ap.add_argument('--decal', default='')
 ap.add_argument('--credit', default='')
 ap.add_argument('--preview', default='')
+ap.add_argument('--wheels', default='', help="'REGEX:N:MAXY': those materials' triangles below MAXY m split into N road wheels (2: front/back, 4: corners), each its own node centred on its hub so the game can spin and steer it")
 A = ap.parse_args()
 QEM = '/tmp/qem'
 
@@ -200,6 +201,34 @@ def tex_index(i, alpha):
     else: im.convert('RGB').save(buf, 'JPEG', quality=86); mime = 'image/jpeg'
     views.append(add_view(buf.getvalue())); images_out.append({'bufferView': len(views) - 1, 'mimeType': mime}); img_idx[key] = len(images_out) - 1
     return img_idx[key]
+# road wheels: split out of their materials, one node per wheel, its geometry centred on the hub
+wheel_parts = []  # (mi, P, N, UV, I, extras)
+if A.wheels:
+    wrx, wn, wmax = A.wheels.split(':'); wrx = re.compile(wrx); wn = int(wn); wmax = float(wmax)
+    allw = []
+    for mi, g in groups.items():
+        nm = j['materials'][mi].get('name', '') if mi >= 0 else ''
+        if wrx.search(nm) and len(g['I']): allw.append(g['P'][g['I']].mean(1)[g['P'][g['I']].mean(1)[:, 1] < wmax])
+    W = np.concatenate(allw); zmid = (W[:, 2].min() + W[:, 2].max()) / 2
+    def which(C): # wheel number for each triangle centroid
+        if wn == 2: return (C[:, 2] < zmid).astype(int)  # 0 front, 1 back
+        return (C[:, 2] < zmid).astype(int) * 2 + (C[:, 0] < 0).astype(int)  # 0 front left, 1 front right, 2 back left, 3 back right
+    for mi, g in list(groups.items()):
+        nm = j['materials'][mi].get('name', '') if mi >= 0 else ''
+        if not (wrx.search(nm) and len(g['I'])): continue
+        C = g['P'][g['I']].mean(1); low = C[:, 1] < wmax; k = which(C)
+        if wn == 4: low &= np.abs(C[:, 0]) > 0.5 * np.abs(W[:, 0]).max() # out at the corners: not a spare wheel or axle down the middle
+        for w in range(wn):
+            sel = low & (k == w)
+            if not sel.any(): continue
+            T = g['I'][sel]; used = np.unique(T); rm = -np.ones(len(g['P']), np.int64); rm[used] = np.arange(len(used))
+            wheel_parts.append((mi, w, g['P'][used], g['N'][used], g['UV'][used], rm[T]))
+        g['I'] = g['I'][~low]
+    # each wheel's hub: the middle of all its pieces
+    hubs = {}
+    for mi, w, P, Nn, UV, T in wheel_parts: hubs.setdefault(w, []).append(P)
+    hubs = {w: (lambda Q: ((Q.min(0) + Q.max(0)) / 2, (Q[:, 1].max() - Q[:, 1].min()) / 2))(np.concatenate(v)) for w, v in hubs.items()}
+    for w, (c, r) in sorted(hubs.items()): print('wheel %d: hub %s, radius %.2f m' % (w, np.round(c, 2), r))
 for mi in sorted(groups):
     g = groups[mi]
     if not len(g['I']): continue
@@ -218,6 +247,22 @@ for mi in sorted(groups):
     nd = {'mesh': len(meshes) - 1, 'name': name}
     if drv and drv.search(name): nd['extras'] = {'driver': True}
     nodes.append(nd)
+mat_out_index = {m['name']: i for i, m in enumerate(mats_out)}
+for mi, w, P, Nn, UV, T in wheel_parts:
+    name = j['materials'][mi].get('name', 'm%d' % mi)
+    if name not in mat_out_index: # this material was only wheel: still needs its entry
+        mt = j['materials'][mi]; pbr = mt.get('pbrMetallicRoughness', {}); bt = pbr.get('baseColorTexture'); am = mt.get('alphaMode', 'OPAQUE')
+        om = {'name': name, 'pbrMetallicRoughness': {'baseColorFactor': pbr.get('baseColorFactor', [1, 1, 1, 1]), 'metallicFactor': 0, 'roughnessFactor': 1}, 'doubleSided': True}
+        if am != 'OPAQUE': om['alphaMode'] = am
+        if bt: om['pbrMetallicRoughness']['baseColorTexture'] = {'index': tex_index(j['textures'][bt['index']]['source'], am != 'OPAQUE')}
+        mats_out.append(om); mat_out_index[name] = len(mats_out) - 1
+    c, r = hubs[w]
+    P2 = (P - c).astype(np.float32); I = T.reshape(-1); I = I.astype(np.uint16) if len(P2) < 65536 else I.astype(np.uint32)
+    prim = {'attributes': {'POSITION': add_acc(P2, 5126, 'VEC3', True), 'NORMAL': add_acc(Nn.astype(np.float32), 5126, 'VEC3'), 'TEXCOORD_0': add_acc(UV.astype(np.float32), 5126, 'VEC2')},
+            'indices': add_acc(I, 5123 if I.dtype == np.uint16 else 5125, 'SCALAR'), 'material': mat_out_index[name]}
+    meshes.append({'name': name + ' wheel %d' % w, 'primitives': [prim]})
+    front = (w == 0) if wn == 2 else (w < 2)
+    nodes.append({'mesh': len(meshes) - 1, 'name': 'wheel %d' % w, 'extras': {'wheel': {'n': int(w), 'c': [float(x) for x in c], 'r': float(r), 'front': bool(front)}}})
 textures = [{'source': i} for i in range(len(images_out))]
 for m in mats_out:
     t = m['pbrMetallicRoughness'].get('baseColorTexture')

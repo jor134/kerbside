@@ -7,7 +7,7 @@
 (function () {
 'use strict';
 const KB = window.KB, THREE = KB.THREE;
-const V = '1';
+const V = '2';
 const log = m => window.KBLog && KBLog('rally: ' + m);
 const R = {};
 
@@ -49,6 +49,12 @@ function loadGLB(name) {
     .catch(e => { log(name + ': ' + e.message); delete cache[name]; throw e; });
   return cache[name];
 }
+// Each frame: wheels turned by the distance travelled, the front ones steered; the body up or down on its suspension
+R.animate = (g, dist, steer, sus) => {
+  const W = g.userData.rwheels; if (!W) return;
+  for (const w of W) { w.rotation.x = dist / Math.max(0.2, w.userData.r); w.rotation.y = w.userData.front ? steer : 0; }
+  g.userData.body.position.y = sus || 0;
+};
 R.preload = kinds => Promise.all([].concat(kinds || R.KINDS).flatMap(k => [loadGLB(R.spec(k).file), loadGLB(R.spec(k).lod)]).map(p => p.catch(() => null)));
 async function parseVehicle(buf) {
   const dv = new DataView(buf), jl = dv.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl))), bin = 20 + jl + 8;
@@ -62,10 +68,12 @@ async function parseVehicle(buf) {
   }));
   const mats = j.materials.map(md => {
     const pbr = md.pbrMetallicRoughness || {}, f = pbr.baseColorFactor || [1, 1, 1, 1], ti = pbr.baseColorTexture;
-    const glass = md.alphaMode === 'BLEND' && f[3] < 0.5;
+    // windows see-through whatever the source says; anything else with see-through bits is cut out, not blended (blended
+    // parts drawn in the wrong order left holes in the bodywork)
+    const glass = /glass|vidrio|windscreen|window/i.test(md.name) || (md.alphaMode === 'BLEND' && f[3] < 0.5);
     const m = KBMat({ color: new THREE.Color(f[0], f[1], f[2]), map: ti ? texs[j.textures[ti.index].source] : null, side: THREE.DoubleSide }, glass ? 'glass' : /body|livery|Material\.00[12]/i.test(md.name) ? 'paint' : 'satin');
-    if (md.alphaMode === 'BLEND') { m.transparent = true; m.depthWrite = false; m.opacity = glass ? Math.max(0.28, f[3]) : f[3]; }
-    if (md.alphaMode === 'MASK') m.alphaTest = md.alphaCutoff || 0.5;
+    if (glass) { m.transparent = true; m.depthWrite = false; m.opacity = Math.min(0.35, Math.max(0.22, f[3])); }
+    else if (md.alphaMode === 'BLEND' || md.alphaMode === 'MASK') m.alphaTest = md.alphaCutoff || 0.5;
     return m;
   });
   const parts = j.nodes.map(nd => {
@@ -74,7 +82,7 @@ async function parseVehicle(buf) {
     geo.setAttribute('normal', new THREE.BufferAttribute(read(p.attributes.NORMAL), 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(read(p.attributes.TEXCOORD_0), 2));
     geo.setIndex(new THREE.BufferAttribute(read(p.indices), 1)); geo.computeBoundingSphere();
-    return { geo, mat: mats[p.material], transparent: mats[p.material].transparent };
+    return { geo, mat: mats[p.material], transparent: mats[p.material].transparent, wheel: (nd.extras || {}).wheel || null };
   });
   return { parts, credit: (j.asset.extras || {}).credit || '' };
 }
@@ -84,9 +92,15 @@ function setLayer(o, layer) { if (layer == null) return; o.traverse(c => c.layer
 // A vehicle: a stand-in box straight away, the model as soon as it has loaded. lod: the lighter copy (other people's).
 R.vehicle = (kind, lod, color, layer) => {
   const S = R.spec(kind), g = new THREE.Group(); g.userData.rally = kind in VEH ? kind : 'car';
+  // the body (and rider) in one group that rides on its suspension; each road wheel in its own, at its hub, to spin and steer
   const fill = m => {
-    for (const p of m.parts) { const o = new THREE.Mesh(p.geo, p.mat); if (p.transparent) o.renderOrder = 2; g.add(o); }
-    if (S.rider) addRider(g, S, color);
+    const body = new THREE.Group(); g.add(body); g.userData.body = body; g.userData.rwheels = [];
+    for (const p of m.parts) {
+      const o = new THREE.Mesh(p.geo, p.mat); if (p.transparent) o.renderOrder = 2;
+      if (p.wheel) { const w = new THREE.Group(); w.position.fromArray(p.wheel.c); w.add(o); g.add(w); w.userData = p.wheel; w.rotation.order = 'YXZ'; g.userData.rwheels.push(w); }
+      else body.add(o);
+    }
+    if (S.rider) addRider(body, S, color, g);
     setLayer(g, layer); g.userData.ready = true;
   };
   const name = lod ? S.lod : S.file;
@@ -97,14 +111,14 @@ R.vehicle = (kind, lod, color, layer) => {
   return g;
 };
 // The bike's rider: the racing-driver avatar (driver.js) sat on it, hands on the bars
-function addRider(g, S, color) {
+function addRider(g, S, color, root) {
   const go = () => {
     if (!window.KBDriver || !KBDriver.ready()) return false;
     const d = KBDriver.make(color || '#D2342B'); g.add(d.g); d.g.traverse(o => { o.frustumCulled = false; });
     const eye = new THREE.Vector3(S.eye.x, S.eye.y - 0.06, S.eye.z - 0.05), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.25);
     q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI)); // the model faces -z; the bike +z
     KBDriver.pose(d, { eye, headQ: q, fwd: new THREE.Vector3(0, 0, 1), floorY: 0.35, seated: { y: S.seat }, hands: [new THREE.Vector3(S.bars.w, S.bars.y, S.bars.z), new THREE.Vector3(-S.bars.w, S.bars.y, S.bars.z)] });
-    g.userData.rider = d.g; if (g.children[0]) d.g.traverse(o => o.layers.mask = g.children[0].layers.mask);
+    (root || g).userData.rider = d.g; if (g.children[0]) d.g.traverse(o => o.layers.mask = g.children[0].layers.mask);
     return true;
   };
   if (go()) return;
