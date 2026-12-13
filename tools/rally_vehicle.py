@@ -11,6 +11,7 @@
 #          --decal 'IMG:x0,y0,x1,y1:flipv|fliph|rot90|none:style'
 import json, struct, io, sys, re, os, subprocess, tempfile, argparse
 import numpy as np
+from scipy import ndimage
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 
 ap = argparse.ArgumentParser()
@@ -155,6 +156,21 @@ for op in [x for x in A.paint.split(';') if x.strip()]:
         lum, to = float(f[3]), hexc(f[4]); m = grow(reg[..., :3].astype(float).mean(-1) > lum); reg[m, :3] = to
     elif mode == 'reds': # strongly red pixels (red lettering on a tyre) take the colour given
         to = hexc(f[3]); q = reg[..., :3].astype(int); m = (q[..., 0] - np.maximum(q[..., 1], q[..., 2])) > 50; reg[m, :3] = to
+    elif mode == 'islands': # spots (lettering, logos) set in the paint colour, each surrounded by it, take that colour
+        pc, tol, amax = np.array(hexc(f[3])), float(f[4]), int(f[5]); fr = float(f[6]) if len(f) > 6 else 0.6; dmax = int(f[7]) if len(f) > 7 else 80
+        m = np.linalg.norm(reg[..., :3].astype(float) - pc, axis=-1) > tol
+        lab, n = ndimage.label(m, np.ones((3, 3)))
+        for k, sl in enumerate(ndimage.find_objects(lab), 1):
+            if sl is None: continue
+            y0, y1, x0_, x1_ = max(0, sl[0].start - 3), sl[0].stop + 3, max(0, sl[1].start - 3), sl[1].stop + 3
+            c = lab[y0:y1, x0_:x1_] == k
+            c = ndimage.binary_fill_holes(c)
+            if c.sum() > amax or max(c.shape) - 6 > dmax: continue # not a big shape, or a long panel line round one
+            ring = ndimage.binary_dilation(c, iterations=2) & ~c
+            if not ring.any() or (~m[y0:y1, x0_:x1_][ring]).mean() < fr: continue
+            sub = reg[y0:y1, x0_:x1_]; sub[ndimage.binary_dilation(c, iterations=2), :3] = pc # with what's inside it (a box's letters)
+    elif mode == 'blues': # strongly blue pixels (a blue sponsor panel) take the colour given
+        to = hexc(f[3]); q = reg[..., :3].astype(int); m = grow((q[..., 2] - np.maximum(q[..., 0], q[..., 1])) > 40); reg[m, :3] = to
     elif mode == 'median': # small detail (lettering) replaced by what's round it
         size, tol = int(f[3]), float(f[4]); sub = Image.fromarray(reg[..., :3].copy()).filter(ImageFilter.MedianFilter(size)); med = np.asarray(sub)
         m = np.abs(reg[..., :3].astype(float) - med).max(-1) > tol

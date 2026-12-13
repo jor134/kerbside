@@ -9,4 +9,4 @@ place (tools/hypercar.py). The full copy is the one you drive; the .lod copy is 
 - alpine.glb, alpine.lod.glb: "Alpine A480 Le Mans Hypercar" by www.vecarz.com (Sketchfab), CC BY 4.0
 
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ — changes as described above.
-The liveries' sponsor and maker logos are the models' own; see the open question on painting them out before release.
+The sponsors' and makers' logos are painted out of the liveries and tyres, and the decal sheets left out (tools/hypercar.py).
