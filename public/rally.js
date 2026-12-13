@@ -54,7 +54,7 @@ R.setVeh = k => { if (VEH[k]) put('ps_rallyVeh', k); };
 R.spec = k => VEH[k] || VEH.car;
 
 const cache = {}, loaded = {};
-const VL = '5'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
+const VL = '6'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
 function loadGLB(name, ver = V) {
   if (!cache[name]) cache[name] = fetch(`models/desert/${name}.glb?v=${ver}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(parseVehicle).then(m => (loaded[name] = m))
     .catch(e => { log(name + ': ' + e.message); delete cache[name]; throw e; });
@@ -415,6 +415,14 @@ function sandTex() {
   for (const x of [t, n]) { x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 8; }
   return (sandT = { t, n });
 }
+// The dunes' sand: the mountain model's own (soft, smooth, stretched over about a kilometre, the look inside its basins),
+// for all of the field, the mountain's cuts and the bank against it
+let softT = null;
+const SOFT_M = 1000; // metres one copy of it covers
+function softSand() {
+  if (softT) return softT;
+  softT = loader.load(`models/desert/mtnsand.jpg?v=${VL}`); softT.wrapS = softT.wrapT = THREE.RepeatWrapping; softT.anisotropy = 8; return softT;
+}
 const SAND = new THREE.Color(0xd8b27a);
 // One terrain sheet: n x n points over `size` metres, heights from hFn(x, z) (already in the world's frame)
 function terrainMesh(hFn, x0, z0, size, n, tile, shade, skip) { // skip(x, z): leave out the cell centred here
@@ -437,7 +445,7 @@ function terrainMesh(hFn, x0, z0, size, n, tile, shade, skip) { // skip(x, z): l
     col[v * 3] = k; col[v * 3 + 1] = k * 0.97; col[v * 3 + 2] = k * 0.92;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const T = sandTex(), mat = KBMat({ map: T.t, normalMap: T.n, normalScale: new THREE.Vector2(0.6, 0.6), vertexColors: true, color: 0xffffff }, 'matte');
+  const mat = KBMat({ map: softSand(), vertexColors: true, color: 0xffffff }, 'matte');
   const m = new THREE.Mesh(geo, mat); m.name = 'dunes'; return m;
 }
 function canvasTex(w, h, draw) { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d'), w, h); const t = new THREE.CanvasTexture(cv); t.anisotropy = 4; return t; }
@@ -552,12 +560,12 @@ async function addMountain(g, D, y0) {
   const M = D.mtn, meta = M.meta, base = M.y - y0, half = M.half, N = M.N, cell = M.cell;
   const mdl = matte(await loadGLB('mtn', VL)), o = propGroup(mdl);
   o.position.set(M.x + meta.model[0], base + meta.model[1], M.z + meta.model[2]); g.add(o);
-  const T = sandTex(), sand = KBMat({ map: T.t, normalMap: T.n, color: 0xffffff }, 'matte'); sand.side = THREE.DoubleSide;
+  const sand = KBMat({ map: softSand(), color: 0xffffff }, 'matte'); sand.side = THREE.DoubleSide;
   const rockTex = await new Promise(res => loader.load(`models/desert/mtnrock.jpg?v=${VL}`, res, undefined, () => res(null)));
   if (rockTex) { rockTex.wrapS = rockTex.wrapT = THREE.RepeatWrapping; rockTex.anisotropy = 4; }
-  const rock = KBMat(rockTex ? { map: rockTex, color: 0xffffff } : { color: 0x9a7a5c }, 'matte'); rock.side = THREE.DoubleSide;
+  const rock = KBMat(rockTex ? { map: rockTex, color: new THREE.Color(0.438, 0.438, 0.438) } : { color: 0x5a463a }, 'matte'); rock.side = THREE.DoubleSide; // as dark as the model's own rock (its material darkens the same texture to 44%)
   const pos = [], uv = [], ix = [], rpos = [], ruv = []; // rpos/ruv: rock, a triangle at a time (each laid from its own side)
-  const RT = 16; // the rock texture covers this many metres
+  const RT = 300; // metres one copy of the rock texture covers: the model's own rock is stretched about this much
   const rockTri = (A, B, C) => {
     const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
     const nx = Math.abs(uy * vz - uz * vy), ny = Math.abs(uz * vx - ux * vz), nz = Math.abs(ux * vy - uy * vx);
@@ -572,7 +580,7 @@ async function addMountain(g, D, y0) {
   const P = (i, k) => { const q = k * N + i; return [M.x - half + i * cell, base + M.cut[q] - (cut[q] ? 0.05 : 3), M.z - half + k * cell]; };
   const vid = new Int32Array(N * N).fill(-1), vert = (i, k) => {
     const q = k * N + i; if (vid[q] >= 0) return vid[q];
-    const p = P(i, k); vid[q] = pos.length / 3; pos.push(...p); uv.push(p[0] / 24, p[2] / 24); return vid[q];
+    const p = P(i, k); vid[q] = pos.length / 3; pos.push(...p); uv.push(p[0] / SOFT_M, p[2] / SOFT_M); return vid[q];
   };
   for (let k = 0; k < N - 1; k++) for (let i = 0; i < N - 1; i++) {
     if (!(wide[k * N + i] || wide[k * N + i + 1] || wide[(k + 1) * N + i] || wide[(k + 1) * N + i + 1])) continue;
@@ -600,7 +608,7 @@ async function addMountain(g, D, y0) {
   const B = M.band, lines = (a0, a1, e0, e1) => { const L = new Set(); for (let v = a0; v <= a1 + 1e-6; v += 4) L.add(+v.toFixed(3)); for (const v of [a1, e0, e1]) L.add(+v.toFixed(3)); return [...L].sort((p, q) => p - q); };
   const XS = lines(B.x0, B.x1, M.x - half, M.x + half), ZS = lines(B.z0, B.z1, M.z - half, M.z + half), nx = XS.length;
   const bp = [], buv = [], bix = [];
-  for (const z of ZS) for (const x of XS) { const yb = M.bankAt(x, z) - y0; bp.push(x, yb, z); buv.push(x / 24, z / 24); }
+  for (const z of ZS) for (const x of XS) { const yb = M.bankAt(x, z) - y0; bp.push(x, yb, z); buv.push(x / SOFT_M, z / SOFT_M); }
   for (let k = 0; k < ZS.length - 1; k++) for (let i = 0; i < nx - 1; i++) {
     if (M.inside((XS[i] + XS[i + 1]) / 2, (ZS[k] + ZS[k + 1]) / 2)) continue;
     const a = k * nx + i, b2 = a + 1, c = a + nx, d = c + 1; bix.push(a, c, b2, b2, c, d);
@@ -609,7 +617,7 @@ async function addMountain(g, D, y0) {
   const nr = bg.attributes.normal.array, col = new Float32Array(nr.length), sun = new THREE.Vector3(0.45, 0.8, 0.4).normalize(); // shaded like the dunes
   for (let v = 0; v < nr.length / 3; v++) { const l = nr[v * 3] * sun.x + nr[v * 3 + 1] * sun.y + nr[v * 3 + 2] * sun.z, kk = 0.78 + 0.3 * Math.max(0, l); col[v * 3] = kk; col[v * 3 + 1] = kk * 0.97; col[v * 3 + 2] = kk * 0.92; }
   bg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.add(new THREE.Mesh(bg, KBMat({ map: T.t, normalMap: T.n, normalScale: new THREE.Vector2(0.6, 0.6), vertexColors: true, color: 0xffffff }, 'matte')));
+  g.add(new THREE.Mesh(bg, KBMat({ map: softSand(), vertexColors: true, color: 0xffffff }, 'matte')));
 }
 async function addProps(g, tr) {
   const names = [...new Set(tr.props.filter(p => p.m !== 'camel').map(p => p.m))];
@@ -670,14 +678,14 @@ R.world = async tr => {
   // showed through the deep hollows); its inner edge meets the field's own edge
   // (the dune field leaves a hole where the mountain stands: the mountain's model and cliffs are its ground there)
   // the dunes, all but the cells round the mountain (its sand bank is drawn on its own, up to the square's edge and no further)
-  g.add(terrainMesh((x, z) => D.atBase(x, z) - y0, -D.size / 2, -D.size / 2, D.size, D.n, 24, true, D.mtn ? (x, z) => D.mtn.inBand(x, z) : undefined));
+  g.add(terrainMesh((x, z) => D.atBase(x, z) - y0, -D.size / 2, -D.size / 2, D.size, D.n, SOFT_M, true, D.mtn ? (x, z) => D.mtn.inBand(x, z) : undefined));
   const far = 24000, edge = D.edge - y0, half = D.size / 2;
   g.add(terrainMesh((x, z) => {
     const out = Math.max(Math.abs(x), Math.abs(z)) - half;
     if (out < 1) return h(Math.max(-half, Math.min(half, x)), Math.max(-half, Math.min(half, z)));
     const k = Math.min(1, out / 900), n = Math.sin(x * 0.0021 + Math.cos(z * 0.0013) * 2) * Math.cos(z * 0.0017 + Math.sin(x * 0.0009)) * 40 + Math.sin(x * 0.006 + z * 0.004) * 8;
     return edge - 0.4 + Math.max(-8, n) * k;
-  }, -far / 2, -far / 2, far, 97, 60, true, (x, z) => Math.abs(x) < half && Math.abs(z) < half));
+  }, -far / 2, -far / 2, far, 97, SOFT_M, true, (x, z) => Math.abs(x) < half && Math.abs(z) < half));
   // the route: a pair of tyre tracks in the sand, a little above the ground
   const L = tr.length, len = tr.stage.len, ribbon = [], uv = [], ix = [], p = new THREE.Vector3(), tan = new THREE.Vector3();
   let n = 0;
@@ -856,13 +864,13 @@ R.garage = async (G) => {
   // dunes all round: the field sits out in front, the garage on the flat sand at its southern edge
   const OZ = 1750, base = D.at(0, OZ);
   const h = (x, z) => { const r = Math.hypot(x, z), raw = D.at(x, z + OZ) - base, k = Math.min(1, Math.max(0, (r - 25) / 140)); return -0.06 + raw * k * k * (3 - 2 * k); };
-  g.add(terrainMesh(h, -900, -1600, 1800, 129, 24, true));
+  g.add(terrainMesh(h, -900, -1600, 1800, 129, SOFT_M, true));
   const far = 12000;
   g.add(terrainMesh((x, z) => { // out past the detailed sand: blends from its edge into big, low dunes to the horizon
     const out = Math.max(Math.abs(x) - 900, -1600 - z, z - 200); if (out < 0) return h(x, z) - 4;
     const k = Math.min(1, out / 700), cx = Math.max(-900, Math.min(900, x)), cz = Math.max(-1600, Math.min(200, z));
     return h(cx, cz) * (1 - k) + ((D.edge - base) + Math.sin(x * 0.002 + Math.cos(z * 0.0013) * 2) * Math.cos(z * 0.0017) * 35) * k;
-  }, -far / 2, -far / 2, far, 65, 60, true));
+  }, -far / 2, -far / 2, far, 65, SOFT_M, true));
   // the tent over your bay: canvas walls on three sides, a peaked roof, open at the front
   const canvas = KBMat({ color: 0xe9dfc8, side: THREE.DoubleSide }, 'matte'), trim = KBMat({ color: RED, side: THREE.DoubleSide }, 'plastic'), pole = KBMat({ color: 0x9aa1a6 }, 'metal');
   const D2 = Dback - Dfront, cz = (Dback + Dfront) / 2, peak = Ht + 1.4;
