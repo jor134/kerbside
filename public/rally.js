@@ -502,7 +502,118 @@ R.world = async tr => {
   for (let i = 0; i < 8; i++) { const d = -10 - i * 8, sd = i % 2 ? 1 : -1, x = sx + fx * d + lx * 19 * sd, z = sz + fz * d + lz * 19 * sd; flagPole(g, x, h(x, z), z, [RED, 0xf2f0ea, 0xe8c33a][i % 3]); }
   return { group: g, credit: 'Sand Dunes by Helindu (Sketchfab), CC BY 4.0' };
 };
-R.SKY = { top: 0x3f86cc, hor: 0xf0d9b0, bot: 0xd2ad78, fog: 0xead3ab, ground: 0xd2ad78, fogNear: 1500, fogFar: 14000 };
+// haze: the dunes fade into a warm, dusty horizon (the fog's colour is the sky's at the horizon, so they meet without a seam)
+R.SKY = { top: 0x3f86cc, hor: 0xf0d9b0, bot: 0xd2ad78, fog: 0xeed7ad, ground: 0xd2ad78, fogNear: 260, fogFar: 4200 };
+
+/* ---------------- Dust and tyre tracks (drive.js calls R.fx.update every frame of a stage) ---------------- */
+// Dust: one pool of soft, camera-facing puffs, all drawn in one go. Every vehicle on the ground kicks them up behind its
+// rear wheels (more the faster it goes); they billow out and up, slow, grow, drift back down and fade as they settle.
+// Tracks: a ribbon of tyre marks behind every vehicle, laid a metre and a half at a time into one fixed-size strip that
+// reuses its oldest pieces, so a long race costs no more than a short one. Puffs close to your eyes fade out (a screenful of
+// see-through dust right in front of you is what costs the headset the most). Both are shared by the table model and the
+// full-size stage (one copy in each, the same shapes).
+R.fx = (() => {
+  const MAXP = 560, MAXQ = 12000, SEG = 1.5; // about 30 s of the whole field's tracks
+  let made = false, iPos, iSA, dustGeo, trackGeo, tPos, meshes = [], n = 0, q = 0, qMin = Infinity, qMax = -1, wrapped = false;
+  const P = new Float32Array(MAXP * 3), Vv = new Float32Array(MAXP * 3), age = new Float32Array(MAXP).fill(99), life = new Float32Array(MAXP).fill(1), s0 = new Float32Array(MAXP), a0 = new Float32Array(MAXP);
+  const marks = new Map(), owed = new Map();
+  function make() {
+    made = true;
+    const base = new THREE.PlaneGeometry(1, 1);
+    dustGeo = new THREE.InstancedBufferGeometry(); dustGeo.index = base.index; dustGeo.setAttribute('position', base.attributes.position); dustGeo.setAttribute('uv', base.attributes.uv);
+    iPos = new THREE.InstancedBufferAttribute(new Float32Array(MAXP * 3), 3); iSA = new THREE.InstancedBufferAttribute(new Float32Array(MAXP * 2), 2);
+    iPos.setUsage(THREE.DynamicDrawUsage); iSA.setUsage(THREE.DynamicDrawUsage);
+    dustGeo.setAttribute('iPos', iPos); dustGeo.setAttribute('iSA', iSA); dustGeo.instanceCount = MAXP;
+    const tp = new Float32Array(MAXQ * 4 * 3), tuv = new Float32Array(MAXQ * 4 * 2), ti = new Uint32Array(MAXQ * 6);
+    for (let k = 0; k < MAXQ; k++) { tuv.set([0, 0, 1, 0, 0, 1, 1, 1], k * 8); ti.set([k * 4, k * 4 + 2, k * 4 + 1, k * 4 + 1, k * 4 + 2, k * 4 + 3], k * 6); }
+    trackGeo = new THREE.BufferGeometry(); tPos = new THREE.BufferAttribute(tp, 3); tPos.setUsage(THREE.DynamicDrawUsage);
+    trackGeo.setAttribute('position', tPos); trackGeo.setAttribute('uv', new THREE.BufferAttribute(tuv, 2)); trackGeo.setIndex(new THREE.BufferAttribute(ti, 1)); trackGeo.setDrawRange(0, 0);
+  }
+  const dustMat = () => new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { col: { value: new THREE.Color(0xd9bb8c) } },
+    vertexShader: 'attribute vec3 iPos; attribute vec2 iSA; varying vec2 vUv; varying float vA; void main(){ vUv = uv; vA = iSA.y; vec4 mv = modelViewMatrix * vec4(iPos, 1.0); float k = length(modelViewMatrix[0].xyz); mv.xy += position.xy * iSA.x * k; vA *= smoothstep(2.5 * k, 7.0 * k, -mv.z); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform vec3 col; varying vec2 vUv; varying float vA; void main(){ vec2 d = vUv - 0.5; float r = length(d) * 2.0; if (r > 1.0) discard; float a = (1.0 - r * r) * (0.75 + 0.25 * sin(d.x * 23.0 + d.y * 17.0)); gl_FragColor = vec4(col, a * vA); }'
+  });
+  const trackMat = () => new THREE.MeshBasicMaterial({ color: 0x8c6a44, transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+  const maskOf = o => { let m = null; o.traverse(c => { if (m == null && c.isMesh) m = c.layers.mask; }); return m == null ? o.layers.mask : m; };
+  // puts a dust and a tracks mesh beside each of the given vehicle copies (the table's and the full-size one), once
+  function attach(copies) {
+    if (!made) make();
+    for (const c of copies) {
+      if (!c || !c.parent || meshes.some(m => m.parent === c.parent)) continue;
+      const d = new THREE.Mesh(dustGeo, dustMat()), t = new THREE.Mesh(trackGeo, trackMat());
+      d.frustumCulled = t.frustumCulled = false; d.renderOrder = 3; t.renderOrder = 1; d.layers.mask = t.layers.mask = maskOf(c);
+      c.parent.add(t, d); meshes.push(d, t);
+    }
+  }
+  function emit(x, y, z, vx, vz, spread) {
+    const i = n; n = (n + 1) % MAXP;
+    P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z;
+    Vv[i * 3] = vx + (Math.random() - 0.5) * spread; Vv[i * 3 + 1] = 1.2 + Math.random() * 2.2; Vv[i * 3 + 2] = vz + (Math.random() - 0.5) * spread;
+    age[i] = 0; life[i] = 2.2 + Math.random() * 1.8; s0[i] = 0.7 + Math.random() * 0.6; a0[i] = 0.22 + Math.random() * 0.16;
+  }
+  function lay(ax, az, bx, bz, h) { // one piece of tyre mark, a wheel's width, from a to b
+    const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, nx = -dz / l * 0.2, nz = dx / l * 0.2, k = q * 12, A = tPos.array;
+    A[k] = ax + nx; A[k + 1] = h(ax + nx, az + nz) + 0.06; A[k + 2] = az + nz;
+    A[k + 3] = ax - nx; A[k + 4] = h(ax - nx, az - nz) + 0.06; A[k + 5] = az - nz;
+    A[k + 6] = bx + nx; A[k + 7] = h(bx + nx, bz + nz) + 0.06; A[k + 8] = bz + nz;
+    A[k + 9] = bx - nx; A[k + 10] = h(bx - nx, bz - nz) + 0.06; A[k + 11] = bz - nz;
+    qMin = Math.min(qMin, q); qMax = Math.max(qMax, q); q++; if (q >= MAXQ) { q = 0; wrapped = true; }
+  }
+  // ents: { key, x, y, z, h, v, air, len, w, show } for every vehicle; tr: the stage (its hAt); dt in seconds
+  function update(dt, ents, tr, copies) {
+    attach(copies); if (!made || !tr || !tr.hAt) return;
+    dt = Math.min(dt, 0.05); const h = tr.hAt;
+    for (const e of ents) {
+      if (!e.show) continue;
+      const fx = Math.sin(e.h), fz = Math.cos(e.h), lx = fz, lz = -fx, sp = Math.abs(e.v), gy = h(e.x, e.z), ground = !e.air && e.y - gy < 0.6;
+      // dust: from both rear wheels, more as the speed builds (a truck more, a bike less)
+      if (ground && sp > 4) {
+        let due = (owed.get(e.key) || 0) + dt * Math.min(26, (sp - 4) * 0.9) * (e.kind === 'truck' ? 1.4 : e.kind === 'bike' ? 0.6 : 1);
+        while (due >= 1) {
+          due -= 1; const sd = Math.random() < 0.5 ? -1 : 1, bx = e.x - fx * e.len * 0.42 + lx * e.w * 0.42 * sd, bz = e.z - fz * e.len * 0.42 + lz * e.w * 0.42 * sd;
+          emit(bx, h(bx, bz) + 0.3, bz, fx * e.v * 0.12 - fx * 2.5, fz * e.v * 0.12 - fz * 2.5, 2.6);
+        }
+        owed.set(e.key, due);
+      }
+      // tracks: a piece for each rear wheel every metre and a half on the ground
+      const m = marks.get(e.key);
+      if (!ground || sp < 0.5) { marks.delete(e.key); continue; }
+      if (!m) { marks.set(e.key, { x: e.x, z: e.z }); continue; }
+      const d = Math.hypot(e.x - m.x, e.z - m.z);
+      if (d > 40) { marks.set(e.key, { x: e.x, z: e.z }); continue; } // put back on the route: no mark across the gap
+      if (d < SEG) continue;
+      const half = e.w * 0.4, mfx = (e.x - m.x) / d, mfz = (e.z - m.z) / d, mlx = mfz, mlz = -mfx;
+      for (const sd of e.kind === 'bike' ? [0] : [-1, 1]) lay(m.x + mlx * half * sd, m.z + mlz * half * sd, e.x + mlx * half * sd, e.z + mlz * half * sd, h);
+      m.x = e.x; m.z = e.z;
+    }
+    // dust moves: drag slows it, it rises then settles back down, grows and fades
+    const drag = Math.exp(-1.6 * dt), A = iPos.array, S = iSA.array;
+    for (let i = 0; i < MAXP; i++) {
+      if (age[i] >= life[i]) { S[i * 2 + 1] = 0; continue; }
+      age[i] += dt; const t = age[i] / life[i];
+      Vv[i * 3] *= drag; Vv[i * 3 + 2] *= drag; Vv[i * 3 + 1] = Vv[i * 3 + 1] * drag - 0.9 * dt;
+      P[i * 3] += Vv[i * 3] * dt; P[i * 3 + 1] += Vv[i * 3 + 1] * dt; P[i * 3 + 2] += Vv[i * 3 + 2] * dt;
+      A[i * 3] = P[i * 3]; A[i * 3 + 1] = P[i * 3 + 1]; A[i * 3 + 2] = P[i * 3 + 2];
+      S[i * 2] = s0[i] * (1 + t * 3.5); S[i * 2 + 1] = a0[i] * Math.min(1, age[i] * 8) * Math.pow(1 - t, 1.4);
+    }
+    iPos.needsUpdate = true; iSA.needsUpdate = true;
+    if (qMax >= 0) {
+      tPos.updateRange.offset = qMin * 12; tPos.updateRange.count = (qMax - qMin + 1) * 12; tPos.needsUpdate = true; qMin = Infinity; qMax = -1;
+      trackGeo.setDrawRange(0, (wrapped ? MAXQ : q) * 6);
+    }
+    for (const m of meshes) m.visible = true;
+  }
+  // a new stage, or leaving it: no dust in the air, no old tracks
+  function reset() {
+    age.fill(99); marks.clear(); owed.clear(); q = 0; wrapped = false; qMin = Infinity; qMax = -1;
+    if (made) { iSA.array.fill(0); iSA.needsUpdate = true; trackGeo.setDrawRange(0, 0); }
+    for (const m of meshes) { if (m.parent) m.parent.remove(m); m.material.dispose(); }
+    meshes = [];
+  }
+  return { update, reset };
+})();
 
 /* ---------------- The desert garage (garage.js, look 'desert') ---------------- */
 // Everything here is in the garage's own frame: floor y = 0, the open front at -z (Dfront), the walls at x = +-W/2.

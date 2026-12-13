@@ -1020,6 +1020,7 @@ async function loadCircuitFor(sess) {
 
 /* ---------------- Race control ---------------- */
 function clearField() {
+  if (RL() && RL().fx) RL().fx.reset(); // the desert's dust and tyre tracks
   for (const [id, r] of D.remotes) if (r.bot) { dropMeshes(r); D.remotes.delete(id); }
   for (const a of D.ais) dropMeshes(a); D.ais = [];
   for (const g of D.ghosts) dropMeshes(g); D.ghosts = [];
@@ -2193,6 +2194,13 @@ function frame(dt, xrFrame) {
     for (const r of D.remotes.values()) { r.live = Net.interp(r); estimateWheels(r); placeMesh(r, r.x, r.y, r.z, r.h, r.live); }
     const p = D.player;
     placeMesh(p, p.x, p.y, p.z, p.h, true);
+    // the desert: dust kicked up behind every vehicle, and the tracks they leave in the sand
+    if (D.rally && RL() && RL().fx && p.model) try {
+      const ents = [], add = (e, key, show) => { if (!e || !e.model) return; const S = RL().spec(e.veh); ents.push({ key, x: e.x, y: e.y, z: e.z, h: e.h, v: e.v || 0, air: !!e.air, len: S.len, w: S.w, kind: e.veh, show }); };
+      add(p, 'me', true); D.ais.forEach((a, i) => add(a, 'ai' + i, true));
+      for (const [id, r] of D.remotes) add(r, 'net' + id, !!r.live);
+      RL().fx.update(dt, ents, D.track, [p.model, p.real]);
+    } catch (e) { if (!D.fxErr) { D.fxErr = 1; KBLog('desert dust: ' + e.message); } }
     // the bots and friends around you, heard where they are
     if (window.KBEngine && KBEngine.ready() && cfg.sound && running) try {
       if (!fieldPool) fieldPool = KBEngine.pool(4);
@@ -2326,7 +2334,7 @@ const Drive = {
     if (isTouch() && cfg.touch === 'tilt') Tilt.enable().catch(() => {});
   },
   close() {
-    endRace(); Net.leave();
+    endRace(); Net.leave(); if (RL() && RL().fx) RL().fx.reset();
     this.active = D.active = false;
     document.body.classList.remove('driving');
     $('#dMenu').hidden = true; UI.hud(false); $('#dTouch').hidden = true;
