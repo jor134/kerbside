@@ -54,7 +54,7 @@ R.setVeh = k => { if (VEH[k]) put('ps_rallyVeh', k); };
 R.spec = k => VEH[k] || VEH.car;
 
 const cache = {}, loaded = {};
-const VL = '6'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
+const VL = '7'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
 function loadGLB(name, ver = V) {
   if (!cache[name]) cache[name] = fetch(`models/desert/${name}.glb?v=${ver}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(parseVehicle).then(m => (loaded[name] = m))
     .catch(e => { log(name + ': ' + e.message); delete cache[name]; throw e; });
@@ -218,7 +218,7 @@ R.loadDunes = () => dunesP || (dunesP = Promise.all([fetchBin(`models/desert/dun
 // square's edge, a slope falling away at APRON_S (37 degrees, too steep to drive up: you slide back), the highest of them
 // wherever it is over the dunes. Where a cut leaves the square, the bank opens into a channel the shape of the cut's
 // valley inside (its floor's width, its sides' slope: mtn.json cut), so the dunes run into it.
-const APRON_S = 0.75, APRON_UP = -1.5, CHANNEL_S = 0.9; // starting this far under its rim (the rock's edge is the top, not sand); a way in's sides
+const APRON_S = 0.75, APRON_UP = -3, CHANNEL_S = 0.9; // starting this far under its rim (the rock's face shows above the sand, the sand never climbs it); a way in's sides
 function apron(H, n, cell, half, M, MT, mtn) {
   const E = [], hw2 = (MT.meta.cut || {}).hw2 || 38, step = 6;
   for (const [ax, az, dx, dz] of [[-1, -1, 1, 0], [1, -1, 0, 1], [1, 1, -1, 0], [-1, 1, 0, -1]]) {
@@ -588,13 +588,15 @@ async function addMountain(g, D, y0) {
     if (Math.max(...hs) > ROCK_ABOVE) { const a = P(i, k), b = P(i + 1, k), c = P(i, k + 1), d = P(i + 1, k + 1); rockTri(a, c, b); rockTri(b, c, d); }
     else { const a = vert(i, k), b = vert(i + 1, k), c = vert(i, k + 1), d = vert(i + 1, k + 1); ix.push(a, c, b, b, c, d); }
   }
-  // the strips down the edge: every 5 m round the square, from 4 m into the dunes up to its ground there, in rock
-  const step = 5, n = Math.round(2 * half / step);
+  // the mountain's face round the edge: every 5 m, from its ground at the edge leaning out and down into the sand
+  // (steeper than the bank, so the bank covers it a few metres out and the rock goes into the sand, not the sand up it)
+  const step = 5, n = Math.round(2 * half / step), FACE_S = 1.3;
   for (const [ax, az, dx, dz] of [[-1, -1, 1, 0], [1, -1, 0, 1], [1, 1, -1, 0], [-1, 1, 0, -1]]) {
-    let prev = null;
+    let prev = null; const ox = dz ? ax : 0, oz = dx ? az : 0; // outwards from this side
     for (let i = 0; i <= n; i++) {
       const x = M.x + ax * half + dx * i * step, z = M.z + az * half + dz * i * step, hx = Math.max(-half, Math.min(half, x - M.x)) * 0.999 + M.x, hz = Math.max(-half, Math.min(half, z - M.z)) * 0.999 + M.z;
-      const cur = [[x, base - 4, z], [x, base + Math.max(0, M.hCut(hx, hz)), z]];
+      const top = Math.max(0, M.hCut(hx, hz)), out = (top + 8) / FACE_S;
+      const cur = [[x + ox * out, base - 8, z + oz * out], [x, base + top, z]];
       if (prev) { rockTri(prev[0], cur[0], prev[1]); rockTri(prev[1], cur[0], cur[1]); }
       prev = cur;
     }
