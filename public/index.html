@@ -2136,9 +2136,13 @@ async function loadCircuitModel(tr) {
     group.matrixAutoUpdate = false; group.matrix.copy(M);
     const real = group.clone(); real.matrixAutoUpdate = false; real.matrix.copy(M); onLayer(real, REAL);
     CM.model = group; CM.real = real; CM.fit = F;
-    const bb = new THREE.Box3(), mm = new THREE.Matrix4();
-    group.traverse(o => { if (o.geometry && o !== group) { o.updateMatrix(); o.geometry.computeBoundingBox(); bb.union(o.geometry.boundingBox.clone().applyMatrix4(mm.multiplyMatrices(M, o.matrix))); } });
-    CM.groundY = Math.min(-0.4, bb.min.y - 2);
+    // the flat green ground goes 2 m under the model's lowest point. Measured with every part's full chain of
+    // placements (Le Mans keeps its parts inside sub-groups: measuring only each part's own placement left the
+    // ground 15 m too high there, showing through the low parts of the circuit)
+    group.updateMatrixWorld(true);
+    const bb = new THREE.Box3(), wb = new THREE.Box3();
+    group.traverse(o => { if (o.geometry && o !== group) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); bb.union(wb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); } });
+    CM.groundY = Math.min(-0.4, bb.min.y - 2); KBLog(`circuit model: lowest point ${bb.min.y.toFixed(1)} m, flat ground at ${CM.groundY.toFixed(1)} m`);
     modelGroup.add(group); realWorld.add(real);
     if (tr.followsModel) { // the track's shape changed: its drawn road, viewpoints and the flat-screen road follow
       computeViewpoints(tr); modelTrackMode = null; rebuildModelTrack();
