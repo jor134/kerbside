@@ -1868,7 +1868,7 @@ const CIRCUIT_MODELS = {
   2: { file: 'silverstone', v: 10, fill: 0x545938, parts: 2, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   39: { file: 'monza', v: 7, fill: 0x6f765e, parts: 2, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   10: { file: 'melbourne', v: 3, fill: 0x545938, parts: 2, follow: true, credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // the 2018 layout: race its line
-  lemans: { file: 'lemans', v: 1, parts: 3, own: true, credit: 'Circuit de la Sarthe model by Dave Love (Sketchfab), CC BY 4.0' }, // the endurance circuit (dev only for now): no timing data, its racing line is the model's own (tools/circuit_line routed by its rubber marks)
+  lemans: { file: 'lemans', v: 2, parts: 3, own: true, credit: 'Circuit de la Sarthe model by Dave Love (Sketchfab), CC BY 4.0' }, // the endurance circuit (dev only for now): no timing data, its racing line is the model's own (tools/circuit_line routed by its rubber marks)
   desert: { desert: true, credit: 'Sand Dunes by Helindu (Sketchfab), CC BY 4.0' } // the desert rally stage (rally.js): dunes, route, gates and bivouac made in the app
 };
 CIRCUIT_MODELS.desert2 = CIRCUIT_MODELS.desert3 = CIRCUIT_MODELS.desert; // the desert's other stages: the same dunes, their own route
@@ -1996,6 +1996,9 @@ async function readCircuitGLB(buf) {
     // brighter than the scene's lights alone give (the circuits looked dim in the headset): part of each surface's own
     // colour is added back as glow, so shade still shows but nothing goes murky
     mat.emissive = new THREE.Color(f ? f[0] : 1, f ? f[1] : 1, f ? f[2] : 1).multiplyScalar(0.38); if (ti) mat.emissiveMap = tex[ti.index];
+    // solid surfaces count as fully solid whatever their texture's alpha holds (a wet road's or a tree card's): in the
+    // headset a low alpha written to the picture let the room show through (Le Mans: the track by the grid)
+    if (draw !== 'cutout' && draw !== 'overlay') { mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n\tdiffuseColor.a = 1.0;'); }; mat.customProgramCacheKey = () => 'cm-solid'; }
     if (draw === 'cutout') { mat.alphaTest = 0.5; mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n\tdiffuseColor.a = 1.0;'); }; mat.customProgramCacheKey = () => 'cm-cutout'; }
     if (draw === 'overlay') { mat.transparent = true; mat.depthWrite = false; mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.SrcAlphaFactor; mat.blendDst = THREE.OneMinusSrcAlphaFactor; mat.blendSrcAlpha = THREE.ZeroFactor; mat.blendDstAlpha = THREE.OneFactor; mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2; }
     return mat;

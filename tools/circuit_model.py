@@ -20,6 +20,7 @@ ap.add_argument('--road', required=True, help='regex of the racing-surface mater
 ap.add_argument('--drop', default='', help='regex of material names to leave out')
 ap.add_argument('--walls', default='', help='regex of the wall / guardrail / tyre-wall material names (the cars bounce off them)')
 ap.add_argument('--maxtex', type=int, default=4096)
+ap.add_argument('--alphacut', default='', help='regex of material names to cut out by their texture\'s transparency even where the source calls them opaque (trees, bushes, fences in models whose exporter dropped the alpha mode)')
 ap.add_argument('--texcap', default='', help="'regex=px;regex=px': those materials' textures cut to px instead of --maxtex (a texture shared by several materials gets the largest); the first matching regex counts")
 ap.add_argument('--rebrand', default='', help="'Material:x,y,w,h;x,y,w,h|Material2:...': sponsor boards in that material's texture (pixels, at the original size) painted over with plain PITSIDE boards")
 ap.add_argument('--keyblack', default='', help='regex of material names whose textures have a black background instead of transparency (bushes, decals): black becomes see-through')
@@ -353,6 +354,7 @@ for mi, lst in by_mat.items():
         kb = (bool(a.keyblack) and bool(re.search(a.keyblack, name))) or name in AUTO_KEY
         ii, has_a = texture(pbr['baseColorTexture']['index'], kb); mat['pbrMetallicRoughness']['baseColorTexture'] = {'index': ii}
         if kb: blend = 'cutout'
+        elif has_a and a.alphacut and re.search(a.alphacut, name): blend = 'cutout'
         elif has_a and m.get('alphaMode') in ('BLEND', 'MASK'):
             bare = re.sub(r'^rmbla\.\d+_', '', name) # Interlagos names every material rmbla.004_N: that prefix isn't a rumble strip (it made fences, trees and walls see-through)
             ground = re.search(r'(?i)road|asphalt|kerb|groove|mark|line|grass|gravel|sand|runoff|beton|rmbl|grvl|gbrm|tarmac|paint', bare) and not re.search(r'(?i)tree|bush|hedge|fence|stand', name) # 'treesline' is standing grass, not a painted line
