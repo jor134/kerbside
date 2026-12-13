@@ -20,6 +20,7 @@ ap.add_argument('--road', required=True, help='regex of the racing-surface mater
 ap.add_argument('--drop', default='', help='regex of material names to leave out')
 ap.add_argument('--walls', default='', help='regex of the wall / guardrail / tyre-wall material names (the cars bounce off them)')
 ap.add_argument('--maxtex', type=int, default=4096)
+ap.add_argument('--texcap', default='', help="'regex=px;regex=px': those materials' textures cut to px instead of --maxtex (a texture shared by several materials gets the largest); the first matching regex counts")
 ap.add_argument('--rebrand', default='', help="'Material:x,y,w,h;x,y,w,h|Material2:...': sponsor boards in that material's texture (pixels, at the original size) painted over with plain PITSIDE boards")
 ap.add_argument('--keyblack', default='', help='regex of material names whose textures have a black background instead of transparency (bushes, decals): black becomes see-through')
 ap.add_argument('--dropcubes', default='', help='regex of materials whose stray little boxes (a lone cube of at most 12 triangles, under 3 m) are placeholders to leave out, e.g. grass-textured cubes on the grid')
@@ -287,11 +288,18 @@ def rebrand(im, rects):
         while size > 8 and d.textlength('PITSIDE', font=font) > w * 0.86: size -= 1; font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', size)
         d.text((x + w / 2, y + h / 2), 'PITSIDE', fill=fg, font=font, anchor='mm')
     return im
+TEXCAP = [(re.compile(r), int(v)) for r, v in (x.rsplit('=', 1) for x in a.texcap.split(';') if x.strip())]
+SRC_CAP = {} # each image's size limit: the largest any material using it asks for
+for m_ in j['materials']:
+    bt_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
+    if not bt_: continue
+    s_ = j['textures'][bt_['index']]['source']; px_ = next((v for r, v in TEXCAP if r.search(m_.get('name', ''))), a.maxtex)
+    SRC_CAP[s_] = max(SRC_CAP.get(s_, 0), px_)
 def texture(ti, key=False):
     s = j['textures'][ti]['source']
     if (s, key) in img_of: return img_of[(s, key)]
-    im = image(s); im.load()
-    if not key and s not in PLAIN_SRC and s not in REB_SRC and s not in STEEL_SRC and s not in TINT_SRC and max(im.size) <= a.maxtex and im.format in ('PNG', 'JPEG'):
+    im = image(s); im.load(); cap = SRC_CAP.get(s, a.maxtex)
+    if not key and s not in PLAIN_SRC and s not in REB_SRC and s not in STEEL_SRC and s not in TINT_SRC and max(im.size) <= cap and im.format in ('PNG', 'JPEG'):
         # untouched: the original file's own bytes, so the texture is exactly as uploaded (no recompression)
         sim = j['images'][s]; bv = j['bufferViews'][sim['bufferView']]; o = bv.get('byteOffset', 0); raw = B[o:o + bv['byteLength']]
         has_a = im.mode in ('RGBA', 'LA', 'P') and im.convert('RGBA').getchannel('A').getextrema()[0] < 250
@@ -303,7 +311,7 @@ def texture(ti, key=False):
     if s in REB_SRC: im = rebrand(im, REB_SRC[s])
     if s in STEEL_SRC and not key: im = steel(im)
     if s in TINT_SRC: im = Image.eval(im.convert('RGB'), lambda v, k=TINT_SRC[s]: int(min(255, v * k)))
-    if max(im.size) > a.maxtex: k = a.maxtex / max(im.size); im = im.resize((max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k))), Image.LANCZOS)
+    if max(im.size) > cap: k = cap / max(im.size); im = im.resize((max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k))), Image.LANCZOS)
     has_a = im.mode in ('RGBA', 'LA', 'P') and im.convert('RGBA').getchannel('A').getextrema()[0] < 250
     bio = io.BytesIO()
     if has_a: im.convert('RGBA').save(bio, 'PNG', optimize=True); mime = 'image/png'

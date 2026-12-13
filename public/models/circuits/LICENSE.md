@@ -23,3 +23,8 @@ as PITSIDE boards, textures resized and recompressed, geometry stored more compa
 - suzuka.glb: "Suzuka Circuit 2001 layout" (Panasonic, Canon, Bridgestone and Mild Seven boards repainted as PITSIDE boards)
 - monaco.glb: "Circuit de Monaco" by SidewalkNZ (https://sketchfab.com/SidewalkNZ), CC BY 4.0 (sponsor and event boards repainted as PITSIDE boards)
 - interlagos.glb: "Interlagos Circuit 2023 layout" (sponsor and credits boards repainted as PITSIDE boards)
+- lemans.glb, lemans.2.glb, lemans.3.glb, lemans.road.bin: "(READ DESCRIPTION) Circuit de la Sarthe Le Mans"
+  (https://sketchfab.com/3d-models/read-description-circuit-de-la-sarthe-le-mans-99a77cc2d7d44c1ab35982e4ac3d8974), its full
+  version from the author's own download link; the 2017 layout kept (the sim's collision copy, the no-chicane Mulsanne,
+  crowds, marshals and parked vehicles left out), sponsor and logo boards made plain, roadside detail simplified,
+  textures cut to 256-1024 px (tools/circuit_model.py --texcap)
