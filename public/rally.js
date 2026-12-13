@@ -405,7 +405,9 @@ function layout(tr, D) {
       blocks.push({ x, z, r: 0.5 });
     }
   }
-  // the old fort: a wall across the route with a gateway on it, towers either side, obelisks before and after
+  // the old fort: an enclosure 84 m across and 30 m deep, its front wall across the route with the gateway in it,
+  // a second, wider gateway in the back wall (one stage leaves through it at an angle), towers at the corners,
+  // tents in the yard either side of the track, obelisks before and inside, broken ruins outside
   const F = D.marks.fort, cu = Math.cos(FORT_DIR), su = Math.sin(FORT_DIR); // along the route (u) and across it (v)
   const piece = (f, u, vv, yaw, hx, hz) => {
     const x = F.x + cu * u - su * vv, z = F.z + su * u + cu * vv, ry = -(FORT_DIR + Math.PI / 2) + yaw; // its own x across the route
@@ -421,7 +423,22 @@ function layout(tr, D) {
     piece(4, -16, 17 * sg, 0, 0.6, 1.8);
     piece(3, 16, 17 * sg, 0, 0.6, 1.8);
   }
-  piece(7, 3, 49.5, 0.08, 7.7, 1.75); // ruins: the wall carries on, broken, on one side
+  const DEEP = 30, Q = Math.PI / 2;
+  for (const sg of [-1, 1]) {
+    piece(8, 0, 42 * sg, 0, 1.97, 1.97); piece(8, DEEP, 42 * sg, 0, 1.97, 1.97); // corner towers
+    piece(0, 8.5, 42 * sg, Q, 6, 1.27); piece(0, 21.5, 42 * sg, Q, 6, 1.27); // the side walls, the same pieces turned along the route
+  }
+  // the back wall: its gateway from 18 m on one side to 10 m on the other, where both stages cross it
+  piece(8, DEEP, -20, 0, 1.97, 1.97); piece(8, DEEP, 12, 0, 1.97, 1.97);
+  piece(0, DEEP, -28.2, 0, 6, 1.27); piece(0, DEEP, -34.2, 0, 6, 1.27);
+  piece(5, DEEP, 21.9, 0, 7.7, 2.6); piece(0, DEEP, 34, 0, 6, 1.27);
+  // tents in the yard, clear of both stages' lines through it
+  for (const [u, vv, yaw] of [[10, 29, 0.1], [22, 31, -0.15], [11, -31, 0.2], [22, -32, -0.1]]) {
+    const x = F.x + cu * u - su * vv, z = F.z + su * u + cu * vv, ry = -(FORT_DIR + Math.PI / 2) + yaw;
+    props.push({ m: 'tent', x, z, y: h(x, z) - 0.15, yaw: ry });
+    blocks.push({ x, z, c: Math.cos(ry), s: Math.sin(ry), hx: 3.2, hz: 2.2 });
+  }
+  piece(7, 3, 49.5, 0.08, 7.7, 1.75); // ruins: broken wall outside, on one side
   piece(1, -6, 62, 0.6, 6, 2.6);
   piece(2, -6, -62, -0.6, 5.95, 2.66);
   tr.props = props; tr.blocks = blocks;
@@ -643,12 +660,32 @@ async function addMountain(g, D, y0) {
   bg.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.add(new THREE.Mesh(bg, KBMat({ map: softSand(), vertexColors: true, color: 0xffffff }, 'matte')));
 }
+// A tent in the fort's yard: a striped canvas ridge on poles, open at the front, 6.4 m by 4.4 m
+let tentParts = null;
+function fortTent() {
+  if (!tentParts) {
+    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 8; const c = cv.getContext('2d');
+    for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#7a4a2a' : '#d9c7a2'; c.fillRect(i * 8, 0, 8, 8); }
+    const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    tentParts = { canvas: KBMat({ map: t, color: 0xffffff, side: THREE.DoubleSide }, 'matte'), plain: KBMat({ color: 0xcdb991, side: THREE.DoubleSide }, 'matte'), pole: KBMat({ color: 0x5b4632 }, 'satin') };
+  }
+  const T = tentParts, g = new THREE.Group(), W = 4.4, L = 6.4, eave = 1.3, peak = 2.6, sl = Math.hypot(W / 2, peak - eave), ang = Math.atan2(peak - eave, W / 2);
+  for (const sx of [-1, 1]) { // the two roof slopes, then low side walls down to the sand
+    const r = new THREE.Mesh(new THREE.PlaneGeometry(L, sl), T.canvas); r.rotation.set(-Math.PI / 2 + sx * (Math.PI / 2 - ang), 0, 0, 'YXZ'); r.rotation.y = Math.PI / 2;
+    r.position.set(sx * W / 4, (peak + eave) / 2, 0); g.add(r);
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(L, eave), T.plain); w.rotation.y = Math.PI / 2; w.position.set(sx * W / 2, eave / 2, 0); g.add(w);
+  }
+  const sh = new THREE.Shape(); sh.moveTo(-W / 2, 0); sh.lineTo(-W / 2, eave); sh.lineTo(0, peak); sh.lineTo(W / 2, eave); sh.lineTo(W / 2, 0); sh.lineTo(-W / 2, 0);
+  const back = new THREE.Mesh(new THREE.ShapeGeometry(sh), T.plain); back.position.z = -L / 2; g.add(back);
+  for (const z of [-L / 2, 0, L / 2]) { const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, peak, 6), T.pole); pl.position.set(0, peak / 2, z); g.add(pl); }
+  return g;
+}
 async function addProps(g, tr) {
-  const names = [...new Set(tr.props.filter(p => p.m !== 'camel').map(p => p.m))];
+  const names = [...new Set(tr.props.filter(p => p.m !== 'camel' && p.m !== 'tent').map(p => p.m))];
   const models = {}; await Promise.all(names.map(n => loadGLB(n, VL).then(m => { models[n] = matte(m); }).catch(() => null)));
   const C = tr.props.some(p => p.m === 'camel') ? await loadCamel().catch(() => null) : null;
   for (const p of tr.props) {
-    const o = p.m === 'camel' ? C && camel(C, p.phase) : models[p.m] && propGroup(models[p.m]); if (!o) continue;
+    const o = p.m === 'camel' ? C && camel(C, p.phase) : p.m === 'tent' ? fortTent() : models[p.m] && propGroup(models[p.m]); if (!o) continue;
     o.position.set(p.x, p.y, p.z); o.rotation.y = p.yaw || 0; if (p.s) o.scale.setScalar(p.s); g.add(o);
   }
 }
@@ -690,7 +727,10 @@ R.mini = (tr, base, hw, lift) => {
   const palmM = KBMat({ color: 0x3e6b34 }, 'matte');
   for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, m = new THREE.Mesh(new THREE.ConeGeometry(9, 26, 6), palmM); m.position.set(O.x + Math.cos(a) * 60, O.y - y0 + 13, O.z + Math.sin(a) * 60); g.add(m); }
   const fortM = KBMat({ color: 0xb48a5e }, 'matte'), c = Math.cos(FORT_DIR), s2 = Math.sin(FORT_DIR);
-  for (const v of [-38, 38]) { const m = new THREE.Mesh(new THREE.BoxGeometry(14, 22, 56), fortM); m.position.set(F.x - s2 * v, F.y - y0 + 11, F.z + c * v); m.rotation.y = -FORT_DIR; g.add(m); }
+  const fb = (u, v, lu, lv) => { const m = new THREE.Mesh(new THREE.BoxGeometry(lu, 22, lv), fortM); m.position.set(F.x + c * u - s2 * v, F.y - y0 + 11, F.z + s2 * u + c * v); m.rotation.y = -FORT_DIR; g.add(m); };
+  for (const v of [-38, 38]) fb(0, v, 14, 56); // the front wall either side of the gateway
+  for (const v of [-66, 66]) fb(23.5, v, 47, 14); // the side walls (the table's fort is drawn about half again as big)
+  fb(47, -47, 14, 38); fb(47, 41, 14, 50); // the back wall either side of its gateway
   return g;
 };
 R.hookCopies = root => root.traverse(o => { if (o.geometry && o.geometry.userData.anim) o.onBeforeRender = o.geometry.userData.anim; });
