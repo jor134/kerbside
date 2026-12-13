@@ -3268,7 +3268,9 @@ function drawXRPanel() {
   const y8 = 1184;
   btn(32, y8, 300, App.xrPage === 'races' ? 'Back to timing' : 'Load a race', App.xrPage === 'races', () => { App.xrPage = App.xrPage === 'races' ? 'main' : 'races'; if (App.xrPage === 'races' && !sessions.length) loadSessionList(App.xrYear || new Date().getFullYear()).then(() => { App.uiDirty = true; }); });
   btn(342, y8, 250, App.source === 'live' ? 'Live: on' : 'Go live', App.source === 'live', () => { App.xrPage = 'main'; showSource('live'); Live.connect(); });
-  btn(602, y8, 180, window.KBTut && KBTut.active() ? 'Tutorial: on' : 'Tutorial', !!(window.KBTut && KBTut.active()), () => { if (!window.KBTut) return; if (KBTut.active()) KBTut.finish(false); else KBTut.start(); });
+  if (App.debug && window.KBUnlock && KBUnlock.dev && window.KBRally) // creator unlock + debug on: the desert rally switch, in the tutorial's place (the headset keyboard can't be relied on to type dev:desert)
+    btn(602, y8, 180, KBRally.on() ? 'Desert: on' : 'Desert: off', KBRally.on(), () => { const on = KBRally.toggle(); KBLog('desert rally ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'Desert rally on: tap the Look button until it says Desert.' : 'Desert rally off.', 5000); });
+  else btn(602, y8, 180, window.KBTut && KBTut.active() ? 'Tutorial: on' : 'Tutorial', !!(window.KBTut && KBTut.active()), () => { if (!window.KBTut) return; if (KBTut.active()) KBTut.finish(false); else KBTut.start(); });
   btn(792, y8, 200, App.debug ? 'Debug: on' : 'Debug info', !!App.debug, () => { App.debug = !App.debug; App.debugDirty = true; });
   if (App.xrPage === 'rooms') drawRoomsPage(c, hits);
   if (App.xrPage === 'races') { // the session picker, in place of the timing board
