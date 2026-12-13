@@ -6,7 +6,9 @@
    With a fourth argument `keep`, a collapse only ever keeps one of the two ends where it was (no new
    positions), and out.bin ends with int32[nv] giving each kept vertex's index in in.bin, so the caller can
    carry texture coordinates, normals and skin weights across (tools/driver_model.py).
-   build: gcc -O2 -o qem tools/qem.c -lm      usage: ./qem in.bin out.bin target [keep] */
+   With a fifth argument `lock` (after keep), the corners of open edges never move at all: texture seams stay
+   closed (tools/rally_vehicle.py).
+   build: gcc -O2 -o qem tools/qem.c -lm      usage: ./qem in.bin out.bin target [keep [lock]] */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,7 +19,7 @@ typedef struct { int *f; int n, cap; } List;
 typedef struct { double cost; int a, b, sa, sb; double p[3]; } Item;
 
 static int nv, nt; static double *P; static int *T; static char *dead; static char *vdead; static int *stamp;
-static Quad *Q; static List *adj; static Item *heap; static int hn, hcap; static int keep = 0; static int *origin;
+static Quad *Q; static List *adj; static Item *heap; static int hn, hcap; static int keep = 0; static int lock = 0; static char *border; static int *origin;
 
 static void ladd(List *l, int f) { if (l->n == l->cap) { l->cap = l->cap ? l->cap * 2 : 8; l->f = realloc(l->f, l->cap * sizeof(int)); } l->f[l->n++] = f; }
 static void qplane(Quad *o, double a, double b, double c, double d, double w) {
@@ -65,12 +67,12 @@ static int cmpi(const void *x, const void *y) { long long a = *(const long long*
 
 int main(int argc, char **argv) {
   if (argc < 4) { fprintf(stderr, "usage: qem in.bin out.bin target\n"); return 1; }
-  FILE *fi = fopen(argv[1], "rb"); int target = atoi(argv[3]); keep = argc > 4 && !strcmp(argv[4], "keep");
+  FILE *fi = fopen(argv[1], "rb"); int target = atoi(argv[3]); keep = argc > 4 && !strcmp(argv[4], "keep"); lock = argc > 5 && !strcmp(argv[5], "lock");
   if (fread(&nv, 4, 1, fi) != 1 || fread(&nt, 4, 1, fi) != 1) return 1;
   P = malloc(nv*3*sizeof(double)); T = malloc(nt*3*sizeof(int));
   if (fread(P, sizeof(double), nv*3, fi) != (size_t)nv*3 || fread(T, 4, nt*3, fi) != (size_t)nt*3) return 1; fclose(fi);
   origin = malloc(nv*sizeof(int)); for (int v = 0; v < nv; v++) origin[v] = v;
-  dead = calloc(nt, 1); vdead = calloc(nv, 1); stamp = calloc(nv, sizeof(int)); Q = calloc(nv, sizeof(Quad)); adj = calloc(nv, sizeof(List));
+  dead = calloc(nt, 1); vdead = calloc(nv, 1); border = calloc(nv, 1); stamp = calloc(nv, sizeof(int)); Q = calloc(nv, sizeof(Quad)); adj = calloc(nv, sizeof(List));
   for (int f = 0; f < nt; f++) { double n[3]; fnormal(f, NULL, -1, n); double l = sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);
     if (l < 1e-18) { dead[f] = 1; continue; } double a = n[0]/l, b = n[1]/l, c = n[2]/l, d = -(a*P[3*T[f*3]] + b*P[3*T[f*3]+1] + c*P[3*T[f*3]+2]);
     for (int k = 0; k < 3; k++) { qplane(&Q[T[f*3+k]], a, b, c, d, l * 0.5); ladd(&adj[T[f*3+k]], f); } }
@@ -81,6 +83,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < ne; ) { int j = i; while (j < ne && E[j] == E[i]) j++;
     int a = (int)(E[i] / nv), b = (int)(E[i] % nv);
     if (j - i == 1) { /* open edge: a plane through it, upright to the face, heavily weighted */
+      border[a] = border[b] = 1;
       int f = -1; for (int m = 0; m < adj[a].n && f < 0; m++) { int g = adj[a].f[m]; if (dead[g]) continue; for (int k = 0; k < 3; k++) if (T[g*3+k] == b) f = g; }
       if (f >= 0) { double n[3]; fnormal(f, NULL, -1, n); double *pa = P+3*a, *pb = P+3*b, e[3] = { pb[0]-pa[0], pb[1]-pa[1], pb[2]-pa[2] };
         double c[3] = { e[1]*n[2]-e[2]*n[1], e[2]*n[0]-e[0]*n[2], e[0]*n[1]-e[1]*n[0] }, l = sqrt(c[0]*c[0]+c[1]*c[1]+c[2]*c[2]), el2 = e[0]*e[0]+e[1]*e[1]+e[2]*e[2];
@@ -93,6 +96,9 @@ int main(int argc, char **argv) {
     Item it = hpop(); int a = it.a, b = it.b;
     if (vdead[a] || vdead[b] || it.sa != stamp[a] || it.sb != stamp[b]) continue;
     if (flips(a, b, it.p) || flips(b, a, it.p)) continue;
+    /* lock: an open edge's corners never move (a texture seam is two open edges on top of each other; letting
+       either side slide along it opens cracks you can see through) */
+    if (lock && ((border[a] && memcmp(it.p, P + 3*a, 3*sizeof(double))) || (border[b] && memcmp(it.p, P + 3*b, 3*sizeof(double))))) continue;
     /* link condition: the two ends may share only the (one or two) faces' third corners, or the surface tears */
     markId++; int shared = 0, edgeFaces = 0;
     for (int i = 0; i < adj[a].n; i++) { int f = adj[a].f[i]; if (dead[f]) continue; for (int k = 0; k < 3; k++) mark[T[f*3+k]] = markId; }

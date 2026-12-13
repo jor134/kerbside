@@ -19,6 +19,7 @@ ap.add_argument('src'); ap.add_argument('dst')
 ap.add_argument('--len', type=float, default=1, help='real length, metres (along the nose direction)')
 ap.add_argument('--rot', default='', help="rotations applied in order, e.g. 'x-90,y180'")
 ap.add_argument('--tris', type=int, default=0)
+ap.add_argument('--weld', action='store_true', help='join seams by position before simplifying (for light copies: no cracks, a little texture smear at seams)')
 ap.add_argument('--full', default='', help='materials kept at full detail (the budget simplifies the rest more)')
 ap.add_argument('--scale', type=float, default=0, help='fixed scale instead of --len (props and scenery)')
 ap.add_argument('--keep', default='', help='keep only materials matching this')
@@ -107,11 +108,11 @@ allP = (allP - ctr) * k
 print('size (w, h, l):', np.round(allP.max(0) - allP.min(0), 2), 'triangles:', sum(len(g['I']) for g in groups.values()))
 
 # simplify
-def qem(V, T, target):
+def qem(V, T, target, lock=True):
     with tempfile.TemporaryDirectory() as td:
         a, b = os.path.join(td, 'in.bin'), os.path.join(td, 'out.bin')
         with open(a, 'wb') as f: f.write(struct.pack('<ii', len(V), len(T))); f.write(V.astype(np.float64).tobytes()); f.write(T.astype(np.int32).tobytes())
-        subprocess.run([QEM, a, b, str(target), 'keep'], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([QEM, a, b, str(target), 'keep'] + (['lock'] if lock else []), check=True, stdout=subprocess.DEVNULL) # seams held shut
         r = open(b, 'rb').read(); nv, nt = struct.unpack('<ii', r[:8]); o = 8
         V2 = np.frombuffer(r, np.float64, nv * 3, o).reshape(nv, 3); o += nv * 24
         T2 = np.frombuffer(r, np.int32, nt * 3, o).reshape(nt, 3); o += nt * 12
@@ -128,7 +129,10 @@ if A.tris and total + kept_ > A.tris:
         # drop unused vertices first
         used = np.unique(g['I']); remap = -np.ones(len(g['P']), np.int64); remap[used] = np.arange(len(used))
         V, T = g['P'][used], remap[g['I']]
-        V2, T2, org = qem(V, T, want)
+        if A.weld: # the light copy: seams joined by position first, so they can't open (each corner keeps one side's texture spot)
+            q = np.round(V / 1e-4).astype(np.int64); _, first, inv = np.unique(q, axis=0, return_index=True, return_inverse=True); inv = inv.ravel()
+            V2, T2, org = qem(V[first], inv[T], want, lock=False); org = first[org]
+        else: V2, T2, org = qem(V, T, want)
         g['P'] = V2; g['N'] = g['N'][used][org]; g['UV'] = g['UV'][used][org]; g['I'] = T2.astype(np.int64)
     print('simplified to', sum(len(g['I']) for g in groups.values()), 'triangles')
 for g in groups.values(): # normals missing in the source: from the faces

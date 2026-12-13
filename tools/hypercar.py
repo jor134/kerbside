@@ -9,9 +9,9 @@ CARS = {
     # node names to leave out (duplicates and blur copies), materials to leave out (steering wheel, blur rims, glows),
     # road wheels' materials, real length (m), credit
     'ferrari': dict(nodes=r'^Object_74$', mats=r'^(EXT_Rim_Blur.*|sw_.*|963_sw_carbon|GLOW.*|TRANSPARENTE|DISPLAY_TRANSPARENTE|logo_cos)$',
-                    wheels=r'^(RIMS|Wheels|EXT_Tyre)$', len=5.0, credit='"Ferrari 499p For (vecarz)" by clementinaferreiro19 (Sketchfab), CC BY 4.0'),
+                    wheels=r'^(RIMS|Wheels|EXT_Tyre)$', len=5.1, credit='"Ferrari 499p For (vecarz)" by clementinaferreiro19 (Sketchfab), CC BY 4.0'),
     'peugeot': dict(nodes=r'SBLUR|RIM_BLUR|RIM_STATIC|STEERWHEEL', mats=r'^(EXT_RIM_BLUR|STEER_.*|INT_GLASS_STEER|EXT_DECALS|INT_DECALS)$',
-                    wheels=r'^(EXT_RIMS|EXT_TIRES)$', len=5.0, credit='"2024 | Peugeot 9X8 EVO" by kevin (Sketchfab), CC BY 4.0'),
+                    wheels=r'^(EXT_RIMS|EXT_TIRES)$', len=5.15, credit='"2024 | Peugeot 9X8 EVO" by kevin (Sketchfab), CC BY 4.0'),
     'alpine': dict(nodes=r'^$', mats=r'^8432765$', wheels=r'^(material|material_23)$', len=4.75,
                    credit='"Alpine A480 Le Mans Hypercar" by www.vecarz.com (Sketchfab), CC BY 4.0'),
 }
@@ -37,6 +37,6 @@ for n in j['nodes']:
         b[off:off + I.nbytes] = I.tobytes(); gone += len(I)
 print('%s: %d triangles of duplicate or blur parts out' % (name, gone))
 open('/tmp/hc_prep.glb', 'wb').write(bytes(b))
-for dst, tris, tex in [(name + '.glb', 110000, 1024), (name + '.lod.glb', 22000, 512)]:
+for dst, tris, tex, weld in [(name + '.glb', 140000, 1024, []), (name + '.lod.glb', 25000, 512, ['--weld'])]: # yours: seams held shut; the field's: seams joined
     subprocess.run([sys.executable, '-I', 'tools/rally_vehicle.py', '/tmp/hc_prep.glb', OUT + dst, '--len', str(C['len']), '--tris', str(tris), '--maxtex', str(tex),
-                    '--drop', C['mats'], '--wheels', C['wheels'] + ':4:0.8', '--paint', PAINT[name], '--credit', C['credit']], check=True)
+                    '--drop', C['mats'], '--wheels', C['wheels'] + ':4:0.8', '--paint', PAINT[name], '--credit', C['credit']] + weld, check=True)

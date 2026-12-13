@@ -50,17 +50,17 @@ const VEH = {
 R.VEH = VEH;
 // The Hypercar class (Le Mans prototypes, raced on the circuits in place of the formula cars: drive.js D.hyper):
 // their own models (tools/hypercar.py), each one's own steering wheel taken out so the race car's goes in its place
-// at the same spot. Grip and braking grow with speed (downforce) but less than a formula car's; about the same top speed.
+// at the same spot. Eyes sit about 8 cm under each windscreen's top edge, as a driver's do. Grip and braking grow with speed (downforce) but less than a formula car's; about the same top speed.
 const HYPER_PH = { top: 94, wb: 3.15, hyper: true, eng: v => Math.min(9.5, 830 / Math.max(v, 4)), drag: v => 0.00092 * v * v + 0.12,
   brk: () => 0, lat: () => 0, steerMax: v => 0.36 / (1 + v / 18) };
 HYPER_PH.brk = v => 14.5 + 0.0026 * v * v; HYPER_PH.lat = v => 13.5 + 0.0031 * v * v;
 Object.assign(VEH, {
-  hyper_ferrari: { name: 'Red hypercar', file: 'hyper/ferrari', lod: 'hyper/ferrari.lod', len: 5.0, w: 2.03, h: 1.23, hyper: true,
-    eye: { x: 0.15, y: 0.98, z: 0.16 }, wheel: { y: 0.605, z: 0.66, tilt: 0.25 }, ph: HYPER_PH },
-  hyper_peugeot: { name: 'Black hypercar', file: 'hyper/peugeot', lod: 'hyper/peugeot.lod', len: 5.0, w: 2.0, h: 1.28, hyper: true,
-    eye: { x: 0.15, y: 1.0, z: 0.1 }, wheel: { y: 0.63, z: 0.6, tilt: 0.3 }, ph: HYPER_PH },
+  hyper_ferrari: { name: 'Red hypercar', file: 'hyper/ferrari', lod: 'hyper/ferrari.lod', len: 5.1, w: 2.07, h: 1.25, hyper: true,
+    eye: { x: 0.15, y: 0.78, z: 0.12 }, wheel: { y: 0.62, z: 0.67, tilt: 0.3 }, ph: HYPER_PH },
+  hyper_peugeot: { name: 'Black hypercar', file: 'hyper/peugeot', lod: 'hyper/peugeot.lod', len: 5.15, w: 2.06, h: 1.32, hyper: true,
+    eye: { x: 0.15, y: 0.84, z: 0.05 }, wheel: { y: 0.65, z: 0.62, tilt: 0.3 }, ph: HYPER_PH },
   hyper_alpine: { name: 'Blue hypercar', file: 'hyper/alpine', lod: 'hyper/alpine.lod', len: 4.75, w: 1.98, h: 1.27, hyper: true,
-    eye: { x: 0.17, y: 1.0, z: 0.15 }, wheel: { y: 0.62, z: 0.65, tilt: 0.3 }, ph: HYPER_PH }
+    eye: { x: 0.17, y: 0.84, z: 0.05 }, wheel: { y: 0.64, z: 0.55, tilt: 0.3 }, ph: HYPER_PH }
 });
 R.HYPER = ['hyper_ferrari', 'hyper_peugeot', 'hyper_alpine'];
 R.hyperVeh = () => R.HYPER.includes(get('ps_hyperVeh')) ? get('ps_hyperVeh') : R.HYPER[0];
@@ -73,7 +73,7 @@ R.spec = k => VEH[k] || VEH.car;
 
 const cache = {}, loaded = {};
 const VL = '7'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
-const HV = '2'; // the hypercars' models
+const HV = '3'; // the hypercars' models
 function loadGLB(name, ver = V) {
   // a name with a folder (hyper/…) is under models/ itself, with its own version
   if (!cache[name]) cache[name] = fetch(`models/${name.includes('/') ? name : 'desert/' + name}.glb?v=${name.includes('/') ? HV : ver}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(parseVehicle).then(m => (loaded[name] = m))
