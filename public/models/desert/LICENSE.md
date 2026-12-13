@@ -18,3 +18,6 @@ for other players' and bots' vehicles (tools/rally_vehicle.py). Each .glb keeps 
 - fort0-5.glb, fort7.glb, fort8.glb: "Desert Fortress Walls" by Nicolai Kilstrup (https://sketchfab.com/nkilstrup,
   https://sketchfab.com/3d-models/desert-fortress-walls-72deaff2bf1b49f295b43bfd7e4ef570); one file per wall piece, textures
   resized, arranged into a gateway on the stage in rally.js
+- wheel.glb: the steering wheel out of "MAZ-6440RR Dakar" by Kevin Love (above), laid flat, its texture cropped
+  (tools/rally_wheel.py); used in every rally vehicle's cab, with the app's live screen on its hub. The truck's and the
+  buggy's own wheels are taken out of truck.glb and buggy.glb so only the turning one shows.

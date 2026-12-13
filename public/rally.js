@@ -7,7 +7,7 @@
 (function () {
 'use strict';
 const KB = window.KB, THREE = KB.THREE;
-const V = '3';
+const V = '4';
 const log = m => window.KBLog && KBLog('rally: ' + m);
 const R = {};
 
@@ -34,7 +34,8 @@ function phys(o) {
 const VEH = {
   car: { name: 'Rally car', file: 'car', lod: 'car.lod', len: 4.6, w: 2.2, h: 1.9, eye: { x: 0.38, y: 1.42, z: 0.05 }, wheel: { y: 1.08, z: 0.5, tilt: 0.75 },
     ph: phys({ top: 48, acc: 6.5, lat: 8.5, brk: 8.5, steer: 0.55, wb: 2.9 }) },
-  truck: { name: 'Rally truck', file: 'truck', lod: 'truck.lod', len: 7.5, w: 2.6, h: 3.5, eye: { x: 0.55, y: 2.95, z: 0.3 }, wheel: { y: 2.45, z: 0.78, tilt: 1.0 },
+  // the truck: you sit behind its own wheel (taken out of the model and turned here: tools/rally_wheel.py), at x 0.79
+  truck: { name: 'Rally truck', file: 'truck', lod: 'truck.lod', len: 7.5, w: 2.6, h: 3.5, eye: { x: 0.79, y: 2.95, z: 0.3 }, wheel: { y: 2.416, z: 1.092, tilt: 0.375 },
     ph: phys({ top: 42, acc: 4.2, lat: 6.5, brk: 6.5, steer: 0.45, wb: 4.2 }) },
   buggy: { name: 'Buggy', file: 'buggy', lod: 'buggy.lod', len: 3.6, w: 1.6, h: 1.4, eye: { x: 0.32, y: 1.1, z: -0.35 }, wheel: { y: 0.8, z: 0.1, tilt: 0.6 },
     ph: phys({ top: 45, acc: 7, lat: 9, brk: 9, steer: 0.6, wb: 2.6 }) },

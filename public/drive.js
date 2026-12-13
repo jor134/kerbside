@@ -1454,13 +1454,15 @@ const cockpit = (() => {
   const colours = [0xd2342b, 0x2f8f4e, 0xe8c33a, 0x2f6fd0, 0xf28a1e, 0xe9e6df, 0x8e5bd6, 0x2f8f4e];
   colours.forEach((cl, i) => { const sx = i < 4 ? -1 : 1, k = i % 4; const b = cyl(proc, 0.008, 0.008, sx * (0.075 + (k % 2) * 0.026), 0.045 - Math.floor(k / 2) * 0.03, -0.012, KBMat({ color: cl }, 'plastic'), 10); b.rotation.x = Math.PI / 2; });
   for (const x of [-0.045, 0, 0.045]) { const d = cyl(proc, 0.013, 0.012, x, -0.045, -0.014, metal, 12); d.rotation.x = Math.PI / 2; box(proc, 0.004, 0.012, 0.004, x, -0.038, -0.021, KBMat({ color: 0xd2342b }, 'plastic')); }
-  loadWheel(wheel, proc);
+  const C = { rig, wheel, arms, gloves, suit, body: null, proc, f1W: null, rallyW: null, rallyLoading: false };
+  loadWheel('models/f1/wheel.glb?v=2').then(g => { wheel.remove(proc); wheel.add(g); C.f1W = g; C.proc = null; }).catch(e => { window.KBLog && KBLog('wheel model: ' + e.message); });
   rig.traverse(o => { o.layers.enable(0); o.layers.enable(KB.REAL); });
-  return { rig, wheel, arms, gloves, suit, body: null };
+  return C;
 })();
-// The steering wheel model (models/f1/wheel.glb, made by tools/wheel_model.py from "Race Steering wheel" by SDC PERFORMANCE,
-// CC BY 4.0): read here with no loader. Its screen was taken out; the app's own live screen (drawDash) goes in its place,
-// and the shift-light strip glows with the revs.
+// The steering wheel models, read here with no loader: the race car's (models/f1/wheel.glb, made by tools/wheel_model.py
+// from "Race Steering wheel" by SDC PERFORMANCE, CC BY 4.0), its screen taken out and the shift-light strip glowing with the
+// revs; and the rally vehicles' (models/desert/wheel.glb, the rally truck's own wheel, tools/rally_wheel.py). Each gets the
+// app's own live screen (drawDash) where its extras say.
 const shiftMat = { m: null };
 // The wheel's textures carry an alpha channel; in mixed reality any alpha under 1 shows your room through (it did).
 function opaqueOut(mat) {
@@ -1468,8 +1470,8 @@ function opaqueOut(mat) {
   mat.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); sh.fragmentShader = sh.fragmentShader.replace(/}\s*$/, '  gl_FragColor.a = 1.0;\n}'); };
   mat.needsUpdate = true; return mat;
 }
-function loadWheel(wheel, proc) {
-  fetch('models/f1/wheel.glb?v=2').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(async buf => {
+function loadWheel(url) {
+  return fetch(url).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(async buf => {
     const dv = new DataView(buf), jl = dv.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl))), bin = 20 + jl + 8;
     const view = i => { const v = j.bufferViews[i]; return buf.slice(bin + (v.byteOffset || 0), bin + (v.byteOffset || 0) + v.byteLength); };
     const read = i => { const a = j.accessors[i], n = a.count * { SCALAR: 1, VEC2: 2, VEC3: 3 }[a.type];
@@ -1496,8 +1498,19 @@ function loadWheel(wheel, proc) {
     const sc = j.asset.extras.screen, screen = new THREE.Mesh(new THREE.PlaneGeometry(sc.size[0], sc.size[1]), opaqueOut(new THREE.MeshBasicMaterial({ map: dash.tex })));
     screen.rotation.y = Math.PI; screen.position.set(sc.centre[0], sc.centre[1], sc.centre[2] - 0.0008); g.add(screen);
     g.traverse(o => { o.layers.enable(0); o.layers.enable(KB.REAL); });
-    wheel.remove(proc); wheel.add(g);
-  }).catch(e => { window.KBLog && KBLog('wheel model: ' + e.message); });
+    return g;
+  });
+}
+// in a rally vehicle, its wheel instead of the race car's (loaded the first time you sit in one)
+function pickWheel(rally) {
+  const C = cockpit;
+  if (rally && !C.rallyW && !C.rallyLoading) {
+    C.rallyLoading = true;
+    loadWheel('models/desert/wheel.glb?v=1').then(g => { C.rallyW = g; C.wheel.add(g); }).catch(e => { window.KBLog && KBLog('rally wheel: ' + e.message); C.rallyLoading = false; });
+  }
+  if (C.f1W) C.f1W.visible = !rally || !C.rallyW;
+  if (C.proc) C.proc.visible = !rally || !C.rallyW;
+  if (C.rallyW) C.rallyW.visible = rally;
 }
 const wheel = cockpit.wheel;
 const armA = new THREE.Vector3(), armB = new THREE.Vector3(), armUp = new THREE.Vector3(0, 1, 0);
@@ -1509,7 +1522,7 @@ function updateCockpit() {
   if (cockpit.body && (!on || cockpit.body.parent !== host)) { cockpit.body.geometry = KB.CarGeo.body; cockpit.body = null; }
   if (cockpit.rig.parent !== host) { if (cockpit.rig.parent) cockpit.rig.parent.remove(cockpit.rig); if (host) host.add(cockpit.rig); }
   cockpit.rig.visible = on; if (!on) return;
-  const rally = !!host.userData.rally; cockpit.rig.position.x = rally ? EYE.x || 0 : 0; wheel.visible = !D.noWheel;
+  const rally = !!host.userData.rally; cockpit.rig.position.x = rally ? EYE.x || 0 : 0; wheel.visible = !D.noWheel; pickWheel(rally);
   cockpit.rig.position.y = rally && host.userData.body ? host.userData.body.position.y : 0; // the wheel rides the springs with the cab
   if (!cockpit.body && !rally) { cockpit.body = host.children[0]; cockpit.body.geometry = KB.CarGeo.bodyOpen; }
   const a = D.wheelAngle != null ? D.wheelAngle : -p.steer * 1.15; // as seen by you: positive is anticlockwise
