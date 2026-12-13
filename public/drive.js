@@ -1587,8 +1587,9 @@ function gripWorld(side, out) { const sx = side === 'l' ? 1 : -1; /* facing the 
 const WG = { held: 0, key: '', base: 0, at: 0 }, _wc = new THREE.Vector3(), _wx = new THREE.Vector3(), _wy = new THREE.Vector3(), _wv = new THREE.Vector3();
 function wheelHands() {
   if (D.state === 'lights' || D.state === 'menu') { WG.held = 0; WG.key = ''; }
-  const key = (gripLock.l ? 'l' : '') + (gripLock.r ? 'r' : '');
-  if (!key) { WG.key = ''; return WG.held; }
+  const key = (gripLock.l ? 'l' : '') + (gripLock.r ? 'r' : ''), now = performance.now(), dt = Math.min(0.1, (now - (WG.t || now)) / 1000); WG.t = now;
+  // hands off: the wheel straightens itself (most of the way in about half a second), as a real one does
+  if (!key) { WG.key = ''; WG.held *= Math.exp(-dt * 5); if (Math.abs(WG.held) < 0.01) WG.held = 0; return WG.held; }
   const rig = wheel.parent; rig.updateWorldMatrix(true, false); wheel.updateWorldMatrix(true, false);
   const t = WHEEL.tilt, e = rig.matrixWorld.elements;
   _wx.set(e[0], e[1], e[2]).normalize(); // the wheel's own left-right and up, before it's turned
