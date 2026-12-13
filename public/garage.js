@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 const KB = window.KB, THREE = KB.THREE, App = KB.App, renderer = KB.renderer, scene = KB.scene;
-const GARAGE_BUILD = 28;
+const GARAGE_BUILD = 29;
 
 /* ---------------- Materials ---------------- */
 const toon = (c, gloss) => KBMat({ color: c }, gloss);
@@ -1113,6 +1113,31 @@ function allowedFloor(x, z) {
   if (Math.abs(x) < W / 2 - 0.35 && z > Dfront && z < Dback - 0.35) return true; // inside your garage
   return z <= Dfront && z > Z.wall + 0.6 && Math.abs(x) < 40; // the pit lane, 40 m either way
 }
+// Inside a table (the circuit table's middle, or the poker table): where you can start after putting the headset on, as
+// the room is placed from where you stood last time. After a moment there you're moved to the nearest clear floor. Only in
+// the first few seconds after the garage appears, so leaning over a table later never moves you.
+function insideTable(x, z) {
+  if (Math.hypot(x, z) < 0.55) return true;
+  return look_ === 'casino' && Math.hypot((x - POKER.x) / POKER.rx, (z - POKER.z) / POKER.rz) < 1;
+}
+let insideT = 0, sinceShown = 0, wasShown = false;
+const unstickP = new THREE.Vector3();
+function unstick(dt, show) {
+  const xr = renderer.xr.isPresenting, on = show && xr;
+  if (on && !wasShown) sinceShown = 0; wasShown = on; sinceShown += dt;
+  if (sinceShown > 5) { insideT = 0; return; }
+  if (!xr || !built || App.placing || (spot && (spot.seat != null || spot.car || spot === PITWALL)) || (window.KBDrive && KBDrive.active)) { insideT = 0; return; }
+  unstickP.copy(KB.xrHead()); built.G.worldToLocal(unstickP);
+  if (!insideTable(unstickP.x, unstickP.z)) { insideT = 0; return; }
+  insideT += dt; if (insideT < 0.6) return; insideT = 0;
+  for (let r = 0.5; r <= 5; r += 0.25) for (let k = 0; k < 24; k++) {
+    const a = k / 24 * Math.PI * 2, x = unstickP.x + Math.sin(a) * r, z = unstickP.z + Math.cos(a) * r;
+    if (allowedFloor(x, z) && !insideTable(x, z)) {
+      if (window.KBLog) KBLog(`started inside a table: moved ${r.toFixed(2)} m to clear floor`);
+      setSpot({ pos: new THREE.Vector3(x, 0, z), yaw: null, eye: 1.62, pitch: -0.14, free: true }); return;
+    }
+  }
+}
 function tpRelease(c) {
   if (tp.src !== c) return;
   const go = tp.ok && canTeleport() && !onMenu(c); tp.src = null; tp.ok = false; tp.stick = false; tpMark.visible = false;
@@ -1152,7 +1177,9 @@ function smoothWalk(dt) {
   const f = KB.xrForward(), fl = Math.hypot(f.x, f.z) || 1, fx = f.x / fl, fz = f.z / fl, step = MOVE.speed * Math.min(dt, 0.05);
   walkV.set((fx * -ay + -fz * ax) * step, 0, (fz * -ay + fx * ax) * step);
   const h = KB.xrHead(), ok = (dx, dz) => { walkP.set(h.x + dx, h.y, h.z + dz); built.G.worldToLocal(walkP); return allowedFloor(walkP.x, walkP.z); };
-  if (!ok(walkV.x, walkV.z)) { if (ok(walkV.x, 0)) walkV.z = 0; else if (ok(0, walkV.z)) walkV.x = 0; else return; } // slide along walls
+  // slide along walls; but if you're already somewhere you shouldn't be (started inside a table), any step is allowed so
+  // you can walk out
+  if (ok(0, 0) && !ok(walkV.x, walkV.z)) { if (ok(walkV.x, 0)) walkV.z = 0; else if (ok(0, walkV.z)) walkV.x = 0; else return; }
   const T = new XRRigidTransform({ x: -walkV.x, y: 0, z: -walkV.z }); // moving the room's origin back moves you forward
   if (OFF) OFF = OFF.getOffsetReferenceSpace(T); else TURN = (TURN || renderer.xr.getReferenceSpace()).getOffsetReferenceSpace(T);
 }
@@ -1277,6 +1304,7 @@ function frame(dt) {
   const xr = renderer.xr.isPresenting;
   if (built) {
     built.G.visible = show;
+    unstick(dt, show);
     if (show && look_ === 'desert') { // the desert look, held every frame: Spa's pit building hidden, the sky on
       const spa = built.G.getObjectByName('spa'); if (spa && spa.visible) spa.visible = false;
       built.sky.visible = true; built.sky.layers.enable(0); built.sky.frustumCulled = false;
