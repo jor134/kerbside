@@ -2290,6 +2290,7 @@ function garageRig(host) {
   if (cockpit.rig.parent !== host) { if (cockpit.rig.parent) cockpit.rig.parent.remove(cockpit.rig); host.add(cockpit.rig); }
   if (!garageBody && !rally) { garageBody = host.children[0]; garageBody.geometry = KB.CarGeo.bodyOpen; }
   if (rally) { drawDash(); cockpit.rig.position.x = EYE.x || 0; wheel.visible = !D.noWheel; } else cockpit.rig.position.x = 0;
+  pickWheel(rally); // the rally vehicles' wheel here too, not the race car's
   cockpit.rig.visible = true;
   wheel.position.set(0, WHEEL.y + cfg.wheelDy, WHEEL.z + cfg.wheelDz); wheel.rotation.set(WHEEL.tilt, 0, 0, 'XYZ');
   for (const g of cockpit.gloves) g.visible = false; for (const a of cockpit.arms) a.visible = false;
