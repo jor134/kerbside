@@ -119,8 +119,9 @@ function makeSim(THREE) {
     // face the way the lap runs here (over 40 m), not just the outline's local direction, which a kink can flip
     const a = new THREE.Vector3(), b = new THREE.Vector3(); tr.at((((s - 20) % tr.length) + tr.length) % tr.length / tr.length, a); tr.at((((s + 20) % tr.length) + tr.length) % tr.length / tr.length, b);
     const cy = Math.atan2(b.x - a.x, b.z - a.z); if (Math.cos(cy - pose.yaw) < 0) pose.yaw = cy;
+    // open country (the desert): on the sand, not on the route's line
     return {
-      x: p.x, z: p.z, y: p.y, h: pose.yaw, v: speed || 0, steer: 0, yawRate: 0, latAcc: 0, slide: 0,
+      x: p.x, z: p.z, y: tr.open && tr.hAt ? tr.hAt(p.x, p.z) : p.y, h: pose.yaw, v: speed || 0, steer: 0, yawRate: 0, latAcc: 0, slide: 0,
       hint: pose.i, prevS: ((s % tr.length) + tr.length) % tr.length, dist: s, lat, surf: 1, offT: 0, invalid: false
     };
   }

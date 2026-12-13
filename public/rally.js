@@ -145,7 +145,8 @@ R.loadDunes = () => dunesP || (dunesP = fetch(`models/desert/dunes.bin?v=${V}`).
     const i = Math.min(n - 2, Math.floor(fx)), k = Math.min(n - 2, Math.floor(fz)), u = fx - i, v = fz - k, a = H[k * n + i], b = H[k * n + i + 1], c = H[(k + 1) * n + i], d = H[(k + 1) * n + i + 1];
     return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
   };
-  return { n, size, amp, H, at, edge: e, cell };
+  let lo = Infinity; for (let i = 0; i < n * n; i++) lo = Math.min(lo, H[i]);
+  return { n, size, amp, H, at, edge: e, cell, min: lo };
 }).catch(e => { dunesP = null; throw e; }));
 
 /* ---------------- The stage ---------------- */
@@ -197,16 +198,18 @@ function sandTex() {
 }
 const SAND = new THREE.Color(0xd8b27a);
 // One terrain sheet: n x n points over `size` metres, heights from hFn(x, z) (already in the world's frame)
-function terrainMesh(hFn, x0, z0, size, n, tile, shade) {
+function terrainMesh(hFn, x0, z0, size, n, tile, shade, skip) { // skip(x, z): leave out the cell centred here
   const pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), col = new Float32Array(n * n * 3), step = size / (n - 1);
   for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
     const v = k * n + i, x = x0 + i * step, z = z0 + k * step, y = hFn(x, z);
     pos[v * 3] = x; pos[v * 3 + 1] = y; pos[v * 3 + 2] = z; uv[v * 2] = x / tile; uv[v * 2 + 1] = z / tile;
   }
   const idx = new (n * n > 65535 ? Uint32Array : Uint16Array)((n - 1) * (n - 1) * 6); let o = 0;
-  for (let k = 0; k < n - 1; k++) for (let i = 0; i < n - 1; i++) { const a = k * n + i, b = a + 1, c = a + n, d = c + 1; idx[o++] = a; idx[o++] = c; idx[o++] = b; idx[o++] = b; idx[o++] = c; idx[o++] = d; }
+  for (let k = 0; k < n - 1; k++) for (let i = 0; i < n - 1; i++) {
+    if (skip && skip(x0 + (i + 0.5) * step, z0 + (k + 0.5) * step)) continue;
+    const a = k * n + i, b = a + 1, c = a + n, d = c + 1; idx[o++] = a; idx[o++] = c; idx[o++] = b; idx[o++] = b; idx[o++] = c; idx[o++] = d; }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(new THREE.BufferAttribute(idx.subarray(0, o), 1));
   geo.computeVertexNormals();
   // shade: sun-facing slopes lighter, lee slopes and hollows a warmer, deeper tone (reads as dune shapes from far off)
   const nr = geo.attributes.normal.array, sun = new THREE.Vector3(0.45, 0.8, 0.4).normalize();
@@ -262,15 +265,16 @@ R.world = async tr => {
   const D = tr.dunes || await R.loadDunes(), y0 = tr.y0, g = new THREE.Group(); g.name = 'desert';
   await Promise.all(['truck.lod', 'buggy.lod', 'car.lod'].map(n => loadGLB(n).catch(() => null))); // the parked ones, whole before the world is copied
   const h = (x, z) => D.at(x, z) - y0;
-  // the dune field, and lower-detail sand out to the horizon (it sinks under the field where they overlap)
+  // the dune field, and lower-detail sand out to the horizon, with a hole where the field is (a layer under the field
+  // showed through the deep hollows); its inner edge meets the field's own edge
   g.add(terrainMesh(h, -D.size / 2, -D.size / 2, D.size, D.n, 24, true));
-  const far = 24000, edge = D.edge - y0;
+  const far = 24000, edge = D.edge - y0, half = D.size / 2;
   g.add(terrainMesh((x, z) => {
-    const out = Math.max(Math.abs(x), Math.abs(z)) - D.size / 2;
-    if (out < 0) return edge - 6;
+    const out = Math.max(Math.abs(x), Math.abs(z)) - half;
+    if (out < 1) return h(Math.max(-half, Math.min(half, x)), Math.max(-half, Math.min(half, z)));
     const k = Math.min(1, out / 900), n = Math.sin(x * 0.0021 + Math.cos(z * 0.0013) * 2) * Math.cos(z * 0.0017 + Math.sin(x * 0.0009)) * 40 + Math.sin(x * 0.006 + z * 0.004) * 8;
     return edge - 0.4 + Math.max(-8, n) * k;
-  }, -far / 2, -far / 2, far, 97, 60, true));
+  }, -far / 2, -far / 2, far, 97, 60, true, (x, z) => Math.abs(x) < half && Math.abs(z) < half));
   // the route: a pair of tyre tracks in the sand, a little above the ground
   const L = tr.length, len = tr.stage.len, ribbon = [], uv = [], ix = [], p = new THREE.Vector3(), tan = new THREE.Vector3();
   let n = 0;
