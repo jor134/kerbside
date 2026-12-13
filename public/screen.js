@@ -72,12 +72,14 @@
     b(170, 100, 110, 'Vol +', () => setVol(S.vol + 0.15)); S.hits[S.hits.length - 1].guestOK = true;
     b(292, 100, 170, S.mute || S.needTap ? 'Sound: off' : 'Sound: on', toggleSound, S.mute || S.needTap); S.hits[S.hits.length - 1].guestOK = true;
     const armed = performance.now() - S.unlockArm < 3000;
-    b(474, 100, 200, S.lock ? (armed ? 'Press again to unlock' : '🔓 Unlock') : '🔒 Lock', toggleLock, !!S.lock);
+    b(474, 100, 150, S.lock ? (armed ? 'Press again' : '🔓 Unlock') : '🔒 Lock', toggleLock, !!S.lock);
+    const GM = window.KBGarage && KBGarage.music; // the garage's music: off while you watch, back on after (yours alone)
+    if (GM) { b(632, 100, 150, GM.on() ? '♫ Music: on' : '♫ Music: off', () => GM.toggle(), !GM.on()); S.hits[S.hits.length - 1].guestOK = true; }
     if (S.s && !S.lock) b(860, 100, 152, 'Stop', stop);
     else if (!S.lock && !browsing() && window.KBUnlock && KBUnlock.label && KBUnlock.label()) { // not unlocked yet: buy (or start the free session) right here too
-      const UL = KBUnlock; b(686, 100, 326, UL.label(), () => { UL.buy().then(drawStrip); }, true);
+      const UL = KBUnlock; b(790, 100, 222, UL.label(), () => { UL.buy().then(drawStrip); }, true);
     }
-    if (browsing() && !S.lock) { const who = busyOther() ? `${S.ctl.name || 'A friend'} is browsing` : 'Pinch the screen to click'; c.fillStyle = '#94A1A8'; c.font = '500 22px Barlow, sans-serif'; c.fillText(who, 686, 146, 166); }
+    if (browsing() && !S.lock) { const who = busyOther() ? `${S.ctl.name || 'A friend'} is browsing` : 'Pinch the screen to click'; c.fillStyle = '#94A1A8'; c.font = '500 22px Barlow, sans-serif'; c.fillText(who, 790, 146, 62); }
     stripTex.needsUpdate = true;
   }
   const KEYS = [['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-'], ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '/'], ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ':', '.'], ['⇧', 'z', 'x', 'c', 'v', 'b', 'n', 'm', '@', '?', '⌫']];
@@ -545,7 +547,7 @@
         const now = performance.now(); if (S.hb && !S.lock && !busyOther() && canUse(true) && now - S.lastMove > 50) { S.lastMove = now; try { S.hb.sendEvent({ type: 'mousemove', x: onScreen.uv.x, y: 1 - onScreen.uv.y }); } catch (e) {} } // hovering shows menus and links without taking over
       }
     }
-    const sig = hv + '|' + !!S.s + '|' + S.mute + '|' + S.needTap + '|' + busyOther() + '|' + !!S.lock + '|' + (performance.now() - S.unlockArm < 3000);
+    const sig = hv + '|' + !!(window.KBGarage && KBGarage.music && KBGarage.music.on()) + '|' + !!S.s + '|' + S.mute + '|' + S.needTap + '|' + busyOther() + '|' + !!S.lock + '|' + (performance.now() - S.unlockArm < 3000);
     if (sig !== lastSig) { lastSig = sig; S.hover = hv; drawStrip(); }
     const ks = kv + '|' + S.kbOpen + '|' + browsing() + '|' + S.linkMode;
     if (ks !== lastKbSig) { lastKbSig = ks; S.kbHover = kv; drawKb(); }

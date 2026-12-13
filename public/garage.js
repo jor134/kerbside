@@ -1396,8 +1396,30 @@ function shouldShow() {
   if (renderer.xr.isPresenting && (!App.placed || App.placing || App.placingWindow)) return false; // see the real room while placing
   return true;
 }
+/* ---------------- Music ---------------- */
+// "Desert Wind" (sfx/garage_music.mp3) loops quietly while you're in the garage, fading in and out; never during a race.
+// Its on/off is yours, remembered on this device: the Music button under the room screen (screen.js) turns it off to watch.
+const music = { el: null, on: true, cur: 0, tried: 0, VOL: 0.3 };
+try { music.on = localStorage.getItem('ps_music') !== 'off'; } catch (e) { }
+function musicTick(dt, show) {
+  const want = show && music.on && !(window.KBDrive && KBDrive.active);
+  if (!want && !music.el) return;
+  if (!music.el) { music.el = new Audio('sfx/garage_music.mp3?v=1'); music.el.loop = true; music.el.volume = 0; }
+  music.cur += Math.max(-dt / 1.5, Math.min(dt / 3, (want ? music.VOL : 0) - music.cur)); // in over 3 s, out over 1.5 s
+  music.el.volume = Math.max(0, Math.min(1, music.cur));
+  const now = performance.now();
+  if (want && music.el.paused && now - music.tried > 2000) { music.tried = now; music.el.play().catch(() => { }); } // waits for the first tap if the browser asks for one
+  if (!want && music.cur <= 0.001 && !music.el.paused) music.el.pause();
+}
+const musicCtl = {
+  on: () => music.on,
+  toggle() { music.on = !music.on; try { localStorage.setItem('ps_music', music.on ? 'on' : 'off'); } catch (e) { } if (music.on && music.el) { music.tried = 0; } }
+};
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { if (music.el && music.el.paused && music.on) music.tried = 0; });
+
 function frame(dt) {
   const show = shouldShow();
+  musicTick(dt, show);
   if (show && !built) { built = build(); scene.add(built.G); setLook(look_); }
   const xr = renderer.xr.isPresenting;
   if (built) {
@@ -1463,7 +1485,7 @@ function skyInfo() {
   const spa = built.G.getObjectByName('spa'), d = desert.g && desert.g.group.getObjectByName('desert-sky');
   return `garage sky ${built.sky.visible ? 'on' : 'OFF'} (in ${built.sky.parent === built.G ? 'garage' : 'elsewhere'}), desert sky ${d ? (d.visible ? 'on' : 'OFF') : 'none'}, Spa ${spa ? (spa.visible ? 'SHOWN' : 'hidden') : 'not loaded'}, far ${KB.camera.far}`;
 }
-window.KBGarage = { frame, skyInfo, wallMenuPose, carGetIn, look: () => look_, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
+window.KBGarage = { frame, music: musicCtl, skyInfo, wallMenuPose, carGetIn, look: () => look_, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
   recenterCar: () => { if (!inCar()) return; setSpot(seatSpotInCar()); if (built) built.carUI.anchor = null; },
   carDbg: () => { if (!built) return 'not built'; const P = built.carUI.panel, h = KB.xrHead(); return `in car ${inCar()} · shown ${carShown()} · panel ${P.visible ? 'on' : 'off'} in scene ${!!P.parent} · ${P.position.distanceTo(h).toFixed(2)} m from you`; },
   setLook, look: () => look_, seatAt, carSelect: carPanelSelect, uiSelect, inCar, getOutOfCar, seated: () => spot && spot.seat != null ? spot.seat : -1,
