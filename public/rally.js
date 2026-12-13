@@ -38,7 +38,10 @@ const VEH = {
     ph: phys({ top: 42, acc: 4.2, lat: 6.5, brk: 6.5, steer: 0.45, wb: 4.2 }) },
   buggy: { name: 'Buggy', file: 'buggy', lod: 'buggy.lod', len: 3.6, w: 1.6, h: 1.4, eye: { x: 0.32, y: 1.1, z: -0.35 }, wheel: { y: 0.8, z: 0.1, tilt: 0.6 },
     ph: phys({ top: 45, acc: 7, lat: 9, brk: 9, steer: 0.6, wb: 2.6 }) },
-  bike: { name: 'Rally bike', file: 'bike', lod: 'bike', len: 2.2, w: 0.9, h: 1.4, eye: { x: 0, y: 1.58, z: -0.22 }, bars: { y: 1.2, z: 0.3, w: 0.3 }, seat: 0.95, rider: true,
+  // the bike: seat top about 0.98 m up at z -0.15, grips at +-0.40 m, 1.31 m up, z 0.3; footpegs +-0.27 m, 0.44 m up, z -0.2.
+  // The rider sits on the seat leaning forward to the grips; eye is where that puts his eyes (your view when you ride)
+  bike: { name: 'Rally bike', file: 'bike', lod: 'bike', len: 2.2, w: 0.9, h: 1.4, eye: { x: 0, y: 1.71, z: 0.13 }, bars: { y: 1.31, z: 0.3, w: 0.38 }, seat: 0.98, rider: true,
+    ride: { pelvis: [0, 1.10, -0.24], lean: 0.5, pegs: [0.25, 0.47, -0.18] },
     ph: phys({ top: 46, acc: 7.5, lat: 8, brk: 8, steer: 0.6, wb: 1.5 }) }
 };
 R.VEH = VEH;
@@ -126,7 +129,10 @@ function addRider(g, S, color, root) {
     const d = KBDriver.make(color || '#D2342B'); g.add(d.g); d.g.traverse(o => { o.frustumCulled = false; });
     const eye = new THREE.Vector3(S.eye.x, S.eye.y - 0.06, S.eye.z - 0.05), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.25);
     q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI)); // the model faces -z; the bike +z
-    KBDriver.pose(d, { eye, headQ: q, fwd: new THREE.Vector3(0, 0, 1), floorY: 0.35, seated: { y: S.seat }, hands: [new THREE.Vector3(S.bars.w, S.bars.y, S.bars.z), new THREE.Vector3(-S.bars.w, S.bars.y, S.bars.z)] });
+    const Rd = S.ride, pg = Rd.pegs; // on the seat, leaning forward, hands on the grips, feet on the pegs
+    KBDriver.pose(d, { eye, headQ: q, fwd: new THREE.Vector3(0, 0, 1), floorY: 0.35, hands: [new THREE.Vector3(S.bars.w, S.bars.y, S.bars.z), new THREE.Vector3(-S.bars.w, S.bars.y, S.bars.z)],
+      ride: { pelvis: new THREE.Vector3(...Rd.pelvis), lean: Rd.lean, feet: [new THREE.Vector3(pg[0], pg[1], pg[2]), new THREE.Vector3(-pg[0], pg[1], pg[2])] } });
+    if (d.eyeAt) log(`rider's eyes at ${d.eyeAt.x.toFixed(2)}, ${d.eyeAt.y.toFixed(2)}, ${d.eyeAt.z.toFixed(2)} (bike eye set to ${S.eye.y}, ${S.eye.z})`);
     (root || g).userData.rider = d.g; if (g.children[0]) d.g.traverse(o => o.layers.mask = g.children[0].layers.mask);
     return true;
   };

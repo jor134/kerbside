@@ -4365,11 +4365,11 @@ window.KB = {
   pokerFromHeadset, inviteFromHeadset, padJoints, uiMesh, chaseMesh, controllers, applyTrackVis, showSource, setEnv, setLook, setGhostPost, rayFrom, raycaster, drawXRPanel, getSessions: () => sessions, getModelSessions: () => modelSessions, hasCircuitModel: k => !!CIRCUIT_MODELS[k], loadRally, circuitDesert: () => !!CM.desert,
   desertChanged: () => { if (!(window.KBRally && KBRally.on()) && App.garageLook === 'desert') setLook('team'); App.uiDirty = true; if (renderer.xr.isPresenting) drawXRPanel(); }, loadModelSessions, loadSessionList, togglePlay, cycleSpeed, setDelay, fmtClock, loadDriveEarly: () => loadDrive().catch(() => {})
 };
-const DRIVER_VER = '6';
+const DRIVER_VER = '7';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '7', SCREEN_VER = '26', RALLY_VER = '6';
+const TUT_VER = '7', SCREEN_VER = '26', RALLY_VER = '7';
 let rallyLoading = null;
 function loadRally() { // the desert rally (rally.js): loaded at start, it's small; the models come only when they're needed
   if (window.KBRally) return Promise.resolve();

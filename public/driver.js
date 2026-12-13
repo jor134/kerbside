@@ -106,6 +106,8 @@
   // Puts a driver in a pose from a few key points (any space, as long as it's g's parent's):
   //   eye, headQ (head turn), fwd (which way the body faces, flat), floorY, hands: [left, right] targets
   //   (palm points, or null to rest them), seated: { y } to sit with thighs level at that height (or null to stand/auto)
+  //   ride: { pelvis, lean, feet: [left, right] } to sit astride (a bike): hips at pelvis, the back leaning forward by lean
+  //   (radians), feet on those points; eye then follows from the body (the given eye is ignored)
   const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), t3 = new THREE.Vector3(), qy = new THREE.Quaternion(), UPV = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
   function reach(A, T, l1, l2, pole, joint, end) {
     t1.copy(T).sub(A); let d = t1.length() || 1e-4; t1.multiplyScalar(1 / d);
@@ -118,9 +120,18 @@
     const J = D.J, fwd = o.fwd.clone().setY(0); if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1); fwd.normalize();
     const right = new THREE.Vector3(-fwd.z, 0, fwd.x), yaw = Math.atan2(-fwd.x, -fwd.z); qy.setFromAxisAngle(UPV, yaw);
     const off = (a, b) => J[a].clone().sub(J[b]).applyQuaternion(qy);
-    D.setHead(o.eye, o.headQ);
-    const neck = o.eye.clone().add(off('neck', 'eye')), pelvis = neck.clone().add(off('pelvis', 'neck'));
-    D.setBone('chest', neck, UPV, right); D.setBone('pelvis', pelvis, UPV, right);
+    let neck, pelvis, up = UPV;
+    if (o.ride) { // astride: build up from the hips, the back tipped forward about the hips
+      const lq = new THREE.Quaternion().setFromAxisAngle(right, -o.ride.lean);
+      up = UPV.clone().applyQuaternion(lq);
+      pelvis = o.ride.pelvis.clone(); neck = pelvis.clone().add(off('neck', 'pelvis').applyQuaternion(lq));
+      const eye = neck.clone().add(off('eye', 'neck').applyQuaternion(lq));
+      D.setHead(eye, o.headQ); D.eyeAt = eye;
+    } else {
+      D.setHead(o.eye, o.headQ);
+      neck = o.eye.clone().add(off('neck', 'eye')); pelvis = neck.clone().add(off('pelvis', 'neck'));
+    }
+    D.setBone('chest', neck, up, right); D.setBone('pelvis', pelvis, up, right);
     const el = new THREE.Vector3(), wr = new THREE.Vector3(), kn = new THREE.Vector3(), an = new THREE.Vector3();
     const res = { hands: [], feet: [] };
     [['L', -1], ['R', 1]].forEach(([k, sd], i) => {
@@ -134,7 +145,8 @@
       res.hands.push(wr.clone().addScaledVector(t3.copy(wr).sub(el).normalize(), 0.08));
       const hip = pelvis.clone().add(off('hip' + k, 'pelvis')), LEG = D.len.thigh + D.len.shin;
       let foot;
-      if (o.seated) { // knees forward at seat height, shins down to the floor
+      if (o.ride) foot = o.ride.feet[i].clone(); // on the footpeg: the knee bends forward to it
+      else if (o.seated) { // knees forward at seat height, shins down to the floor
         const knee = hip.clone().addScaledVector(fwd, D.len.thigh * 0.95).addScaledVector(right, sd * 0.03); knee.y = Math.max(o.seated.y, hip.y - 0.08);
         foot = knee.clone().addScaledVector(fwd, 0.08); foot.y = o.floorY + 0.08;
       } else {
