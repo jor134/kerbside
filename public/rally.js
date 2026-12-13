@@ -106,7 +106,8 @@ async function parseVehicle(buf, name = '') {
     const film = !glass && !water && /translucent|decal|dirt|dust/i.test(md.name); // a thin see-through layer (dust on the truck): blended, never cut out
     const m = KBMat({ color: new THREE.Color(f[0], f[1], f[2]), map: ti ? texs[j.textures[ti.index].source] : null, side: THREE.DoubleSide }, glass ? 'glass' : /body|livery|Material\.00[12]/i.test(md.name) ? 'paint' : 'satin');
     if (water) { m.transparent = true; m.depthWrite = false; m.opacity = 0.82; m.color.setRGB(0.55, 0.78, 0.82); }
-    else if (glass && name.startsWith('hyper/')) { m.transparent = true; m.depthWrite = false; m.opacity = /peugeot/.test(name) ? 0.23 : 0.12; // the Peugeot's windscreen is one sheet, the others' two: the same tint through each m.alphaMap = null; m.map = null; m.color.setRGB(0.78, 0.8, 0.82); } // a hypercar's windscreen: clear, barely tinted, as you look through it all race
+    // a hypercar's windscreen: clear, barely tinted. The Peugeot's is one sheet, the others' two, so the same tint through each
+    else if (glass && name.startsWith('hyper/')) { m.transparent = true; m.depthWrite = false; m.opacity = /peugeot/.test(name) ? 0.23 : 0.12; m.alphaMap = null; m.map = null; m.color.setRGB(0.78, 0.8, 0.82); }
     else if (glass) { m.transparent = true; m.depthWrite = false; m.opacity = Math.min(0.35, Math.max(0.22, f[3])); m.alphaMap = null; if (m.map) { m.map = null; m.color.setRGB(0.55, 0.62, 0.66); } } // the truck's glass texture was a dark, solid tint: plain light glass instead
     else if (film) { m.transparent = true; m.depthWrite = false; m.opacity = f[3]; }
     else if (md.alphaMode === 'BLEND' || md.alphaMode === 'MASK') m.alphaTest = md.alphaCutoff || 0.5;
