@@ -2299,11 +2299,12 @@ function garageRig(host) {
     return;
   }
   host.userData.garageCar = true;
-  const rally = !!host.userData.rally; setCabin(rally ? host.userData.rally : null); // the desert garage's show vehicle: its own cab
-  if (!garageBody && !rally) drawDash(); // a blank screen, not an empty (see-through) one
+  // the desert garage's rally vehicle or the hypercar garage's show car: its own cab (a hypercar keeps the race car's wheel)
+  const rally = !!host.userData.rally, own = rally || !!host.userData.hyper; setCabin(own ? host.userData.rally || host.userData.hyper : null);
+  if (!garageBody && !own) drawDash(); // a blank screen, not an empty (see-through) one
   if (cockpit.rig.parent !== host) { if (cockpit.rig.parent) cockpit.rig.parent.remove(cockpit.rig); host.add(cockpit.rig); }
-  if (!garageBody && !rally) { garageBody = host.children[0]; garageBody.geometry = KB.CarGeo.bodyOpen; }
-  if (rally) { drawDash(); cockpit.rig.position.x = EYE.x || 0; wheel.visible = !D.noWheel; } else cockpit.rig.position.x = 0;
+  if (!garageBody && !own) { garageBody = host.children[0]; garageBody.geometry = KB.CarGeo.bodyOpen; }
+  if (own) { drawDash(); cockpit.rig.position.x = EYE.x || 0; wheel.visible = !D.noWheel; } else cockpit.rig.position.x = 0;
   pickWheel(rally); // the rally vehicles' wheel here too, not the race car's
   cockpit.rig.visible = true;
   wheel.position.set(0, WHEEL.y + cfg.wheelDy, WHEEL.z + cfg.wheelDz); wheel.rotation.set(WHEEL.tilt, 0, 0, 'XYZ');
@@ -2322,7 +2323,8 @@ function garageFit() {
   }, 2000);
 }
 const setup = {
-  cfg, save: saveCfg, garageRig, fit: garageFit,
+  cfg, save: saveCfg, garageRig, fit: garageFit, colors: TEAM,
+  paint(c) { cfg.color = c; saveCfg(); if (Net.ws) Net.send({ t: 'hello', name: playerName(), color: cfg.color }); UI.refresh && UI.refresh(); },
   seat(dy, dz) { cfg.seatDy = clamp(cfg.seatDy + dy, -0.25, 0.15); cfg.seatDz = clamp(cfg.seatDz + dz, -0.25, 0.2); saveCfg(); },
   resetSeat() { cfg.seatDy = SEAT0.y; cfg.seatDz = SEAT0.z; saveCfg(); },
   wheel(dy, dz) { cfg.wheelDy = clamp(cfg.wheelDy + dy, ...WR.dy); cfg.wheelDz = clamp(cfg.wheelDz + dz, ...WR.dz); cfg.wheelAuto = false; saveCfg(); },

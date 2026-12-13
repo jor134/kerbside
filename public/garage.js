@@ -21,6 +21,9 @@ const M = {
   inWall: toon(0x353d43), inBack: toon(0x2a3136) // your own garage's walls, so the casino look doesn't repaint the whole pit row
 };
 let teamMat = toon(0xd2342b, 'paint'); teamMat.side = THREE.DoubleSide; // also paints the show car, whose thin wings need both sides
+// the show car's own paint: your race car's colour (Car setup ▸ Colour), apart from the garage's team colour
+const carMat = toon(0xd2342b, 'paint'); carMat.side = THREE.DoubleSide;
+const carHex = () => (window.KBDrive && KBDrive.setup && KBDrive.setup.cfg.color) || '#D2342B';
 const garageDark = toon(0x1c1f22, 'carbon'); garageDark.side = THREE.DoubleSide;
 function outsideWindow(mat) { // don't draw this where the window is
   mat.stencilWrite = true; mat.stencilWriteMask = 0x00; mat.stencilRef = 1; mat.stencilFuncMask = 0xff;
@@ -77,7 +80,7 @@ function build() {
   for (const x of [-4.1, 4.1]) box(G, 0.08, Ht - 3.75, 0.08, x, (Ht + 3.75) / 2, -3.2, M.steel);
   // the race car on jacks, nose out
   const car = new THREE.Group();
-  car.add(new THREE.Mesh(KB.CarGeo.body, teamMat), new THREE.Mesh(KB.CarGeo.dark, garageDark));
+  car.add(new THREE.Mesh(KB.CarGeo.body, carMat), new THREE.Mesh(KB.CarGeo.dark, garageDark));
   car.position.set(2.6, 0.22, -1.6); car.rotation.y = Math.PI; G.add(car);
   box(G, 0.5, 0.2, 0.3, 2.6, 0.1, -1.6 + 2.6, M.steel); box(G, 0.5, 0.2, 0.3, 2.6, 0.1, -1.6 - 2.3, M.steel);
   // tool chests along the right wall, beside the car and under the room screen (screen.js)
@@ -715,6 +718,10 @@ function seatSpotInCar() { // where your eyes go: the cockpit, moved by your sea
     const E = KBRally.spec(desert.kind).eye, P = desert.g.show.position;
     return { pos: new THREE.Vector3(P.x - E.x, E.y - 1.2 + st.seatDy, P.z - E.z - st.seatDz), yaw: Math.PI, eye: 1.2, pitch: -0.1, car: true };
   }
+  if (hyperShown()) { // the hypercar on the jacks: its own seat, off to the right of its middle
+    const E = KBRally.spec(hyper.kind).eye, P = built.car.position;
+    return { pos: new THREE.Vector3(P.x - E.x, P.y + E.y - 1.2 + st.seatDy, P.z - E.z - st.seatDz), yaw: Math.PI, eye: 1.2, pitch: -0.1, car: true };
+  }
   return { pos: new THREE.Vector3(CAR_SEAT.x, CAR_SEAT.y - 1.2 + st.seatDy, CAR_SEAT.z - st.seatDz), yaw: Math.PI, eye: 1.2, pitch: -0.1, car: true }; // floor lowered so a seated player's eyes are in the cockpit; the car faces -z
 }
 function getInCar() {
@@ -750,6 +757,7 @@ function drawCarPanel() {
   const guest = isGuest(), H = window.KBHang, n = H && H.active && H.active() && H.others ? H.others() : 0;
   btn(20, 22, 170, guest ? 'Waiting' : 'Race', false, () => { car.tab = 'race'; }, car.tab === 'race', 52);
   btn(200, 22, 200, 'Car setup', false, () => { car.tab = 'setup'; }, car.tab === 'setup', 52);
+  btn(410, 22, 150, 'Colour', false, () => { car.tab = 'colour'; }, car.tab === 'colour', 52);
   btn(CPW - 170, 22, 150, 'Get out', false, getOutOfCar, false, 52);
   if (car.tab === 'race') {
     c.font = '500 22px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
@@ -799,6 +807,20 @@ function drawCarPanel() {
       if (lvl === 'pro' && car.bots) { c.fillText('Pro: manual gears, no assists,', 372, 482); c.fillText('wheelspin and lock-ups on.', 372, 504); }
       else { c.fillText('Set your seat, wheel and assists', 372, 482); c.fillText('under Car setup first.', 372, 504); }
       }
+    }
+  } else if (car.tab === 'colour') { // your race car's colour: the formula car (yours on the grid and here), not the hypercars' liveries
+    const S = window.KBDrive && KBDrive.setup;
+    if (S && S.colors) {
+      lab('YOUR CAR’S COLOUR', 104);
+      S.colors.forEach(([nm, col], k) => {
+        const x = 24 + (k % 5) * 146, y = 116 + Math.floor(k / 5) * 112, sel = S.cfg.color === col;
+        KB.rr(c, x, y, 136, 96, 14); c.fillStyle = col; c.fill();
+        if (sel) { c.strokeStyle = '#E9E6DF'; c.lineWidth = 6; c.stroke(); }
+        c.fillStyle = col === '#F2F2EF' || col === '#E8C33A' || col === '#C9CED3' ? '#1c1f22' : '#E9E6DF'; c.font = '600 22px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.fillText(nm, x + 68, y + 56); c.textAlign = 'left';
+        hits.push({ x, y, w: 136, h: 96, fn: () => S.paint(col) });
+      });
+      c.font = '500 20px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
+      c.fillText('Paints your formula car, here and on the grid. Hypercars race in their own liveries.', 24, 380, CPW - 48);
     }
   } else {
     const S = window.KBDrive && KBDrive.setup;
@@ -851,9 +873,10 @@ function carGetIn(c) {
 let carT = 0;
 function updateCar(dt) {
   if (!built) return;
+  syncHyper();
   const U = built.carUI, on = carShown();
   U.panel.visible = on && inCar(); U.label.visible = on && !inCar();
-  U.label.position.y = desertShown() ? KBRally.spec(desert.kind).h + 0.4 : 1.75; // over the show vehicle's roof
+  U.label.position.y = desertShown() ? KBRally.spec(desert.kind).h + 0.4 : hyperShown() ? KBRally.spec(hyper.kind).h + 0.6 : 1.75; // over the show vehicle's roof
   const S = window.KBDrive && KBDrive.setup;
   if (S) S.garageRig(on && inCar() ? carHost() : null); // your wheel in the show car while you sit in it
   if (U.panel.visible) { // from where your head really is: just above the halo, straight ahead along the car (it faces the garage's -z), turned to you
@@ -917,7 +940,24 @@ function showVehicle() { // the rally vehicle you'll race, where the race car us
   desert.kind = k; desert.show = KBRally.vehicle(k, false, teamHex); desert.g.show.add(desert.show);
 }
 const desertShown = () => look_ === 'desert' && !!desert.show;
-const carHost = () => desertShown() ? desert.show : built.car; // what you sit in
+// The hypercar garage: the team garage with the hypercar you'll race standing on the jacks in place of the formula car,
+// whenever Car class is set to Hypercar (drive.js cfg.carClass)
+const hyper = { kind: null, g: null };
+const hyperOn = () => look_ === 'team' && !!window.KBRally && !!KBRally.HYPER && !!(window.KBDrive && KBDrive.setup && KBDrive.setup.cfg.carClass === 'hyper');
+function syncHyper() {
+  if (!built) return;
+  const want = hyperOn() ? KBRally.hyperVeh() : null;
+  if (want !== hyper.kind) {
+    if (hyper.g) built.car.remove(hyper.g);
+    hyper.kind = want; hyper.g = want ? KBRally.vehicle(want, false, carHex()) : null;
+    if (hyper.g) built.car.add(hyper.g); // the show car's group already faces out of the garage, on its jacks
+    if (inCar()) setSpot(seatSpotInCar());
+  }
+  for (let k = 0; k < 2; k++) if (built.car.children[k]) built.car.children[k].visible = !want; // the formula car's body and dark parts
+  if (carMat.userData.hex !== carHex()) { carMat.userData.hex = carHex(); carMat.color.set(carHex()); }
+}
+const hyperShown = () => !desertShown() && !!hyper.g;
+const carHost = () => desertShown() ? desert.show : hyperShown() ? hyper.g : built.car; // what you sit in
 
 /* ---------------- Screens ---------------- */
 // Canvas screens (timing, track map, weather) redraw a few times a second; the two camera screens are
