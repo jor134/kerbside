@@ -837,7 +837,7 @@ function drawCarPanel() {
       btn(202, 210, 170, 'Brake assist', false, () => S.toggle('brakeAssist'), f.brakeAssist);
       btn(380, 210, 170, 'Steer assist', false, () => S.toggle('steerAssist'), f.steerAssist);
       btn(558, 210, 186, 'Vignette: ' + f.comfort, false, () => S.comfort(), f.comfort !== 'off');
-      lab('SEAT (you move with it)', 300);
+      lab(`SEAT (you move with it)  ·  ${Math.round(f.seatDy * 100)} cm up, ${Math.round(f.seatDz * 100)} cm forward`, 300);
       btn(24, 308, 134, '▼ Lower', false, go(() => S.seat(-0.03, 0))); btn(166, 308, 134, '▲ Higher', false, go(() => S.seat(0.03, 0)));
       btn(308, 308, 134, '◀ Back', false, go(() => S.seat(0, -0.03))); btn(450, 308, 134, 'Forward ▶', false, go(() => S.seat(0, 0.03)));
       btn(592, 308, 152, 'Reset seat', false, go(() => S.resetSeat()));
@@ -1184,7 +1184,10 @@ function syncTeleport(show) {
     const c = Math.cos(th), s = Math.sin(th);
     const rx = standW.x * c + standW.z * s, rz = -standW.x * s + standW.z * c;
     BASE = ref; offFor = want; offLift = liftFor(want);
-    OFF = ref.getOffsetReferenceSpace(new XRRigidTransform({ x: head.x - rx, y: -standW.y - offLift, z: head.z - rz }, { x: 0, y: Math.sin(th / 2), z: 0, w: Math.cos(th / 2) }));
+    // in a car your eyes go exactly to the seat's eye point, whatever your real height (as the race does when it recentres
+    // on your head), so the seat you set in Car setup puts you in the same place here and on the grid
+    const ty = want.car ? head.y - standW.y - want.eye : -standW.y - offLift;
+    OFF = ref.getOffsetReferenceSpace(new XRRigidTransform({ x: head.x - rx, y: ty, z: head.z - rz }, { x: 0, y: Math.sin(th / 2), z: 0, w: Math.cos(th / 2) }));
     setTimeout(() => KB.positionPanels(), 150);
   }
 }
