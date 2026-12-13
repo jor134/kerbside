@@ -439,6 +439,47 @@ async function addProps(g, tr) {
     o.position.set(p.x, p.y, p.z); o.rotation.y = p.yaw || 0; if (p.s) o.scale.setScalar(p.s); g.add(o);
   }
 }
+// The table's version of the stage (the full one is for full size only): the dune field as a block of sand standing on
+// the table (dunes on top, sides following their edge down to base, the table's own slab hidden), the stage's route
+// alone (not the loop back round that nobody drives), red marks at the gates, and little marks for the oasis and fort.
+// base: the slab's underside (where the table is); hw, lift: the table route's half-width and height over the ground.
+R.mini = (tr, base, hw, lift) => {
+  const D = tr.dunes, y0 = tr.y0, g = new THREE.Group(), h = (x, z) => D.at(x, z) - y0, half = D.size / 2, n = 129;
+  const t = terrainMesh(h, -half, -half, D.size, n, 24, true);
+  t.material = KBMat({ color: 0xd8ae78, vertexColors: true }, 'matte'); g.add(t);
+  // the sides: from the dunes' edge straight down to the table
+  const sp = [], si = [], step = D.size / (n - 1);
+  for (const [ax, az, dx, dz] of [[-half, -half, step, 0], [half, -half, 0, step], [half, half, -step, 0], [-half, half, 0, -step]]) {
+    const o = sp.length / 3;
+    for (let i = 0; i < n; i++) { const x = ax + dx * i, z = az + dz * i; sp.push(x, h(x, z), z, x, base, z); }
+    for (let i = 0; i < n - 1; i++) { const a = o + i * 2; si.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); sg.setIndex(si); sg.computeVertexNormals();
+  const sides = new THREE.Mesh(sg, KBMat({ color: 0xb98d5c }, 'matte')); sides.material.side = THREE.DoubleSide; g.add(sides);
+  // the route: the stage only, a ribbon over the sand
+  const L = tr.length, len = tr.stage.len, p = new THREE.Vector3(), tan = new THREE.Vector3(), rp = [], ri = [];
+  for (let s = 0, k = 0; s <= len; s += 12, k++) {
+    tr.at(Math.min(s, len) / L, p, tan);
+    for (const sg2 of [-1, 1]) { const x = p.x + tan.z * hw * sg2, z = p.z - tan.x * hw * sg2; rp.push(x, h(x, z) + lift, z); }
+    if (k) { const a = (k - 1) * 2; ri.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  }
+  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); rg.setIndex(ri); rg.computeVertexNormals();
+  const route = new THREE.Mesh(rg, KBMat({ color: 0x6b4a2e }, 'matte')); route.material.side = THREE.DoubleSide; g.add(route);
+  const gateM = KBMat({ color: 0xd2342b }, 'satin');
+  for (const gt of [{ s: 0 }, ...tr.stage.gates, { s: len }]) {
+    tr.at(gt.s / L, p, tan); const m = new THREE.Mesh(new THREE.CylinderGeometry(hw * 0.9, hw * 0.9, hw * 1.6, 10), gateM);
+    m.position.set(p.x, h(p.x, p.z) + hw * 0.8, p.z); g.add(m);
+  }
+  // the oasis's pond and palms, the fort's two wall blocks either side of its gateway
+  const O = D.marks.oasis, F = D.marks.fort;
+  const pond = new THREE.Mesh(new THREE.CircleGeometry(45, 20), KBMat({ color: 0x4f9aa8 }, 'satin'));
+  pond.rotation.x = -Math.PI / 2; pond.position.set(O.x + 15, O.y - y0 + 0.5, O.z - 48); g.add(pond);
+  const palmM = KBMat({ color: 0x3e6b34 }, 'matte');
+  for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, m = new THREE.Mesh(new THREE.ConeGeometry(9, 26, 6), palmM); m.position.set(O.x + Math.cos(a) * 60, O.y - y0 + 13, O.z + Math.sin(a) * 60); g.add(m); }
+  const fortM = KBMat({ color: 0xb48a5e }, 'matte'), c = Math.cos(FORT_DIR), s2 = Math.sin(FORT_DIR);
+  for (const v of [-38, 38]) { const m = new THREE.Mesh(new THREE.BoxGeometry(14, 22, 56), fortM); m.position.set(F.x - s2 * v, F.y - y0 + 11, F.z + c * v); m.rotation.y = -FORT_DIR; g.add(m); }
+  return g;
+};
 R.hookCopies = root => root.traverse(o => { if (o.geometry && o.geometry.userData.anim) o.onBeforeRender = o.geometry.userData.anim; });
 R.world = async tr => {
   const D = tr.dunes || await R.loadDunes(), y0 = tr.y0, g = new THREE.Group(); g.name = 'desert';
