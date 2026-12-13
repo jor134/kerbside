@@ -706,6 +706,7 @@ function carCircuits() {
   for (const x of (KB.getModelSessions && KB.getModelSessions()) || []) if (!m.has(x.circuit_key)) m.set(x.circuit_key, x); // circuits with a 3D model from other seasons (Imola)
   const list = [...m.values()];
   if (window.KBRally && KBRally.on()) { const S = KBRally.SESSIONS || [KBRally.SESSION]; if (look_ === 'desert') list.unshift(...S); else list.push(...S); } // the desert's stages, and a random one
+  if (window.KBLeMans && KBLeMans.on()) list.push(KBLeMans.SESSION); // Le Mans, in the making
   return list;
 }
 function seatSpotInCar() { // where your eyes go: the cockpit, moved by your seat setting (drive.js cfg)
@@ -764,7 +765,7 @@ function drawCarPanel() {
       c.fillStyle = '#E9E6DF'; c.font = '700 34px "Barlow Condensed"'; c.textAlign = 'center'; c.fillText(name, CPW / 2, 188, CPW - 260);
       if (cur) { // the country, and whether the circuit has its full 3D model yet or is still the outline from the timing data
         const full = !cur.desert && KB.hasCircuitModel && KB.hasCircuitModel(cur.circuit_key), country = cur.country_name || '';
-        c.font = '600 20px Barlow, sans-serif'; const tag = cur.desert ? 'Dev preview' : full ? 'Fully modelled' : 'In progress', sep = country ? '  ·  ' : '';
+        c.font = '600 20px Barlow, sans-serif'; const tag = cur.desert || cur.lemans ? 'Dev preview' : full ? 'Fully modelled' : 'In progress', sep = country ? '  ·  ' : '';
         const wC = c.measureText(country + sep).width, wT = c.measureText(tag).width, x0 = CPW / 2 - (wC + wT) / 2;
         c.textAlign = 'left'; c.fillStyle = '#94A1A8'; c.fillText(country + sep, x0, 220); c.fillStyle = full ? '#6FCF7A' : '#E8B04A'; c.fillText(tag, x0 + wC, 220);
       }

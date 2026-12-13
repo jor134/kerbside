@@ -6,7 +6,7 @@
 <title>PitSide</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
-<script src="boot.js?v=6"></script><script src="unlock.js?v=21" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
+<script src="boot.js?v=6"></script><script src="unlock.js?v=22" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -1507,7 +1507,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) { scenery.model.visible = App.scenery && !circuitModelShown(); scenery.real.visible = App.scenery && !CM.real; } placeSat(); } // placeSat shows or hides the trees
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '70';
+const GARAGE_VER = '71';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -1868,6 +1868,7 @@ const CIRCUIT_MODELS = {
   2: { file: 'silverstone', v: 10, fill: 0x545938, parts: 2, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   39: { file: 'monza', v: 7, fill: 0x6f765e, parts: 2, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   10: { file: 'melbourne', v: 3, fill: 0x545938, parts: 2, follow: true, credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // the 2018 layout: race its line
+  lemans: { file: 'lemans', v: 1, parts: 3, own: true, credit: 'Circuit de la Sarthe model by Dave Love (Sketchfab), CC BY 4.0' }, // the endurance circuit (dev only for now): no timing data, its racing line is the model's own (tools/circuit_line routed by its rubber marks)
   desert: { desert: true, credit: 'Sand Dunes by Helindu (Sketchfab), CC BY 4.0' } // the desert rally stage (rally.js): dunes, route, gates and bivouac made in the app
 };
 CIRCUIT_MODELS.desert2 = CIRCUIT_MODELS.desert3 = CIRCUIT_MODELS.desert; // the desert's other stages: the same dunes, their own route
@@ -2042,6 +2043,20 @@ async function loadDesertStage(tr, conf) {
   } catch (e) { KBLog('desert stage: ' + (e.message || e)); }
   finally { if (gen === CM.gen) { CM.loading = false; if (window.KBDriveTrackChanged) window.KBDriveTrackChanged(); } }
 }
+// Le Mans (dev only for now: dev:lemans on the room keyboard, or the switch in the debug menu): the endurance circuit, raced
+// on its model's own line (models/circuits/lemans.line.json, the lap from the start line by the scoring tower, in the
+// model's metres), so the model sits where it was made and needs no lining up with timing data
+const LeMans = window.KBLeMans = {
+  on: () => { try { return localStorage.getItem('ps_lemans') === '1'; } catch (e) { return false; } },
+  toggle() { const on = !LeMans.on(); try { localStorage.setItem('ps_lemans', on ? '1' : ''); } catch (e) {} return on; },
+  SESSION: { circuit_key: 'lemans', circuit_short_name: 'Le Mans', location: 'Le Mans', country_name: 'France', lemans: true },
+  isKey: k => String(k) === 'lemans',
+  async track() {
+    const L = await (await fetch(`models/circuits/lemans.line.json?v=${CIRCUIT_MODELS.lemans.v}`)).json(), raw = [];
+    for (let i = 0; i + 1 < L.pts.length; i += 2) raw.push({ x: L.pts[i], y: -L.pts[i + 1], z: 0 });
+    const tr = new Track(raw, 'lemans', { cx: 0, cy: 0 }); tr.synthetic = true; return tr; // made here: no satellite photo or made-up town (it has no map position; its model has the real scenery), never stored or shared
+  }
+};
 async function loadCircuitModel(tr) {
   const conf = CIRCUIT_MODELS[tr.circuitKey]; if (!conf) return;
   if (conf.desert) return loadDesertStage(tr, conf);
@@ -2051,9 +2066,10 @@ async function loadCircuitModel(tr) {
     const G = readRoadGrid(await (await fetch(`${base}.road.bin?v=${conf.v}`)).arrayBuffer());
     if (gen !== CM.gen) return;
     const fk = `cmfit:${tr.circuitKey}:${conf.v}:${Math.round(tr.length)}`, saved = store.get(fk, null);
-    const t0 = performance.now(), F = await fitCircuitModel(tr, G, saved);
+    // own: the track is the model's own line, in its own metres, so it lines up as it is
+    const t0 = performance.now(), F = conf.own ? { refl: 1, th: 0, s: 1, tx: 0, tz: 0, on: 1, off: 0, toModel: (x, z) => [x, z] } : await fitCircuitModel(tr, G, saved);
     if (gen !== CM.gen) return;
-    if (F.on >= 0.6) store.set(fk, { refl: F.refl, th: F.th, s: F.s, tx: F.tx, tz: F.tz }); else if (saved) store.set(fk, null);
+    if (!conf.own && F.on >= 0.6) store.set(fk, { refl: F.refl, th: F.th, s: F.s, tx: F.tx, tz: F.tz }); else if (saved) store.set(fk, null);
     KBLog(`circuit model: lined up in ${Math.round(performance.now() - t0)} ms, ${Math.round(F.on * 100)}% of the timing line on its road, ${F.off.toFixed(1)} m off on average, scale ${F.s.toFixed(3)}${F.refl < 0 ? ', mirrored' : ''}`);
     if (F.on < 0.75 && !(F.on >= 0.6 && F.off < 4)) { KBLog('circuit model: not used (the timing line doesn’t follow its road closely enough)'); return; }
     // An older layout than the timing data (follow): the track itself becomes the model's racing line (tools/circuit_line.py),
@@ -3279,8 +3295,10 @@ function drawXRPanel() {
   const y8 = 1184;
   btn(32, y8, 300, App.xrPage === 'races' ? 'Back to timing' : 'Load a race', App.xrPage === 'races', () => { App.xrPage = App.xrPage === 'races' ? 'main' : 'races'; if (App.xrPage === 'races' && !sessions.length) loadSessionList(App.xrYear || new Date().getFullYear()).then(() => { App.uiDirty = true; }); });
   btn(342, y8, 250, App.source === 'live' ? 'Live: on' : 'Go live', App.source === 'live', () => { App.xrPage = 'main'; showSource('live'); Live.connect(); });
-  if (App.debug && window.KBUnlock && KBUnlock.dev && window.KBRally) // creator unlock + debug on: the desert rally switch, in the tutorial's place (the headset keyboard can't be relied on to type dev:desert)
-    btn(602, y8, 180, KBRally.on() ? 'Desert: on' : 'Desert: off', KBRally.on(), () => { const on = KBRally.toggle(); KBLog('desert rally ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'Desert rally on: tap the Look button until it says Desert.' : 'Desert rally off.', 5000); });
+  if (App.debug && window.KBUnlock && KBUnlock.dev && window.KBRally) { // creator unlock + debug on: the dev switches (desert rally, Le Mans), in the tutorial's place (the headset keyboard can't be relied on to type dev:desert)
+    btn(602, y8, 88, 'Desert', KBRally.on(), () => { const on = KBRally.toggle(); KBLog('desert rally ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'Desert rally on: tap the Look button until it says Desert.' : 'Desert rally off.', 5000); });
+    btn(694, y8, 88, 'Le Mans', LeMans.on(), () => { const on = LeMans.toggle(); KBLog('Le Mans ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'Le Mans on: it’s in the car’s circuit list.' : 'Le Mans off.', 5000); });
+  }
   else btn(602, y8, 180, window.KBTut && KBTut.active() ? 'Tutorial: on' : 'Tutorial', !!(window.KBTut && KBTut.active()), () => { if (!window.KBTut) return; if (KBTut.active()) KBTut.finish(false); else KBTut.start(); });
   btn(792, y8, 200, App.debug ? 'Debug: on' : 'Debug info', !!App.debug, () => { App.debug = !App.debug; App.debugDirty = true; });
   if (App.xrPage === 'rooms') drawRoomsPage(c, hits);
@@ -3592,6 +3610,7 @@ function debugLines() {
     if (s) L.push('Seats: ' + s.seats.map((x, i) => x ? `${i}:${x.name.slice(0, 7)} ${x.stack}${x.cards ? ' [2]' : ''}${x.sitOut ? ' away' : ''}` : `${i}:-`).join('  '));
   } else L.push('Poker: not loaded');
   L.push(`Hangout: ${H ? (H.joined ? 'joined ' + H.code : 'not joined') + ' · socket ' + (H.ws ? ['connecting', 'open', 'closing', 'closed'][H.ws.readyState] : 'none') + ' · people ' + (H.peers || []).length : 'not loaded'} · builds g${G ? G.build : '-'} p${window.KBPoker ? KBPoker.build : '-'} h${window.KBHang ? KBHang.hangBuild : '-'}`);
+  L.push('Le Mans: ' + (LeMans.on() ? 'on' : 'off (type dev:lemans)'));
   L.push('Desert rally: ' + (window.KBRally ? (KBRally.on() ? 'on' : 'off (type dev:desert)') : 'not loaded' + (rallyErr ? ' (' + rallyErr + ')' : '')) + ' · look ' + App.garageLook);
   if (App.garageLook === 'desert' && window.KBGarage && KBGarage.skyInfo) L.push('Desert garage: ' + KBGarage.skyInfo());
   L.push('Test cubes: pink = on the poker table, blue = on the casino, yellow = in the room at the table');
@@ -4404,7 +4423,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs PitSide Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '73'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '74'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

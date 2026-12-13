@@ -1011,6 +1011,9 @@ async function loadCircuitFor(sess) {
     await KB.loadRally(); RL().preload();
     const tr = await RL().makeTrack(sess.stage != null ? sess.stage : sess.circuit_key); KB.setTrack(tr); setDriveTrack(tr, 'Desert: ' + tr.stageName); return;
   }
+  if (sess && window.KBLeMans && (sess.lemans || KBLeMans.isKey(sess.circuit_key))) { // Le Mans: its model's own line, no timing data
+    const tr = await KBLeMans.track(); KB.setTrack(tr); setDriveTrack(tr, 'Le Mans'); return;
+  }
   let tr = KB.cachedTrack(sess.circuit_key) || await KB.sharedTrack(sess.circuit_key);
   if (!tr) { try { const raw = await KB.outlineFromSession(sess.session_key); if (raw) { tr = new KB.Track(raw, sess.circuit_key); KB.cacheTrack(tr); } } catch (e) { tr = null; } }
   if (!tr && KB.trackForCircuit) tr = await KB.trackForCircuit(sess.circuit_key, sess.session_key); // this session's positions were too coarse: another session there (other years too)
