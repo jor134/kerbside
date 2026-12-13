@@ -6,7 +6,9 @@ PITSIDE decals painted on, textures resized and recompressed, the bigger ones si
 for other players' and bots' vehicles (tools/rally_vehicle.py). Each .glb keeps its credit in asset.extras.
 
 - truck.glb, truck.lod.glb: "MAZ-6440RR Dakar" by Kevin Love (https://sketchfab.com/Tyler_Kevin); the invisible driver left out
-- car.glb, car.lod.glb: "Dakar_Ecuador_2018" by pachu007 (https://sketchfab.com/Pachurte); repainted in a plain blue PitSide livery
+- car.glb, car.lod.glb: "Ford Racing Ranger Dakar" by amogusstrikesback2 (https://sketchfab.com/amogusstrikesback2,
+  https://sketchfab.com/3d-models/ford-racing-ranger-dakar-1d4b8abe01cb4a7db98294be68cfc1ef); its steering wheel taken out
+  (the shared rally wheel goes on its column), a stray headlight glow left out, the maker's badges painted out (tools/rally_ranger.py)
 - buggy.glb, buggy.lod.glb: "smg buggy dakar" by amogusstrikesback2 (https://sketchfab.com/amogusstrikesback2); the headlight beams left out, number plates repainted
 - bike.glb: "Dakar 2 Kawasaki KLR 650" by Nitrodax777 (https://sketchfab.com/Nitrodax777)
 - dunes.bin, sand.jpg, sandn.jpg: "Sand Dunes" by Helindu (https://sketchfab.com/Helindu); the height field resampled to a

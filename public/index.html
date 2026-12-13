@@ -2037,7 +2037,7 @@ async function loadDesertStage(tr, conf) {
     }
     modelGroup.add(group); realWorld.add(real); desertSky(true);
     applyTrackVis(); applyScenery(); placeSat();
-    setAttrib(conf.credit + '. Oasis and camel by arloopa, Desert Fortress Walls by Nicolai Kilstrup, Small Mountain Oasis Map by TRYFIELD (Sketchfab, CC BY 4.0). Vehicles (Sketchfab, CC BY 4.0): MAZ-6440RR by Kevin Love, rally car by pachu007, buggy by amogusstrikesback2, Kawasaki KLR 650 by Nitrodax777');
+    setAttrib(conf.credit + '. Oasis and camel by arloopa, Desert Fortress Walls by Nicolai Kilstrup, Small Mountain Oasis Map by TRYFIELD (Sketchfab, CC BY 4.0). Vehicles (Sketchfab, CC BY 4.0): MAZ-6440RR by Kevin Love, Ford Racing Ranger Dakar (rally car) and buggy by amogusstrikesback2, Kawasaki KLR 650 by Nitrodax777');
     KBLog('desert stage: in place');
   } catch (e) { KBLog('desert stage: ' + (e.message || e)); }
   finally { if (gen === CM.gen) { CM.loading = false; if (window.KBDriveTrackChanged) window.KBDriveTrackChanged(); } }
@@ -4376,7 +4376,7 @@ const DRIVER_VER = '7';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '7', SCREEN_VER = '26', RALLY_VER = '12';
+const TUT_VER = '7', SCREEN_VER = '26', RALLY_VER = '13';
 let rallyLoading = null;
 function loadRally() { // the desert rally (rally.js): loaded at start, it's small; the models come only when they're needed
   if (window.KBRally) return Promise.resolve();

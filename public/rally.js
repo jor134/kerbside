@@ -7,7 +7,7 @@
 (function () {
 'use strict';
 const KB = window.KB, THREE = KB.THREE;
-const V = '4';
+const V = '5';
 const log = m => window.KBLog && KBLog('rally: ' + m);
 const R = {};
 
@@ -32,8 +32,10 @@ function phys(o) {
 }
 // eye: where the driver's eyes are (car's own frame: nose +z, left +x, ground y = 0); wheel: the steering wheel's centre
 const VEH = {
-  car: { name: 'Rally car', file: 'car', lod: 'car.lod', len: 4.6, w: 2.2, h: 1.9, eye: { x: 0.38, y: 1.42, z: 0.05 }, wheel: { y: 1.08, z: 0.5, tilt: 0.75 },
-    ph: phys({ top: 48, acc: 6.5, lat: 8.5, brk: 8.5, steer: 0.55, wb: 2.9 }) },
+  // the rally car (a Dakar pickup): its own wheel taken out and the shared one put on its column (tools/rally_ranger.py);
+  // you sit on the left, the seat's cushion 1.15 m up, the hub 0.6 m in front of your eyes
+  car: { name: 'Rally car', file: 'car', lod: 'car.lod', len: 5.53, w: 2.43, h: 2.28, eye: { x: 0.46, y: 1.85, z: -0.27 }, wheel: { y: 1.555, z: 0.34, tilt: 0.433 },
+    ph: phys({ top: 48, acc: 6.5, lat: 8.5, brk: 8.5, steer: 0.55, wb: 3.44 }) },
   // the truck: you sit behind its own wheel (taken out of the model and turned here: tools/rally_wheel.py), at x 0.79
   truck: { name: 'Rally truck', file: 'truck', lod: 'truck.lod', len: 7.5, w: 2.6, h: 3.5, eye: { x: 0.79, y: 2.95, z: 0.3 }, wheel: { y: 2.416, z: 1.092, tilt: 0.375 },
     ph: phys({ top: 42, acc: 4.2, lat: 6.5, brk: 6.5, steer: 0.45, wb: 4.2 }) },
