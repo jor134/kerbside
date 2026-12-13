@@ -54,7 +54,7 @@ R.setVeh = k => { if (VEH[k]) put('ps_rallyVeh', k); };
 R.spec = k => VEH[k] || VEH.car;
 
 const cache = {}, loaded = {};
-const VL = '4'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
+const VL = '5'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
 function loadGLB(name, ver = V) {
   if (!cache[name]) cache[name] = fetch(`models/desert/${name}.glb?v=${ver}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(parseVehicle).then(m => (loaded[name] = m))
     .catch(e => { log(name + ': ' + e.message); delete cache[name]; throw e; });
@@ -201,7 +201,15 @@ R.loadDunes = () => dunesP || (dunesP = Promise.all([fetchBin(`models/desert/dun
     mtn.hCut = (x, z) => g(MT.cut, x, z); mtn.hOrig = (x, z) => g(MT.orig, x, z);
     mtn.inside = (x, z, m = 0) => Math.abs(x - M.x) <= MT.half - m && Math.abs(z - M.z) <= MT.half - m;
     atAll = (x, z) => mtn.inside(x, z) ? M.y + mtn.hCut(x, z) : at(x, z);
-    apron(H, n, cell, half, M, MT, mtn);
+    const bank = apron(H, n, cell, half, M, MT, mtn);
+    // the dune grid's cells that touch the square (a rectangle on its grid lines): their ground is the bank's own,
+    // worked out where you are (the grid there would mix in the square's flat pad), and the dunes' mesh leaves them out
+    const rx0 = Math.floor((M.x - MT.half + half) / cell) * cell - half, rx1 = Math.ceil((M.x + MT.half + half) / cell) * cell - half;
+    const rz0 = Math.floor((M.z - MT.half + half) / cell) * cell - half, rz1 = Math.ceil((M.z + MT.half + half) / cell) * cell - half;
+    mtn.band = { x0: rx0, x1: rx1, z0: rz0, z1: rz1 };
+    mtn.inBand = (x, z) => x >= rx0 && x <= rx1 && z >= rz0 && z <= rz1;
+    mtn.bankAt = (x, z) => Math.max(at(x, z), M.y + bank(x - M.x, z - M.z)); // the dunes where they're higher (so it meets them at its outer edge)
+    atAll = (x, z) => mtn.inside(x, z) ? M.y + mtn.hCut(x, z) : mtn.inBand(x, z) ? mtn.bankAt(x, z) : at(x, z);
   }
   return { n, size, amp, H, at: atAll, atBase: at, edge: e, cell, min: lo, marks, mtn };
 }).catch(e => { dunesP = null; throw e; }));
@@ -210,12 +218,12 @@ R.loadDunes = () => dunesP || (dunesP = Promise.all([fetchBin(`models/desert/dun
 // square's edge, a slope falling away at APRON_S (37 degrees, too steep to drive up: you slide back), the highest of them
 // wherever it is over the dunes. Where a cut leaves the square, the bank opens into a channel the shape of the cut's
 // valley inside (its floor's width, its sides' slope: mtn.json cut), so the dunes run into it.
-const APRON_S = 0.75, APRON_UP = -1.5; // starting this far under its rim (the rock's edge is the top, not sand)
+const APRON_S = 0.75, APRON_UP = -1.5, CHANNEL_S = 0.9; // starting this far under its rim (the rock's edge is the top, not sand); a way in's sides
 function apron(H, n, cell, half, M, MT, mtn) {
-  const E = [], cs = MT.meta.cut || {}, CS = cs.s || 0.9, hw2 = cs.hw2 || 38, step = 6;
+  const E = [], hw2 = (MT.meta.cut || {}).hw2 || 38, step = 6;
   for (const [ax, az, dx, dz] of [[-1, -1, 1, 0], [1, -1, 0, 1], [1, 1, -1, 0], [-1, 1, 0, -1]]) {
     for (let d = 0; d < 2 * MT.half; d += step) {
-      const lx = ax * MT.half + dx * d, lz = az * MT.half + dz * d, h = Math.max(0, mtn.hCut(M.x + lx * 0.999, M.z + lz * 0.999)) + (mtn.hCut(M.x + lx * 0.999, M.z + lz * 0.999) > 1 ? APRON_UP : 0);
+      const lx = ax * MT.half + dx * d, lz = az * MT.half + dz * d, h = mtn.hCut(M.x + lx * 0.999, M.z + lz * 0.999) + APRON_UP;
       if (h > 1) E.push(lx, lz, h);
     }
   }
@@ -225,20 +233,30 @@ function apron(H, n, cell, half, M, MT, mtn) {
     return { ax: o[0], az: o[1], ux: (o[0] - i[0]) / L, uz: (o[1] - i[1]) / L };
   });
   let top = 0; for (let i = 2; i < E.length; i += 3) top = Math.max(top, E[i]);
-  const reach = top / APRON_S + cell, i0 = Math.max(0, Math.floor((M.x - MT.half - reach + half) / cell)), i1 = Math.min(n - 1, Math.ceil((M.x + MT.half + reach + half) / cell));
+  const reach = top / APRON_S + cell;
+  // the bank's height (over the pad) at (lx, lz) round the centre, outside the square: the highest of the slopes from
+  // the rim, no higher than the slope up from the nearest bit of rim (so it never stands above a notch in it), and
+  // in a pass's way out no higher than the channel's sides
+  const at = (lx, lz) => {
+    let a = 0;
+    for (let e = 0; e < E.length; e += 3) { const v = E[e + 2] - APRON_S * Math.hypot(lx - E[e], lz - E[e + 1]); if (v > a) a = v; }
+    if (a <= 0) return 0;
+    const ex = Math.max(-MT.half, Math.min(MT.half, lx)), ez = Math.max(-MT.half, Math.min(MT.half, lz)), de = Math.hypot(lx - ex, lz - ez);
+    a = Math.min(a, mtn.hCut(M.x + ex * 0.999, M.z + ez * 0.999) + APRON_UP + APRON_S * de);
+    for (const p of P) {
+      const t = (lx - p.ax) * p.ux + (lz - p.az) * p.uz; if (t < -100 || t > reach) continue;
+      const lat = Math.abs((lx - p.ax) * p.uz - (lz - p.az) * p.ux); a = Math.min(a, CHANNEL_S * Math.max(0, lat - hw2));
+    }
+    return Math.max(0, a);
+  };
+  const i0 = Math.max(0, Math.floor((M.x - MT.half - reach + half) / cell)), i1 = Math.min(n - 1, Math.ceil((M.x + MT.half + reach + half) / cell));
   const k0 = Math.max(0, Math.floor((M.z - MT.half - reach + half) / cell)), k1 = Math.min(n - 1, Math.ceil((M.z + MT.half + reach + half) / cell));
   for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
     const lx = i * cell - half - M.x, lz = k * cell - half - M.z;
     if (Math.abs(lx) < MT.half && Math.abs(lz) < MT.half) continue; // the mountain's own ground
-    let a = 0;
-    for (let e = 0; e < E.length; e += 3) { const v = E[e + 2] - APRON_S * Math.hypot(lx - E[e], lz - E[e + 1]); if (v > a) a = v; }
-    if (a <= 0) continue;
-    for (const p of P) { // in a pass's way out: no higher than its sides' slope
-      const t = (lx - p.ax) * p.ux + (lz - p.az) * p.uz; if (t < -100 || t > reach) continue;
-      const lat = Math.abs((lx - p.ax) * p.uz - (lz - p.az) * p.ux); a = Math.min(a, CS * Math.max(0, lat - hw2));
-    }
-    const j = k * n + i; H[j] = Math.max(H[j], M.y + a);
+    const j = k * n + i; H[j] = Math.max(H[j], M.y + at(lx, lz));
   }
+  return at;
 }
 
 /* ---------------- The stage ---------------- */
@@ -525,47 +543,73 @@ function camel(C, phase) {
   return m;
 }
 // The mountain pass: its model on its square, and sand wherever the cuts took it lower than the model's own ground (the
-// cuts are sand valleys: tools/rally_mountain.py), the rock coming out of the sand where their slopes meet it. Round its
-// edge, under the sand banked against it, a strip of sand from the dunes up to its ground in case the bank falls short.
-const ROCK_ABOVE = 14; // the cuts' sides are sand up to this many metres over the basin floor, rock above
+// cuts are valleys: tools/rally_mountain.py), the rock coming out where their slopes meet it; up their sides the fill is
+// rock, textured from the side (a texture laid from above smears into streaks down a steep face). Round the outside,
+// the sand banked against it from the dunes up to its edge and no further, and under that a strip of rock down the
+// edge in case the bank falls short of the rim.
+const ROCK_ABOVE = 10; // the cuts' sides are sand up to this many metres over the basin floor, rock above
 async function addMountain(g, D, y0) {
   const M = D.mtn, meta = M.meta, base = M.y - y0, half = M.half, N = M.N, cell = M.cell;
   const mdl = matte(await loadGLB('mtn', VL)), o = propGroup(mdl);
   o.position.set(M.x + meta.model[0], base + meta.model[1], M.z + meta.model[2]); g.add(o);
   const T = sandTex(), sand = KBMat({ map: T.t, normalMap: T.n, color: 0xffffff }, 'matte'); sand.side = THREE.DoubleSide;
   const rockTex = await new Promise(res => loader.load(`models/desert/mtnrock.jpg?v=${VL}`, res, undefined, () => res(null)));
-  if (rockTex) { rockTex.wrapS = rockTex.wrapT = THREE.RepeatWrapping; rockTex.anisotropy = 4; rockTex.repeat.set(2, 2); } // the rock's grain every 12 m
+  if (rockTex) { rockTex.wrapS = rockTex.wrapT = THREE.RepeatWrapping; rockTex.anisotropy = 4; }
   const rock = KBMat(rockTex ? { map: rockTex, color: 0xffffff } : { color: 0x9a7a5c }, 'matte'); rock.side = THREE.DoubleSide;
-  const pos = [], uv = [], ix = [], rix = []; // rix: the cuts' sides higher up, in rock (sand only in the valley's bottom)
-  // the sand in the cuts: every grid square with a corner the cuts lowered, at the cut ground (where a corner wasn't
-  // lowered, that's the model's own ground, so the sand meets it)
+  const pos = [], uv = [], ix = [], rpos = [], ruv = []; // rpos/ruv: rock, a triangle at a time (each laid from its own side)
+  const RT = 16; // the rock texture covers this many metres
+  const rockTri = (A, B, C) => {
+    const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+    const nx = Math.abs(uy * vz - uz * vy), ny = Math.abs(uz * vx - ux * vz), nz = Math.abs(ux * vy - uy * vx);
+    for (const P of [A, B, C]) { rpos.push(P[0], P[1], P[2]); ruv.push(...(ny >= nx && ny >= nz ? [P[0], P[2]] : nx >= nz ? [P[2], P[1]] : [P[0], P[1]]).map(v => v / RT)); }
+  };
+  // the cuts: every grid square with a corner the cuts lowered, at the cut ground (where a corner wasn't lowered,
+  // that's the model's own ground, so the fill meets it), and two squares further round, 3 m under the rock where the
+  // rock is still there (so it only shows through a gap at a cut's edge, never through the rock)
   const cut = new Uint8Array(N * N); for (let i = 0; i < N * N; i++) cut[i] = M.cut[i] < M.orig[i] - 0.02 ? 1 : 0;
-  // and a grid square further round (under the rock where it's still there, so it only shows through a gap at the cut's edge)
   const wide = cut.slice();
-  for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) if (cut[k * N + i]) for (let dk = -1; dk <= 1; dk++) for (let di = -1; di <= 1; di++) { const kk = k + dk, ii = i + di; if (kk >= 0 && ii >= 0 && kk < N && ii < N) wide[kk * N + ii] = 1; }
+  for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) if (cut[k * N + i]) for (let dk = -2; dk <= 2; dk++) for (let di = -2; di <= 2; di++) { const kk = k + dk, ii = i + di; if (kk >= 0 && ii >= 0 && kk < N && ii < N) wide[kk * N + ii] = 1; }
+  const P = (i, k) => { const q = k * N + i; return [M.x - half + i * cell, base + M.cut[q] - (cut[q] ? 0.05 : 3), M.z - half + k * cell]; };
   const vid = new Int32Array(N * N).fill(-1), vert = (i, k) => {
     const q = k * N + i; if (vid[q] >= 0) return vid[q];
-    const x = M.x - half + i * cell, z = M.z - half + k * cell; vid[q] = pos.length / 3; pos.push(x, base + M.cut[q] - (cut[q] ? 0.05 : 0.4), z); uv.push(x / 24, z / 24); return vid[q];
+    const p = P(i, k); vid[q] = pos.length / 3; pos.push(...p); uv.push(p[0] / 24, p[2] / 24); return vid[q];
   };
   for (let k = 0; k < N - 1; k++) for (let i = 0; i < N - 1; i++) {
     if (!(wide[k * N + i] || wide[k * N + i + 1] || wide[(k + 1) * N + i] || wide[(k + 1) * N + i + 1])) continue;
-    const a = vert(i, k), b = vert(i + 1, k), c = vert(i, k + 1), d = vert(i + 1, k + 1);
-    const up = (M.cut[k * N + i] + M.cut[k * N + i + 1] + M.cut[(k + 1) * N + i] + M.cut[(k + 1) * N + i + 1]) / 4 > ROCK_ABOVE;
-    (up ? rix : ix).push(a, c, b, b, c, d);
+    const hs = [M.cut[k * N + i], M.cut[k * N + i + 1], M.cut[(k + 1) * N + i], M.cut[(k + 1) * N + i + 1]];
+    if (Math.max(...hs) > ROCK_ABOVE) { const a = P(i, k), b = P(i + 1, k), c = P(i, k + 1), d = P(i + 1, k + 1); rockTri(a, c, b); rockTri(b, c, d); }
+    else { const a = vert(i, k), b = vert(i + 1, k), c = vert(i, k + 1), d = vert(i + 1, k + 1); ix.push(a, c, b, b, c, d); }
   }
-  // the edge strips: every 5 m round the square, from 4 m into the dunes up to its ground there
+  // the strips down the edge: every 5 m round the square, from 4 m into the dunes up to its ground there, in rock
   const step = 5, n = Math.round(2 * half / step);
   for (const [ax, az, dx, dz] of [[-1, -1, 1, 0], [1, -1, 0, 1], [1, 1, -1, 0], [-1, 1, 0, -1]]) {
-    const o0 = pos.length / 3;
+    let prev = null;
     for (let i = 0; i <= n; i++) {
       const x = M.x + ax * half + dx * i * step, z = M.z + az * half + dz * i * step, hx = Math.max(-half, Math.min(half, x - M.x)) * 0.999 + M.x, hz = Math.max(-half, Math.min(half, z - M.z)) * 0.999 + M.z;
-      const top = Math.max(0, M.hCut(hx, hz)); pos.push(x, base - 4, z, x, base + top, z); uv.push(i * step / 24, 0, i * step / 24, (top + 4) / 24);
-      if (i) { const q = o0 + (i - 1) * 2; ix.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+      const cur = [[x, base - 4, z], [x, base + Math.max(0, M.hCut(hx, hz)), z]];
+      if (prev) { rockTri(prev[0], cur[0], prev[1]); rockTri(prev[1], cur[0], cur[1]); }
+      prev = cur;
     }
   }
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); sg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  sg.setIndex(ix.concat(rix)); sg.computeVertexNormals(); sg.addGroup(0, ix.length, 0); sg.addGroup(ix.length, rix.length, 1);
-  g.add(new THREE.Mesh(sg, [sand, rock]));
+  sg.setIndex(ix); sg.computeVertexNormals(); g.add(new THREE.Mesh(sg, sand));
+  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rpos, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(ruv, 2));
+  rg.computeVertexNormals(); g.add(new THREE.Mesh(rg, rock));
+  // the sand bank round the outside: the dune grid's cells that touch the square, finer, from the bank's own height,
+  // up to the square's edge (its grid lines include the edge, so nothing of it reaches inside)
+  const B = M.band, lines = (a0, a1, e0, e1) => { const L = new Set(); for (let v = a0; v <= a1 + 1e-6; v += 4) L.add(+v.toFixed(3)); for (const v of [a1, e0, e1]) L.add(+v.toFixed(3)); return [...L].sort((p, q) => p - q); };
+  const XS = lines(B.x0, B.x1, M.x - half, M.x + half), ZS = lines(B.z0, B.z1, M.z - half, M.z + half), nx = XS.length;
+  const bp = [], buv = [], bix = [];
+  for (const z of ZS) for (const x of XS) { const yb = M.bankAt(x, z) - y0; bp.push(x, yb, z); buv.push(x / 24, z / 24); }
+  for (let k = 0; k < ZS.length - 1; k++) for (let i = 0; i < nx - 1; i++) {
+    if (M.inside((XS[i] + XS[i + 1]) / 2, (ZS[k] + ZS[k + 1]) / 2)) continue;
+    const a = k * nx + i, b2 = a + 1, c = a + nx, d = c + 1; bix.push(a, c, b2, b2, c, d);
+  }
+  const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3)); bg.setAttribute('uv', new THREE.Float32BufferAttribute(buv, 2)); bg.setIndex(bix); bg.computeVertexNormals();
+  const nr = bg.attributes.normal.array, col = new Float32Array(nr.length), sun = new THREE.Vector3(0.45, 0.8, 0.4).normalize(); // shaded like the dunes
+  for (let v = 0; v < nr.length / 3; v++) { const l = nr[v * 3] * sun.x + nr[v * 3 + 1] * sun.y + nr[v * 3 + 2] * sun.z, kk = 0.78 + 0.3 * Math.max(0, l); col[v * 3] = kk; col[v * 3 + 1] = kk * 0.97; col[v * 3 + 2] = kk * 0.92; }
+  bg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.add(new THREE.Mesh(bg, KBMat({ map: T.t, normalMap: T.n, normalScale: new THREE.Vector2(0.6, 0.6), vertexColors: true, color: 0xffffff }, 'matte')));
 }
 async function addProps(g, tr) {
   const names = [...new Set(tr.props.filter(p => p.m !== 'camel').map(p => p.m))];
@@ -625,9 +669,8 @@ R.world = async tr => {
   // the dune field, and lower-detail sand out to the horizon, with a hole where the field is (a layer under the field
   // showed through the deep hollows); its inner edge meets the field's own edge
   // (the dune field leaves a hole where the mountain stands: the mountain's model and cliffs are its ground there)
-  // the dunes; their corners inside the mountain's square sit just under its own ground (at the dunes' level they pulled
-  // the edge cells down into tall sheets of sand), so the edge cells slope in under its rock
-  g.add(terrainMesh((x, z) => (D.mtn && D.mtn.inside(x, z) ? D.at(x, z) - 2 : D.atBase(x, z)) - y0, -D.size / 2, -D.size / 2, D.size, D.n, 24, true, D.mtn ? (x, z) => D.mtn.inside(x, z, 1) : undefined));
+  // the dunes, all but the cells round the mountain (its sand bank is drawn on its own, up to the square's edge and no further)
+  g.add(terrainMesh((x, z) => D.atBase(x, z) - y0, -D.size / 2, -D.size / 2, D.size, D.n, 24, true, D.mtn ? (x, z) => D.mtn.inBand(x, z) : undefined));
   const far = 24000, edge = D.edge - y0, half = D.size / 2;
   g.add(terrainMesh((x, z) => {
     const out = Math.max(Math.abs(x), Math.abs(z)) - half;

@@ -83,7 +83,7 @@ PALMS = [[-284, 269], [41, 9]] # where the model's two palms stood, metres round
 # rim into the sand bank outside (rally.js: the same slope and floor width), with no face left square. Everything over
 # that shape comes out of the model (rock and sand alike); the game lays sand on it, and the rock comes out of the sand
 # wherever the slope meets it.
-S_CUT = 0.9; HW2 = 38 / K
+S_CUT = 1.4; HW2 = 38 / K # sides at 54 degrees: as little of the ridges round a cut taken as will still let it open out
 def seg_dist(px, pz, a, b_):
     a = np.array(a); b_ = np.array(b_); d = b_ - a; t = np.clip(((px - a[0]) * d[0] + (pz - a[1]) * d[1]) / (d @ d), 0, 1)
     return np.hypot(px - (a[0] + t * d[0]), pz - (a[1] + t * d[1]))
@@ -97,11 +97,11 @@ from scipy import ndimage
 for q in ROUTE[2:-2]:
     i, k = int(round((q[0] + half) / st)), int(round((q[1] + half) / st))
     print('route point (%.0f, %.0f m): ground %.0f m above floor' % (q[0] * K, q[1] * K, (Hc[k, i] - F) * K))
-# the model with everything over the cuts' surface taken out (a triangle goes if any of it is more than 1 m over it, so nothing sticks up through the valley; the sand is laid wherever the ground went down at all, so it always covers the gap)
+# the model with everything over the cuts' surface taken out (a triangle goes if any of it is more than 0.3 m over it, so nothing sticks up through the valley; the sand is laid wherever the ground went down at all, so it always covers the gap)
 bb = bytearray(b); cut = 0; holes = []
 for q in prims:
     if q['mat'] not in ('Material.001', 'Material.002', 'Sand'): continue
-    T = q['P'][q['I']]; c = T.mean(1); kill = (T[:, :, 1] - vee(T[:, :, 0] - cx, T[:, :, 2] - cz)).max(1) > 1.0 / K
+    T = q['P'][q['I']]; c = T.mean(1); kill = (T[:, :, 1] - vee(T[:, :, 0] - cx, T[:, :, 2] - cz)).max(1) > 0.3 / K
     if kill.any():
         I = q['I'].copy(); I[kill] = I[kill][:, :1]; bb[B0 + q['off']:B0 + q['off'] + I.nbytes] = I.astype(q['dt']).tobytes(); cut += int(kill.sum())
         holes.append(T[kill])
