@@ -163,7 +163,7 @@ function makeSim(THREE) {
     c.spin = (c.spin || 0) + (spin - (c.spin || 0)) * Math.min(1, dt * 10); c.lock = (c.lock || 0) + (lock - (c.lock || 0)) * Math.min(1, dt * 12);
     if (open && tr.hAt && !c.air) { // up and down the dunes: gravity along the way the car points slows it climbing and speeds it down
       const fx = Math.sin(c.h), fz = Math.cos(c.h), g = (tr.hAt(c.x + fx * 1.5, c.z + fz * 1.5) - tr.hAt(c.x - fx * 1.5, c.z - fz * 1.5)) / 3;
-      a -= 9.81 * g / Math.sqrt(1 + g * g) * 0.85;
+      a -= (tr.g || 9.81) * g / Math.sqrt(1 + g * g) * 0.85;
     }
     a -= Math.sign(v) * (PH.drag(av) + (gravel ? 7 + 0.012 * v * v : grass ? 2.5 + 0.004 * v * v : 0));
     let nv = v + a * dt;
@@ -215,8 +215,8 @@ function makeSim(THREE) {
     const g = tr.hAt(c.x, c.z);
     if (c.gy == null || c.y == null || Math.abs(c.y - g) > 30) { c.y = g; c.vy = 0; c.gy = g; c.air = false; c.sus = 0; c.susV = 0; return; }
     const gv = Math.max(-40, Math.min(40, (g - c.gy) / dt)); c.gy = g; // how fast the sand under the car rises or falls
-    c.vy -= 13 * dt; c.y += c.vy * dt; // (a bit more than real gravity: game-like, short flights)
-    if (c.y > g && !c.lift) { c.lift = true; if (c.vy > 0) c.vy *= 0.4; } // leaving the sand: the springs soak up most of the kick
+    c.vy -= (tr.g || 9.81) * dt; c.y += c.vy * dt; // tr.g: the stage's gravity (the Gravity setting, 1 to 5)
+    if (c.y > g && !c.lift) { c.lift = true; if (c.vy > 0) c.vy *= 0.55; } // leaving the sand: the springs soak up some of the kick
     if (c.y <= g) { // on the sand (or landing on it)
       c.lift = false;
       const hit = c.vy - gv; // how hard it meets the ground (negative: coming down on it)
@@ -409,7 +409,7 @@ const AI_COLORS = ['#2E6FD9', '#F28A1E', '#2BB5A0', '#C9CED3', '#2F8F4E', '#E66B
 const cfg = Object.assign({
   type: 'tt', laps: 3, pace: 85, rivals: 9, skill: 88, gridPos: 'back', view: 'chase',
   touch: 'tilt', tiltInv: false, quest: 'wheel', autoThrottle: false, brakeAssist: false, steerAssist: false, handsAuto: true,
-  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'manual', slip: false, aiLevel: 'amateur'
+  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'manual', slip: false, aiLevel: 'amateur', rallyG: 3
 }, store.get('drive:cfg', {}));
 const SEAT0 = { y: 0, z: 0 }; // your seat adjustment, from the car's own driver position
 const saveCfg = () => store.set('drive:cfg', cfg);
@@ -945,7 +945,7 @@ const Net = {
   },
   publishSetup() {
     if (!D.track || !this.isHost()) return;
-    if (D.track.rally) { this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, rally: true, name: D.trackName || 'Desert rally stage', laps: 1, aiLevel: cfg.aiLevel } }); return; }
+    if (D.track.rally) { this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, rally: true, name: D.trackName || 'Desert rally stage', laps: 1, aiLevel: cfg.aiLevel, g: cfg.rallyG || 3 } }); return; }
     this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, aiLevel: cfg.aiLevel, outline: KB.packTrack(D.track) } }); // the host's bot level (and its rules) apply to everyone
   },
   sendBots() {
@@ -1004,6 +1004,8 @@ function gridSlot(k) { return D.rally ? { s: -12 - 12 * k, lat: k % 2 ? -4.5 : 4
 // the rally vehicles' handling, and the speed plan for each kind (bots of every kind, and the assists for yours)
 const profFor = k => D.profs[k] || (D.profs[k] = Sim.buildProfile(D.track, RL().spec(k).ph));
 function setVehicle(ent, k) { ent.veh = k; ent.vk = RL().spec(k).ph; ent.prof = profFor(k); return ent; }
+// Gravity on the desert stage: 3 is real, 1 is three times as strong, 5 a third as strong (2 and 4 in between)
+const gravityK = n => Math.pow(3, (3 - clamp(Math.round(n) || 3, 1, 5)) / 2);
 const EYE0 = { x: 0, y: 0.84, z: -0.15 }, WHEEL0 = { y: 0.64, z: 0.30, tilt: 0.3 };
 function setCabin(k) { // where you sit and where the wheel is: the race car's cockpit, or the rally vehicle's cab
   const S = k && RL() ? RL().spec(k) : null;
@@ -1017,6 +1019,7 @@ function startRace(kind) {
   D.lap = { n: 0, start: 0, best: D.kind === 'tt' ? D.ttBest : null, last: null, sectors: [], invalid: false, sectorStart: 0, lastSectors: [] };
   D.ghostRec = [];
   D.rally = !!(tr.rally && RL()); D.wp = 0; D.pen = 0; setCabin(D.rally ? RL().veh() : null);
+  if (D.rally) { const n = kind === 'online' && Net.setup && Net.setup.g ? Net.setup.g : cfg.rallyG || 3; tr.g = 9.81 * gravityK(n); } // online: the host's
   let slot = 0, field = 1;
   if (D.kind === 'ai') {
     field = cfg.rivals + 1;
@@ -1336,6 +1339,7 @@ let xrYaw = 0;
 const tiltQ = new THREE.Quaternion(), tiltQ2 = new THREE.Quaternion(), tiltQ3 = new THREE.Quaternion(), tiltE = new THREE.Vector3(), yAxis = new THREE.Vector3(0, 1, 0), xAxis = new THREE.Vector3(1, 0, 0);
 function placeWorldXR(dt) {
   const c = D.player; if (!c || !D.seat) return;
+  KB.sky.layers.enable(0); // (a circuit change while you sat in the car could leave it switched off: you saw your room through the sky)
   if (D.view === 'cockpit') xrYaw = c.h; else xrYaw += wrapA(c.h - xrYaw) * Math.min(1, dt * 4);
   const E = eyeFor(D.view, c, xrYaw, new THREE.Vector3());
   if (D.boarding) E.set(c.x + Math.cos(c.h) * 1.5 - Math.sin(c.h) * 0.3, c.y + 1.55, c.z - Math.sin(c.h) * 1.5 - Math.cos(c.h) * 0.3); // standing beside the cockpit, on the car's left

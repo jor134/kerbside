@@ -25,5 +25,10 @@ open(f'{out}/dunes.bin', 'wb').write(struct.pack('<ifff', N, SIZE, AMP, 0) + q.t
 for k, name in ((0, 'sand'), (2, 'sandn')):
     bv = j['bufferViews'][j['images'][k]['bufferView']]
     im = Image.open(io.BytesIO(d[B + bv.get('byteOffset', 0):B + bv.get('byteOffset', 0) + bv['byteLength']])).convert('RGB').resize((512, 512), Image.LANCZOS)
-    im.save(f'{out}/{name}.jpg', quality=88)
+    # the source textures have a dark border (black lines in a grid across the sand once tiled): trim it, then make the
+    # tile seamless by blending in a copy shifted half a tile, which is all middle at the edges
+    a = np.asarray(im).astype(float)[24:-24, 24:-24]; a = np.asarray(Image.fromarray(a.astype(np.uint8)).resize((512, 512), Image.LANCZOS)).astype(float)
+    r = np.roll(np.roll(a, 256, 0), 256, 1); t = np.minimum(np.arange(512), 511 - np.arange(512)) / 256
+    w = np.clip(np.minimum(t[:, None], t[None, :]) * 2.2, 0, 1)[..., None]
+    Image.fromarray(np.clip(a * w + r * (1 - w), 0, 255).astype(np.uint8)).save(f'{out}/{name}.jpg', quality=88)
 print('edge height', round(float(h[0].mean() * AMP), 1), 'm; written')

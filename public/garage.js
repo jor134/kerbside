@@ -728,7 +728,11 @@ function drawCarPanel() {
         lab('BOTS', 312); [['beginner', 'Beginner'], ['amateur', 'Amateur'], ['pro', 'Pro']].forEach(([v, l], k) => btn(24 + k * 242, 320, 232, l, false, () => { if (S2) { S2.cfg.aiLevel = v; S2.save(); } }, lvl === v, 48));
         lab('YOUR VEHICLE', 388); const vk = KBRally.veh();
         KBRally.KINDS.forEach((k, i) => btn(24 + i * 182, 396, 172, KBRally.spec(k).name, false, () => { KBRally.setVeh(k); if (look_ === 'desert') { showVehicle(); if (inCar()) setSpot(seatSpotInCar()); } }, vk === k, 48));
-        btn(24, 458, 720, 'Start stage', true, startCarRace, false, 60);
+        btn(24, 458, 330, 'Start stage', true, startCarRace, false, 60);
+        // gravity: 3 is real, 1 three times as strong, 5 a third (the host's setting counts online)
+        c.font = '700 22px "Barlow Condensed", sans-serif'; c.fillStyle = '#94A1A8'; c.fillText('GRAVITY', 372, 482); c.font = '500 16px Barlow, sans-serif'; c.fillText('3 = real', 372, 506);
+        const gv = S2 ? S2.cfg.rallyG || 3 : 3;
+        for (let k = 1; k <= 5; k++) btn(462 + (k - 1) * 57, 458, 51, String(k), false, () => { if (S2) { S2.cfg.rallyG = k; S2.save(); } }, gv === k, 60);
       } else {
       lab('GRID', 240); btn(24, 248, 352, 'Fill the grid with bots', false, () => { car.bots = true; }, car.bots, 56);
       btn(392, 248, 352, n ? 'Friends only' : 'No bots (time trial)', false, () => { car.bots = false; }, !car.bots, 56);

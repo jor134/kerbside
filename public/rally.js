@@ -7,7 +7,7 @@
 (function () {
 'use strict';
 const KB = window.KB, THREE = KB.THREE;
-const V = '2';
+const V = '3';
 const log = m => window.KBLog && KBLog('rally: ' + m);
 const R = {};
 
@@ -70,9 +70,11 @@ async function parseVehicle(buf) {
     const pbr = md.pbrMetallicRoughness || {}, f = pbr.baseColorFactor || [1, 1, 1, 1], ti = pbr.baseColorTexture;
     // windows see-through whatever the source says; anything else with see-through bits is cut out, not blended (blended
     // parts drawn in the wrong order left holes in the bodywork)
-    const glass = /glass|vidrio|windscreen|window/i.test(md.name) || (md.alphaMode === 'BLEND' && f[3] < 0.5);
+    const glass = /glass|vidrio|windscreen|window|optic/i.test(md.name) || (md.alphaMode === 'BLEND' && f[3] < 0.5);
+    const film = !glass && /translucent|decal|dirt|dust/i.test(md.name); // a thin see-through layer (dust on the truck): blended, never cut out
     const m = KBMat({ color: new THREE.Color(f[0], f[1], f[2]), map: ti ? texs[j.textures[ti.index].source] : null, side: THREE.DoubleSide }, glass ? 'glass' : /body|livery|Material\.00[12]/i.test(md.name) ? 'paint' : 'satin');
-    if (glass) { m.transparent = true; m.depthWrite = false; m.opacity = Math.min(0.35, Math.max(0.22, f[3])); }
+    if (glass) { m.transparent = true; m.depthWrite = false; m.opacity = Math.min(0.35, Math.max(0.22, f[3])); m.alphaMap = null; if (m.map) { m.map = null; m.color.setRGB(0.55, 0.62, 0.66); } } // the truck's glass texture was a dark, solid tint: plain light glass instead
+    else if (film) { m.transparent = true; m.depthWrite = false; m.opacity = f[3]; }
     else if (md.alphaMode === 'BLEND' || md.alphaMode === 'MASK') m.alphaTest = md.alphaCutoff || 0.5;
     return m;
   });
