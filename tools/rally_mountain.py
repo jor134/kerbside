@@ -76,82 +76,43 @@ PASSES = [{'name': n, 'a': u([a])[0], 'b': u([b_])[0]} for n, a, b_ in [('north'
 ROUTE = u([(150, -650), (150, -584), (150, -505), (100, -462), (0, -425), (-100, -405), (-200, -388), (-320, -355), (-420, -285), (-440, -150),
            (-420, 0), (-330, 100), (-210, 150), (-120, 150), (15, 150), (70, 95), (120, 0), (150, -85), (235, -115), (310, -60), (322, 90), (300, 250),
            (210, 380), (125, 430), (-20, 450), (-150, 445), (-280, 448), (-344.5, 440), (-344.5, 584), (-344.5, 650)])
-GATES = [10, 15, 20] # numbered gates (CANYON): west side, middle basin, east basin; the rest only steer
+GATES = [10, 16, 20] # numbered gates (CANYON): west side, middle basin, east basin; the rest only steer
 PALMS = [[-284, 269], [41, 9]] # where the model's two palms stood, metres round the centre
+# The cuts are sand valleys: a floor at the basin floor HW2 either side of the centre line, then sides rising at S_CUT,
+# round the ends too (the distance is to the centre segment, ends included), so a cut opens into a basin, and out at the
+# rim into the sand bank outside (rally.js: the same slope and floor width), with no face left square. Everything over
+# that shape comes out of the model (rock and sand alike); the game lays sand on it, and the rock comes out of the sand
+# wherever the slope meets it.
+S_CUT = 0.9; HW2 = 38 / K
 def seg_dist(px, pz, a, b_):
-    """distance across a cut from its centre line, square-ended (beyond either end: infinitely far, so a cut never
-    reaches round its end into the basin it opens into)"""
-    a = np.array(a); b_ = np.array(b_); d = b_ - a; t = ((px - a[0]) * d[0] + (pz - a[1]) * d[1]) / (d @ d)
-    return np.where((t >= 0) & (t <= 1), np.abs((px - a[0]) * d[1] - (pz - a[1]) * d[0]) / np.sqrt(d @ d), np.inf)
+    a = np.array(a); b_ = np.array(b_); d = b_ - a; t = np.clip(((px - a[0]) * d[0] + (pz - a[1]) * d[1]) / (d @ d), 0, 1)
+    return np.hypot(px - (a[0] + t * d[0]), pz - (a[1] + t * d[1]))
+def vee(px, pz): # the cuts' surface: lowest over all of them
+    v = np.full(np.shape(px), np.inf)
+    for ps in PASSES: v = np.minimum(v, F + S_CUT * np.maximum(0, seg_dist(px, pz, ps['a'], ps['b']) - HW2))
+    return v
 gi = (np.arange(N) * st - half); GX, GZ = np.meshgrid(gi, gi) # local coords (x across columns, z down rows)
-Hc = H.copy()
-for ps in PASSES: m_c = seg_dist(GX, GZ, ps['a'], ps['b']) <= HW; Hc[m_c] = np.minimum(Hc[m_c], F)
-# the route keeps clear of the rock (at least 40 m from anything 15 m over the floor)
+V = vee(GX, GZ); Hc = np.minimum(H, V)
 from scipy import ndimage
-rock = H > F + 15 / K; dist = ndimage.distance_transform_edt(~(rock & ~(Hc == F))) * st * K
 for q in ROUTE[2:-2]:
     i, k = int(round((q[0] + half) / st)), int(round((q[1] + half) / st))
-    print('route point (%.1f, %.1f): %.0f m above floor, %.0f m from rock' % (q[0], q[1], (H[k, i] - F) * K, dist[k, i]))
-# the model with the rock in the passes cut away (its triangles over the passes and above the floor), then simplified
+    print('route point (%.0f, %.0f m): ground %.0f m above floor' % (q[0] * K, q[1] * K, (Hc[k, i] - F) * K))
+# the model with everything over the cuts' surface taken out (a triangle goes if all of it is 1 m or more over it: the sand is laid wherever the ground went down at all, so it always covers a gap)
 bb = bytearray(b); cut = 0
 for q in prims:
-    T = q['P'][q['I']]; c = T.mean(1); lx, lz = c[:, 0] - cx, c[:, 2] - cz
-    inpass = np.zeros(len(T), bool)
-    for ps in PASSES: inpass |= seg_dist(lx, lz, ps['a'], ps['b']) <= HW + 0.2
-    kill = inpass & (c[:, 1] > F + 0.25)
+    if q['mat'] not in ('Material.001', 'Material.002', 'Sand'): continue
+    T = q['P'][q['I']]; c = T.mean(1); kill = T[:, :, 1].min(1) > vee(c[:, 0] - cx, c[:, 2] - cz) + 1.0 / K
     if kill.any():
         I = q['I'].copy(); I[kill] = I[kill][:, :1]; bb[B0 + q['off']:B0 + q['off'] + I.nbytes] = I.astype(q['dt']).tobytes(); cut += int(kill.sum())
-print('cut %d triangles out for the passes' % cut)
+print('cut %d triangles out for the cuts' % cut)
 open('/tmp/mtn_cut.glb', 'wb').write(bytes(bb))
-subprocess.run([sys.executable, '-I', 'tools/rally_vehicle.py', '/tmp/mtn_cut.glb', OUT + 'mtn.glb', '--scale', str(K), '--tris', '100000', '--full', '^(Sand|Material\\.00[12])$', '--drop', '^(01_-_Default|bark)', '--maxtex', '1024',
+subprocess.run([sys.executable, '-I', 'tools/rally_vehicle.py', '/tmp/mtn_cut.glb', OUT + 'mtn.glb', '--scale', str(K), '--tris', '0', '--drop', '^(01_-_Default|bark)', '--maxtex', '1024',
                 '--credit', '"Small Mountain Oasis Map" by TRYFIELD (Sketchfab), CC BY 4.0'], check=True)
-# from the finished model, take out whatever still stands over a cut more than 2 m up
-ob = bytearray(open(OUT + 'mtn.glb', 'rb').read()); oL = struct.unpack('<I', ob[12:16])[0]; oj = json.loads(ob[20:20 + oL]); oB0 = 20 + oL + 8
-off_m = (ctr_tool - np.array([cx, F, cz])) * K; gone = 0
-for nd in oj['nodes']:
-    p = oj['meshes'][nd['mesh']]['primitives'][0]; a = oj['accessors'][p['attributes']['POSITION']]; bv = oj['bufferViews'][a['bufferView']]
-    P = np.frombuffer(bytes(ob[oB0 + bv.get('byteOffset', 0) + a.get('byteOffset', 0):]), CT[a['componentType']], a['count'] * 3).reshape(-1, 3).astype(np.float64)
-    ex = p.get('extras') or {}
-    if ex.get('q'): q = ex['q']; P = P * q[3] + np.array(q[:3])
-    P = P + off_m; ia = oj['accessors'][p['indices']]; iv = oj['bufferViews'][ia['bufferView']]; dt = CT[ia['componentType']]; io_ = oB0 + iv.get('byteOffset', 0) + ia.get('byteOffset', 0)
-    I = np.frombuffer(bytes(ob[io_:io_ + ia['count'] * np.dtype(dt).itemsize]), dt).reshape(-1, 3).copy(); T = P[I]; c = T.mean(1)
-    inp = np.zeros(len(T), bool); core = np.zeros(len(T), bool)
-    for ps in PASSES: dd = seg_dist(c[:, 0] / K, c[:, 2] / K, ps['a'], ps['b']); inp |= dd <= HW + 13 / K; core |= dd <= HW
-    Lm = np.max(np.linalg.norm(T - np.roll(T, 1, axis=1), axis=2), axis=1)
-    rockm = oj['materials'][p['material']]['name'] == 'Material.001' # long slivers are rock: the sand's long triangles are its floor
-    kill = (rockm & inp | core) & (c[:, 1] > 2) # rock out to under the walls; any ground (the sandy slopes too) in the cut itself, where its own sand floor is
-    if kill.any(): I[kill] = I[kill][:, :1]; ob[io_:io_ + I.nbytes] = I.astype(dt).tobytes(); gone += int(kill.sum())
-open(OUT + 'mtn.glb', 'wb').write(bytes(ob)); print('after simplifying: %d triangles over the passes or stretched across them taken out' % gone)
-# the ground you drive on is the finished model's (what you see), not the original's: its rock and sand, back in model units
-Gs = []
-for nd in oj['nodes']:
-    p = oj['meshes'][nd['mesh']]['primitives'][0]
-    if oj['materials'][p['material']]['name'] not in ('Material.001', 'Material.002', 'Sand'): continue
-    a = oj['accessors'][p['attributes']['POSITION']]; bv = oj['bufferViews'][a['bufferView']]
-    P = np.frombuffer(bytes(ob[oB0 + bv.get('byteOffset', 0) + a.get('byteOffset', 0):]), CT[a['componentType']], a['count'] * 3).reshape(-1, 3).astype(np.float64)
-    ex = p.get('extras') or {}
-    if ex.get('q'): q = ex['q']; P = P * q[3] + np.array(q[:3])
-    ia = oj['accessors'][p['indices']]; iv = oj['bufferViews'][ia['bufferView']]; dt = CT[ia['componentType']]; io_ = oB0 + iv.get('byteOffset', 0) + ia.get('byteOffset', 0)
-    I = np.frombuffer(bytes(ob[io_:io_ + ia['count'] * np.dtype(dt).itemsize]), dt).reshape(-1, 3)
-    I = I[(I[:, 0] != I[:, 1]) | (I[:, 1] != I[:, 2])]
-    Gs.append(P[I] / K + ctr_tool)
-H = raster(np.concatenate(Gs), cx, cz, half)
-# in the cuts you drive on their sand floor (the game lays it at the basin floor); round them, the cracks left where the
-# cut's edge triangles came out (a cell or two wide, down to the layer under the ground) are filled from either side
-band = np.zeros_like(H, bool)
-for ps in PASSES: band |= seg_dist(GX, GZ, ps['a'], ps['b']) <= HW
-near = ndimage.distance_transform_edt(~band) * st * K <= 40
-for A in (H,): A[near & ~band] = np.maximum(A, ndimage.grey_closing(A, size=(5, 5)))[near & ~band]
-Hc = H.copy(); Hc[band] = F
 # heights in metres above the floor, 16-bit
 def q16(A):
     M = (A - F) * K; lo = -40.0; step = 0.006; return np.clip(np.round((M - lo) / step), 0, 65535).astype(np.uint16), lo, step
-hc, lo, step = q16(Hc); ho, _, _ = q16(H)
+hc, lo, step = q16(Hc); ho, _, _ = q16(H) # the ground as the model had it, and as you drive it (the cuts' sand where lower)
 open(OUT + 'mtn.bin', 'wb').write(struct.pack('<i3f', N, half * K, lo, step) + hc.tobytes() + ho.tobytes())
-rock2 = H > F + 15 / K; dist2 = ndimage.distance_transform_edt(~(rock2 & ~(Hc == F))) * st * K
-for q in ROUTE[2:-2]:
-    i, k = int(round((q[0] + half) / st)), int(round((q[1] + half) / st))
-    print('finished ground at route point (%.1f, %.1f): %.0f m above floor, %.0f m from rock' % (q[0], q[1], (H[k, i] - F) * K, dist2[k, i]))
 # the rock's own texture for the cliffs and walls
 for m in j['materials']:
     if m.get('name') == 'Material.001':
@@ -160,5 +121,5 @@ for m in j['materials']:
 off = ((ctr_tool - np.array([cx, F, cz])) * K).round(3).tolist() # the model's origin from the centre at the floor
 m_ = lambda pts: [[round(x * K, 2), round(z * K, 2)] for x, z in pts]
 json.dump({'K': K, 'half': round(half * K, 2), 'hw': 32, 'model': off, 'passes': [{'name': p['name'], 'a': m_([p['a']])[0], 'b': m_([p['b']])[0]} for p in PASSES],
-           'route': m_(ROUTE), 'gates': GATES, 'palms': PALMS, 'rim': round(float((H.max() - F) * K), 1)}, open(OUT + 'mtn.json', 'w'), indent=1)
+           'cut': {'s': S_CUT, 'hw2': round(HW2 * K, 2)}, 'route': m_(ROUTE), 'gates': GATES, 'palms': PALMS, 'rim': round(float((H.max() - F) * K), 1)}, open(OUT + 'mtn.json', 'w'), indent=1)
 print('model offset', off)
