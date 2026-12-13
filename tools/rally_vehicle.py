@@ -18,6 +18,7 @@ ap.add_argument('src'); ap.add_argument('dst')
 ap.add_argument('--len', type=float, default=1, help='real length, metres (along the nose direction)')
 ap.add_argument('--rot', default='', help="rotations applied in order, e.g. 'x-90,y180'")
 ap.add_argument('--tris', type=int, default=0)
+ap.add_argument('--full', default='', help='materials kept at full detail (the budget simplifies the rest more)')
 ap.add_argument('--scale', type=float, default=0, help='fixed scale instead of --len (props and scenery)')
 ap.add_argument('--keep', default='', help='keep only materials matching this')
 ap.add_argument('--maxtex', type=int, default=1024)
@@ -115,10 +116,12 @@ def qem(V, T, target):
         T2 = np.frombuffer(r, np.int32, nt * 3, o).reshape(nt, 3); o += nt * 12
         org = np.frombuffer(r, np.int32, nv, o)
         return V2, T2, org
-total = sum(len(g['I']) for g in groups.values())
-if A.tris and total > A.tris:
-    ratio = A.tris / total
+full_ = lambda mi: bool(A.full) and bool(re.search(A.full, j['materials'][mi]['name'] if mi is not None and mi < len(j['materials']) else ''))
+total = sum(len(g['I']) for mi, g in groups.items() if not full_(mi)); kept_ = sum(len(g['I']) for mi, g in groups.items() if full_(mi))
+if A.tris and total + kept_ > A.tris:
+    ratio = max(0.05, (A.tris - kept_) / max(total, 1))
     for mi, g in groups.items():
+        if full_(mi): continue
         n = len(g["I"]); want = max(min(n, 1500), int(n * ratio)) # small parts (a trunk, a pond) kept whole
         if n <= want + 8: continue
         # drop unused vertices first

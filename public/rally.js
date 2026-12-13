@@ -144,7 +144,15 @@ function addRider(g, S, color, root) {
 
 /* ---------------- Dunes ---------------- */
 let dunesP = null;
-R.loadDunes = () => dunesP || (dunesP = fetch(`models/desert/dunes.bin?v=${V}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(buf => {
+// the mountain pass's ground (tools/rally_mountain.py): its height grid and where things are in it
+const fetchBin = url => fetch(url).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url); return r.arrayBuffer(); });
+const loadMtn = () => Promise.all([fetchBin(`models/desert/mtn.bin?v=${VL}`), fetch(`models/desert/mtn.json?v=${VL}`).then(r => r.json())]).then(([b, meta]) => {
+  const dv = new DataView(b), N = dv.getInt32(0, true), half = dv.getFloat32(4, true), lo = dv.getFloat32(8, true), step = dv.getFloat32(12, true);
+  const cut = new Float32Array(N * N), orig = new Float32Array(N * N), qc = new Uint16Array(b, 16, N * N), qo = new Uint16Array(b, 16 + N * N * 2, N * N);
+  for (let i = 0; i < N * N; i++) { cut[i] = lo + qc[i] * step; orig[i] = lo + qo[i] * step; }
+  return { N, half, cell: 2 * half / (N - 1), cut, orig, meta };
+}).catch(e => { log('mountain: ' + e.message); return null; });
+R.loadDunes = () => dunesP || (dunesP = Promise.all([fetchBin(`models/desert/dunes.bin?v=${V}`), loadMtn()]).then(([buf, MT]) => {
   const dv = new DataView(buf), n = dv.getInt32(0, true), size = dv.getFloat32(4, true), amp = dv.getFloat32(8, true), q = new Uint16Array(buf, 16, n * n);
   const H = new Float32Array(n * n); for (let i = 0; i < n * n; i++) H[i] = q[i] / 65535 * amp;
   let e = 0; for (let i = 0; i < n; i++) e += H[i] + H[(n - 1) * n + i] + H[i * n] + H[i * n + n - 1]; e /= 4 * n;
@@ -154,17 +162,20 @@ R.loadDunes = () => dunesP || (dunesP = fetch(`models/desert/dunes.bin?v=${V}`).
   // oasis a little below the floor of its hollow, the fort on the average of its patch, blending back into the dunes
   const marks = {};
   for (const [k, L] of Object.entries(LANDMARKS)) {
-    const cx = P2M(L.px[0]), cz = P2M(L.px[1]), ci = (cx + half) / cell, ck = (cz + half) / cell, rc = (L.r + L.b) / cell;
+    if (L.sq && !MT) continue; // the mountain's model didn't load: no pad for it
+    // how far a grid point is outside the flat part: a circle of radius r, or a square of half-side sq
+    const far = (i, k2) => L.sq ? Math.hypot(Math.max(0, Math.abs(i - ci) * cell - L.sq), Math.max(0, Math.abs(k2 - ck) * cell - L.sq)) : Math.max(0, Math.hypot(i - ci, k2 - ck) * cell - L.r);
+    const cx = P2M(L.px[0]), cz = P2M(L.px[1]), ci = (cx + half) / cell, ck = (cz + half) / cell, rc = ((L.sq ? L.sq * 1.42 : L.r) + L.b) / cell;
     let lo = Infinity, sum = 0, cnt = 0;
     for (let k2 = Math.floor(ck - rc); k2 <= Math.ceil(ck + rc); k2++) for (let i = Math.floor(ci - rc); i <= Math.ceil(ci + rc); i++) {
-      if (i < 0 || k2 < 0 || i >= n || k2 >= n || Math.hypot(i - ci, k2 - ck) * cell > L.r) continue;
+      if (i < 0 || k2 < 0 || i >= n || k2 >= n || far(i, k2) > 0) continue;
       const v = H[k2 * n + i]; lo = Math.min(lo, v); sum += v; cnt++;
     }
     const y = L.low ? Math.max(0, lo - 1.5) : sum / cnt;
     for (let k2 = Math.floor(ck - rc); k2 <= Math.ceil(ck + rc); k2++) for (let i = Math.floor(ci - rc); i <= Math.ceil(ci + rc); i++) {
       if (i < 0 || k2 < 0 || i >= n || k2 >= n) continue;
-      const d = Math.hypot(i - ci, k2 - ck) * cell; if (d > L.r + L.b) continue;
-      const u = d <= L.r ? 1 : 1 - (d - L.r) / L.b, t = u * u * (3 - 2 * u);
+      const d = far(i, k2); if (d > L.b) continue;
+      const u = 1 - d / L.b, t = u * u * (3 - 2 * u);
       H[k2 * n + i] = H[k2 * n + i] * (1 - t) + y * t;
     }
     marks[k] = { x: cx, z: cz, y };
@@ -179,7 +190,17 @@ R.loadDunes = () => dunesP || (dunesP = fetch(`models/desert/dunes.bin?v=${V}`).
     return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
   };
   let lo = Infinity; for (let i = 0; i < n * n; i++) lo = Math.min(lo, H[i]);
-  return { n, size, amp, H, at, edge: e, cell, min: lo, marks };
+  // the mountain: on its levelled square, the height is its own ground's (the passes cut through it) over the pad
+  let mtn = null, atAll = at;
+  if (MT && marks.mtn) {
+    const M = marks.mtn; mtn = Object.assign({}, MT, { x: M.x, z: M.z, y: M.y });
+    const g = (A, x, z) => { const fx = Math.max(0, Math.min(MT.N - 1.001, (x - M.x + MT.half) / MT.cell)), fz = Math.max(0, Math.min(MT.N - 1.001, (z - M.z + MT.half) / MT.cell)), i = Math.floor(fx), k = Math.floor(fz), u = fx - i, v = fz - k, N = MT.N;
+      return (A[k * N + i] * (1 - u) + A[k * N + i + 1] * u) * (1 - v) + (A[(k + 1) * N + i] * (1 - u) + A[(k + 1) * N + i + 1] * u) * v; };
+    mtn.hCut = (x, z) => g(MT.cut, x, z); mtn.hOrig = (x, z) => g(MT.orig, x, z);
+    mtn.inside = (x, z, m = 0) => Math.abs(x - M.x) <= MT.half - m && Math.abs(z - M.z) <= MT.half - m;
+    atAll = (x, z) => mtn.inside(x, z) ? M.y + mtn.hCut(x, z) : at(x, z);
+  }
+  return { n, size, amp, H, at: atAll, atBase: at, edge: e, cell, min: lo, marks, mtn };
 }).catch(e => { dunesP = null; throw e; }));
 
 /* ---------------- The stage ---------------- */
@@ -188,15 +209,26 @@ R.loadDunes = () => dunesP || (dunesP = fetch(`models/desert/dunes.bin?v=${V}`).
 const P2M = p => p / 512 * 4000 - 2000;
 // The landmarks every stage passes: the oasis (in a deep hollow) and the old fort (its gateway on the route). px: on the map;
 // r: levelled flat this far round; b: then blending back into the dunes over this far
-const LANDMARKS = { oasis: { px: [340, 292], r: 72, b: 95, low: true }, fort: { px: [230, 80], r: 64, b: 60 } };
+// mtn: the mountain pass (sq: its square's half-side, levelled at the average of the dunes it stands on; the mountain rises
+// from that, its passes at that level)
+const LANDMARKS = { oasis: { px: [340, 292], r: 72, b: 95, low: true }, fort: { px: [230, 80], r: 64, b: 60 }, mtn: { px: [110, 300], sq: 584, b: 150 } };
 const FORT_DIR = Math.atan2(0.2, 1); // the fort's gateway faces along this heading (east, a little south): both stages through it run that way
-// gates: waypoints from `from` to the one before the finish are numbered gates. Stage 1's route is the original stage's,
-// now through the oasis.
+// gates: waypoints from `from` to the one before the finish are numbered gates, except points marked 'n' (they only steer
+// the route). 'MTN' is the mountain pass, west to south ('MTN-REV': south to west): its points come from mtn.json, and
+// its gate is in the middle of the basin. Every stage goes through the oasis and the mountain; two through the fort.
 const STAGES = [
-  { wp: [[40, 490], [70, 440], [130, 400], [150, 330], [110, 250], [170, 170], [260, 120], [330, 190], [300, 280], [340, 292], [380, 340], [440, 270], [420, 160], [470, 60], [490, 25]], from: 2 },
-  { wp: [[30, 40], [90, 70], [160, 62], [230, 80], [300, 110], [335, 190], [315, 240], [305, 272], [340, 292], [400, 370], [445, 430], [485, 490]], from: 1 },
-  { wp: [[250, 495], [280, 430], [300, 370], [340, 292], [400, 300], [430, 220], [420, 150], [370, 95], [300, 82], [230, 80], [150, 100], [90, 150], [25, 200]], from: 1 }
+  { wp: [[40, 490], [55, 440], [66, 410, 'n'], 'MTN-REV', [14, 272, 'n'], [20, 235], [60, 200], [170, 170], [260, 120], [330, 190], [300, 280], [340, 292], [380, 340], [440, 270], [420, 160], [470, 60], [490, 25]], from: 2 },
+  { wp: [[30, 40], [90, 70], [160, 62], [230, 80], [300, 110], [335, 190], [315, 240], [305, 272], [340, 292], [300, 370], [220, 425], [130, 440], [80, 425], [66, 410, 'n'], 'MTN-REV', [14, 270, 'n'], [18, 238]], from: 1 },
+  { wp: [[250, 495], [280, 430], [300, 370], [340, 292], [400, 300], [430, 220], [420, 150], [370, 95], [300, 82], [230, 80], [150, 100], [90, 150], [40, 200], [20, 240], [12, 276, 'n'], 'MTN', [68, 415, 'n'], [75, 445], [85, 470]], from: 1 }
 ];
+// the mountain's route as map points: from its metres round its centre; all steering points but the basin's middle (a gate)
+const M2P = m => (m + 2000) / 4000 * 512;
+function mtnPoints(D, rev) {
+  if (!D.mtn) return [];
+  const r = D.mtn.meta.route, mid = Math.floor(r.length / 2);
+  const pts = r.map(([x, z], i) => [M2P(D.mtn.x + x), M2P(D.mtn.z + z), i === mid ? 'mtn' : 'n']);
+  return rev ? pts.reverse() : pts;
+}
 const GATE_W = 28; // pass within this many metres of the route at each gate
 R.GATE_W = GATE_W;
 R.STAGE_NAMES = STAGE_NAMES;
@@ -237,7 +269,9 @@ R.stageIndex = k => {
 // a little seeded random, so every headset lays the props out the same
 const seeded = seed => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 R.makeTrack = async (which) => {
-  const D = await R.loadDunes(), si = R.stageIndex(which), S = STAGES[si], WP = S.wp.map(([x, y]) => [P2M(x), P2M(y)]);
+  const D = await R.loadDunes(), si = R.stageIndex(which), S0 = STAGES[si];
+  const S = { from: S0.from, wp: S0.wp.flatMap(w => w === 'MTN' ? mtnPoints(D, false) : w === 'MTN-REV' ? mtnPoints(D, true) : [w]) };
+  const WP = S.wp.map(([x, y]) => [P2M(x), P2M(y)]);
   const stage = spline(WP, 10), back = spline([WP[WP.length - 1], ...(S.ret || returnLeg(WP))], 25).slice(1);
   // and points every 20 m on the last stretch back to the start: the lap's curve through one long gap beside 5 m steps
   // kinked into a little loop on the start line, which sent bots the wrong way
@@ -251,7 +285,10 @@ R.makeTrack = async (which) => {
   Object.assign(tr, { open: true, synthetic: true, rally: true, dunes: D, y0, hAt: (x, z) => D.at(x, z) - y0, stageIndex: si, stageName: STAGE_NAMES[si] });
   const v = new THREE.Vector3(), isAt = (w, L) => Math.hypot(w[0] - L.px[0], w[1] - L.px[1]) < 1;
   const gates = [];
-  for (let k = S.from; k < WP.length - 1; k++) gates.push({ s: tr.project(v.set(WP[k][0], 0, WP[k][1]), -1).s, n: gates.length + 1, w: GATE_W, at: isAt(S.wp[k], LANDMARKS.fort) ? 'fort' : isAt(S.wp[k], LANDMARKS.oasis) ? 'oasis' : '' });
+  for (let k = S.from; k < WP.length - 1; k++) {
+    if (S.wp[k][2] === 'n') continue;
+    gates.push({ s: tr.project(v.set(WP[k][0], 0, WP[k][1]), -1).s, n: gates.length + 1, w: GATE_W, at: S.wp[k][2] === 'mtn' ? 'mtn' : isAt(S.wp[k], LANDMARKS.fort) ? 'fort' : isAt(S.wp[k], LANDMARKS.oasis) ? 'oasis' : '' });
+  }
   const len = tr.project(v.set(WP[WP.length - 1][0], 0, WP[WP.length - 1][1]), -1).s;
   tr.stage = { gates, len };
   layout(tr, D);
@@ -430,6 +467,65 @@ function camel(C, phase) {
   };
   return m;
 }
+// The mountain pass: its model on its square, cliffs from the square's edge down to the sand all round (the model stops
+// at its edge), and in each pass walls up from the floor to the rock either side and a sand floor where rock was cut away.
+async function addMountain(g, D, y0) {
+  const M = D.mtn, meta = M.meta, base = M.y - y0, half = M.half;
+  const mdl = await loadGLB('mtn', VL), o = propGroup(mdl);
+  o.position.set(M.x + meta.model[0], base + meta.model[1], M.z + meta.model[2]); g.add(o);
+  const rockTex = await new Promise(res => loader.load(`models/desert/mtnrock.jpg?v=${VL}`, res, undefined, () => res(null)));
+  if (rockTex) { rockTex.wrapS = rockTex.wrapT = THREE.RepeatWrapping; rockTex.anisotropy = 4; }
+  const rock = KBMat(rockTex ? { map: rockTex, color: 0xffffff } : { color: 0x9a7a5c }, 'matte'); rock.side = THREE.DoubleSide;
+  const pos = [], uv = [], ix = [];
+  // a strip of quads: bottom and top edges as [x, y, z] lists of the same length
+  const strip = (bot, top) => {
+    const o0 = pos.length / 3; let along = 0;
+    for (let i = 0; i < bot.length; i++) {
+      if (i) along += Math.hypot(bot[i][0] - bot[i - 1][0], bot[i][2] - bot[i - 1][2]);
+      pos.push(...bot[i], ...top[i]); uv.push(along / 40, bot[i][1] / 40, along / 40, top[i][1] / 40);
+      if (i) { const a = o0 + (i - 1) * 2; ix.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    }
+  };
+  // the cliffs: every 5 m round the edge, from 4 m into the sand up to the model's ground there (where a pass leaves the
+  // square the ground is the floor, so the cliff closes up there)
+  const step = 5, n = Math.round(2 * half / step);
+  for (const [ax, az, dx, dz] of [[-1, -1, 1, 0], [1, -1, 0, 1], [1, 1, -1, 0], [-1, 1, 0, -1]]) {
+    const bot = [], top = [];
+    for (let i = 0; i <= n; i++) {
+      const x = M.x + ax * half + dx * i * step, z = M.z + az * half + dz * i * step, hx = Math.max(-half, Math.min(half, x - M.x)) + M.x, hz = Math.max(-half, Math.min(half, z - M.z)) + M.z;
+      bot.push([x, base - 4, z]); top.push([x, base + Math.max(0, M.hCut(hx, hz)), z]);
+    }
+    strip(bot, top);
+  }
+  // the passes: each side a wall leaning from the floor at the pass's half-width to the rock 13 m further out, from the
+  // square's edge to where the basin opens (no rock left to meet); the floor between them, a little under the sand
+  const floorPos = [], floorUv = [], floorIx = [];
+  for (const ps of meta.passes) {
+    const ax = M.x + ps.a[0], az = M.z + ps.a[1], bx = M.x + ps.b[0], bz = M.z + ps.b[1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz, nz = ux;
+    for (const sd of [-1, 1]) {
+      const bot = [], top = [];
+      for (let d = 0; d <= L; d += 4.5) {
+        const cx = ax + ux * d, cz = az + uz * d; if (!M.inside(cx, cz)) continue;
+        const wx = cx + nx * meta.hw * sd, wz = cz + nz * meta.hw * sd, tx = cx + nx * (meta.hw + 13) * sd, tz = cz + nz * (meta.hw + 13) * sd;
+        const ht = M.inside(tx, tz) ? M.hOrig(tx, tz) : 0; if (ht < 1) continue;
+        bot.push([wx, base - 0.5, wz]); top.push([tx, base + ht, tz]);
+      }
+      if (bot.length > 1) strip(bot, top);
+    }
+    const o0 = floorPos.length / 3; let k = 0;
+    for (let d = 0; d <= L; d += 9) {
+      const cx = ax + ux * d, cz = az + uz * d; if (!M.inside(cx, cz)) continue;
+      for (const sd of [-1, 1]) { const x = cx + nx * (meta.hw + 2) * sd, z = cz + nz * (meta.hw + 2) * sd; floorPos.push(x, base - 0.15, z); floorUv.push(x / 24, z / 24); }
+      if (k) { const a = o0 + (k - 1) * 2; floorIx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } k++;
+    }
+  }
+  const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); cg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); cg.setIndex(ix); cg.computeVertexNormals();
+  g.add(new THREE.Mesh(cg, rock));
+  if (floorIx.length) {
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(floorPos, 3)); fg.setAttribute('uv', new THREE.Float32BufferAttribute(floorUv, 2)); fg.setIndex(floorIx); fg.computeVertexNormals();
+    const T = sandTex(); g.add(new THREE.Mesh(fg, KBMat({ map: T.t, normalMap: T.n, color: 0xffffff }, 'matte')));
+  }
+}
 async function addProps(g, tr) {
   const names = [...new Set(tr.props.filter(p => p.m !== 'camel').map(p => p.m))];
   const models = {}; await Promise.all(names.map(n => loadGLB(n, VL).then(m => { models[n] = m; }).catch(() => null)));
@@ -487,7 +583,8 @@ R.world = async tr => {
   const h = (x, z) => D.at(x, z) - y0;
   // the dune field, and lower-detail sand out to the horizon, with a hole where the field is (a layer under the field
   // showed through the deep hollows); its inner edge meets the field's own edge
-  g.add(terrainMesh(h, -D.size / 2, -D.size / 2, D.size, D.n, 24, true));
+  // (the dune field leaves a hole where the mountain stands: the mountain's model and cliffs are its ground there)
+  g.add(terrainMesh((x, z) => D.atBase(x, z) - y0, -D.size / 2, -D.size / 2, D.size, D.n, 24, true, D.mtn ? (x, z) => D.mtn.inside(x, z, 1) : undefined));
   const far = 24000, edge = D.edge - y0, half = D.size / 2;
   g.add(terrainMesh((x, z) => {
     const out = Math.max(Math.abs(x), Math.abs(z)) - half;
@@ -513,7 +610,7 @@ R.world = async tr => {
   const stake = new THREE.CylinderGeometry(0.06, 0.06, 1.4, 5), tip = new THREE.CylinderGeometry(0.09, 0.09, 0.35, 6);
   const nS = Math.floor(len / 120) * 2, sm = new THREE.InstancedMesh(stake, mat('stake', () => KBMat({ color: 0x2a2d30 }, 'matte')), nS), tm = new THREE.InstancedMesh(tip, mat('tip', () => KBMat({ color: 0xff7a1a }, 'plastic')), nS);
   const M4 = new THREE.Matrix4(); let k = 0;
-  const nearMark = (x, z) => Object.values(D.marks).some(m => Math.hypot(x - m.x, z - m.z) < 90); // no stakes in the oasis or the fort
+  const nearMark = (x, z) => Object.entries(D.marks).some(([k, m]) => k === 'mtn' ? D.mtn && D.mtn.inside(x, z, -30) : Math.hypot(x - m.x, z - m.z) < 90); // no stakes in the oasis, the fort or the mountain
   for (let s = 120; s < len - 60 && k < nS; s += 120) for (const sg of [-1, 1]) {
     tr.at(s / L, p, tan); const x = p.x + tan.z * 14 * sg, z = p.z - tan.x * 14 * sg, y = h(x, z);
     if (nearMark(x, z)) continue;
@@ -526,13 +623,14 @@ R.world = async tr => {
     const A = { x: p.x + nx * w, z: p.z + nz * w }, B = { x: p.x - nx * w, z: p.z - nz * w }; A.y = h(A.x, A.z); B.y = h(B.x, B.z);
     arch(g, A, B, text);
   };
-  for (const gt of tr.stage.gates) if (gt.at === 'fort') fortSign(gt); else gateAt(gt.s, gt.w, gt.at === 'oasis' ? `WAYPOINT ${gt.n}  ·  OASIS` : `WAYPOINT ${gt.n}  ·  PITSIDE`);
+  for (const gt of tr.stage.gates) if (gt.at === 'fort') fortSign(gt); else gateAt(gt.s, gt.w, gt.at === 'oasis' ? `WAYPOINT ${gt.n}  ·  OASIS` : gt.at === 'mtn' ? `WAYPOINT ${gt.n}  ·  CANYON` : `WAYPOINT ${gt.n}  ·  PITSIDE`);
   // at the fort the gateway is the gate: just a banner across it, between the towers' tops
   function fortSign(gt) {
     tr.at(gt.s / L, p, tan); const F = D.marks.fort, y = F.y - tr.y0 + 9.5, nx = -Math.sin(FORT_DIR), nz = Math.cos(FORT_DIR);
     arch(g, { x: F.x + nx * 10.2, z: F.z + nz * 10.2, y: y - 9.5 }, { x: F.x - nx * 10.2, z: F.z - nz * 10.2, y: y - 9.5 }, `WAYPOINT ${gt.n}  ·  OLD FORT`);
   }
   await addProps(g, tr);
+  if (D.mtn) await addMountain(g, D, y0).catch(e => log('mountain: ' + e.message));
   gateAt(0, 16, 'START  ·  PITSIDE DESERT RALLY');
   gateAt(len, 22, 'FINISH  ·  PITSIDE');
   // the bivouac beside the start: tents, flags and parked support vehicles

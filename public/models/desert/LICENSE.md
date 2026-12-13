@@ -21,3 +21,6 @@ for other players' and bots' vehicles (tools/rally_vehicle.py). Each .glb keeps 
 - wheel.glb: the steering wheel out of "MAZ-6440RR Dakar" by Kevin Love (above), laid flat, its texture cropped
   (tools/rally_wheel.py); used in every rally vehicle's cab, with the app's live screen on its hub. The truck's and the
   buggy's own wheels are taken out of truck.glb and buggy.glb so only the turning one shows.
+- mtn.glb, mtn.bin, mtn.json, mtnrock.jpg: "Small Mountain Oasis Map" by TRYFIELD (Sketchfab, CC BY 4.0), scaled to about
+  1.2 km across, two passes cut through its rim into its big basin, its rock and palms simplified (tools/rally_mountain.py);
+  the cliffs round its sides and the passes' walls are drawn in the app with its rock texture
