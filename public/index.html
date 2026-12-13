@@ -1507,7 +1507,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) { scenery.model.visible = App.scenery && !circuitModelShown(); scenery.real.visible = App.scenery && !CM.real; } placeSat(); } // placeSat shows or hides the trees
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '74';
+const GARAGE_VER = '75';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -3240,8 +3240,10 @@ function drawXRPanel() {
     if (App.ptWindow && App.arOK) {
       btn(x4, y4, 190, 'Place window', App.placingWindow, () => { if (window.KBGarage && !KBGarage.startWindowPlacing()) toast('The window needs mixed reality (passthrough).', 5000); else toast('Point at your TV and pull the trigger.', 5000); }); x4 += 200;
       const sz = ['S', 'M', 'L'];
-      btn(x4, y4, 110, 'Size ' + App.ptSize, false, () => { App.ptSize = sz[(sz.indexOf(App.ptSize) + 1) % 3]; store.set('ptSize', App.ptSize); });
-    } else btn(x4, y4, 190, 'Turn garage', false, () => { App.garageTurn = ((App.garageTurn || 0) + Math.PI / 2) % (2 * Math.PI); });
+      btn(x4, y4, 110, 'Size ' + App.ptSize, false, () => { App.ptSize = sz[(sz.indexOf(App.ptSize) + 1) % 3]; store.set('ptSize', App.ptSize); }); x4 += 120;
+    } else { btn(x4, y4, 190, 'Turn garage', false, () => { App.garageTurn = ((App.garageTurn || 0) + Math.PI / 2) % (2 * Math.PI); }); x4 += 200; }
+    const GM = window.KBGarage && KBGarage.music; // the garage music on or off (yours alone, remembered on this headset)
+    if (GM && x4 < UIW - 140) btn(x4, y4, Math.min(200, UIW - 32 - x4), GM.on() ? '♫ Music: on' : '♫ Music: off', !GM.on(), () => { GM.toggle(); App.uiDirty = true; });
   }
   if (window.KBWeather) { c.font = '600 24px "Barlow Condensed", sans-serif'; c.fillStyle = '#4F9FD9'; const t = KBWeather.headline(); c.fillText(t.length > 80 ? t.slice(0, 79) + '…' : t, 32, 900); }
   const y5 = 926;

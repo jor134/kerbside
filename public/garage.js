@@ -1397,14 +1397,22 @@ function shouldShow() {
   return true;
 }
 /* ---------------- Music ---------------- */
-// "Desert Wind" (sfx/garage_music.mp3) loops quietly while you're in the garage, fading in and out; never during a race.
-// Its on/off is yours, remembered on this device: the Music button under the room screen (screen.js) turns it off to watch.
+// Music loops quietly while you're in the garage, fading in and out; never during a race. The desert garage plays
+// "Desert Wind" (sfx/garage_music.mp3), the team and casino garages the race track (sfx/garage_race.mp3); changing look
+// fades one out and the other in. Its on/off is yours, remembered on this device: the Music button on the menu
+// (index.html) and under the room screen (screen.js).
+const MUSIC = { desert: 'sfx/garage_music.mp3?v=1', race: 'sfx/garage_race.mp3?v=1' };
 const music = { el: null, on: true, cur: 0, tried: 0, VOL: 0.3 };
 try { music.on = localStorage.getItem('ps_music') !== 'off'; } catch (e) { }
 function musicTick(dt, show) {
-  const want = show && music.on && !(window.KBDrive && KBDrive.active);
+  const file = look_ === 'desert' ? MUSIC.desert : MUSIC.race;
+  let want = show && music.on && !(window.KBDrive && KBDrive.active);
   if (!want && !music.el) return;
-  if (!music.el) { music.el = new Audio('sfx/garage_music.mp3?v=1'); music.el.loop = true; music.el.volume = 0; }
+  if (!music.el) { music.el = new Audio(file); music.el.loop = true; music.el.volume = 0; music.file = file; }
+  if (music.file !== file) { // the other garage's track: fade this one out first, then swap
+    want = false;
+    if (music.cur <= 0.001) { music.el.pause(); music.el.src = file; music.file = file; music.tried = 0; }
+  }
   music.cur += Math.max(-dt / 1.5, Math.min(dt / 3, (want ? music.VOL : 0) - music.cur)); // in over 3 s, out over 1.5 s
   music.el.volume = Math.max(0, Math.min(1, music.cur));
   const now = performance.now();
