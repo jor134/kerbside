@@ -197,10 +197,10 @@ function makeSim(THREE) {
     }
     if (off > LIMIT && !open) { c.offT += dt; if (c.offT > 0.25) c.invalid = true; } else c.offT = 0;
     // lost off the track (stuck on a bank, wedged, far out on the run-off): after 4 s slow and well wide, put the car back
-    // on the line where it left, pointing along it. In the desert, anywhere is fair: only very far from the route, or dug
-    // in (full throttle, going nowhere) for 6 s.
-    if (open ? (off > 400 || (inp.throttle > 0.5 && Math.abs(c.v) < 1.5 && !c.remote)) : (off > 15 && Math.abs(c.v) < 4)) c.lostT = (c.lostT || 0) + dt; else c.lostT = 0;
-    if (c.lostT > (open ? (off > 400 ? 0.5 : 6) : 4)) {
+    // on the line where it left, pointing along it. In the desert, anywhere is fair however far from the route (finding
+    // your way back is part of the rally): only when dug in (full throttle, going nowhere) for 6 s.
+    if (open ? (inp.throttle > 0.5 && Math.abs(c.v) < 1.5 && !c.remote) : (off > 15 && Math.abs(c.v) < 4)) c.lostT = (c.lostT || 0) + dt; else c.lostT = 0;
+    if (c.lostT > (open ? 6 : 4)) {
       const p = tr.pts[pr.i]; c.x = p.x; c.z = p.z; c.h = Math.atan2(tr.tan[pr.i].x, tr.tan[pr.i].z); c.v = 0; c.lostT = 0;
       KBLog(`back on the track at ${Math.round(pr.s)} m`);
     }
