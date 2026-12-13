@@ -75,7 +75,8 @@ const cache = {}, loaded = {};
 const VL = '7'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
 const HV = '2'; // the hypercars' models
 function loadGLB(name, ver = V) {
-  if (!cache[name]) cache[name] = fetch(`models/${name.includes('/') ? name : 'desert/' + name}.glb?v=${name.includes('/') ? HV : ver}`) // a name with a folder (hyper/…) is under models/ itself.then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(parseVehicle).then(m => (loaded[name] = m))
+  // a name with a folder (hyper/…) is under models/ itself, with its own version
+  if (!cache[name]) cache[name] = fetch(`models/${name.includes('/') ? name : 'desert/' + name}.glb?v=${name.includes('/') ? HV : ver}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(parseVehicle).then(m => (loaded[name] = m))
     .catch(e => { log(name + ': ' + e.message); delete cache[name]; throw e; });
   return cache[name];
 }
