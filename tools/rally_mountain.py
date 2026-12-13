@@ -1,14 +1,16 @@
 """The desert's mountain pass: "Small Mountain Oasis Map" by TRYFIELD (Sketchfab, CC BY 4.0), a rocky plateau with sandy
-basins sunk in it, made into a mesa you drive through. Two passes are cut through its rim into the big basin, one from
-the west, one from the south, and the route runs between them down the basin.
+basins sunk in it, made into a mesa you drive through. Seen from above its three basins make a big S: the route comes in
+through a cut in the north rim, runs west along the top arm and down the west side of the big basin, east through a cut
+into the middle basin, through another into the east basin, south down it, west through a third cut into the big basin's
+south end, and out through a cut in the south rim. Its two giant palms are left out (the game plants its own, oasis-sized).
 Writes to public/models/desert/:
-  mtn.glb     the model, scaled to metres (K per model unit), with the rock where the passes go cut away, simplified
+  mtn.glb     the model, scaled to metres (K per model unit), with the rock where the cuts go taken away
   mtn.bin     its ground as a height grid (from the finished model's own surface), for driving on and the walls: int32 N, then floats half, lo, step,
-              then N*N uint16 heights of the ground with the passes cut in, then N*N of the uncut ground (metres =
+              then N*N uint16 heights of the ground with the cuts made, then N*N of the uncut ground (metres =
               lo + value * step, above the basin floor; x then z, from -half to +half round the centre)
-  mtn.json    where things are, in metres from the centre at the basin floor: the model's offset, the passes
-              (centre lines and half-width), the route's points through it
-  mtnrock.jpg the rock's texture, for the cliffs round its sides and the passes' walls
+  mtn.json    where things are, in metres from the centre at the basin floor: the model's offset, the cuts
+              (centre lines and half-width), the route's points through it, which of them are gates, the palms
+  mtnrock.jpg the rock's texture, for the passes' walls
   python3 tools/rally_mountain.py small_mountain_oasis_map.glb"""
 import json, struct, io, os, subprocess, sys
 import numpy as np
@@ -66,15 +68,24 @@ F = float(np.median(H[H < -1.5])) # the basin floor: everything is measured from
 print('ground grid %d, half %.2f units, basin floor %.2f, rim top %.2f' % (N, half, F, H.max()))
 # the passes, in model units round the centre: centre line from outside the square to inside the basin, and half-width
 HW = 32 / K
-PASSES = [{'name': 'west', 'a': [-half - 0.8, -3.0], 'b': [-7.3, -3.0]}, {'name': 'south', 'a': [-5.3, 7.0], 'b': [-5.3, half + 0.8]}]
-# west to south, down the middle of the basin (100-150 m from rock either side)
-ROUTE = [[-half - 0.8, -3.0], [-8.6, -3.0], [-7.3, -3.0], [-5.7, -2.0], [-5.4, 0.0], [-4.3, 1.8], [-3.8, 4.0], [-4.6, 5.8], [-5.3, 7.0], [-5.3, 8.4], [-5.3, half + 0.8]]
+u = lambda pts: [[x / K, z / K] for x, z in pts] # designed in metres round the centre
+PASSES = [{'name': n, 'a': u([a])[0], 'b': u([b_])[0]} for n, a, b_ in [('north', (150, -650), (150, -505)), ('west-middle', (-120, 150), (15, 150)),
+          ('middle-east', (150, -85), (235, -115)), ('east-south', (125, 430), (-20, 450)), ('south', (-344.5, 440), (-344.5, 650))]]
+# the S: in at the north, along the top arm, down the west side, east through the middle basin, down the east basin, west
+# along the bottom and out at the south (each point 35 m+ from rock; small sand mounds up to 9 m are left as they are)
+ROUTE = u([(150, -650), (150, -584), (150, -505), (100, -462), (0, -425), (-100, -405), (-200, -388), (-320, -355), (-420, -285), (-440, -150),
+           (-420, 0), (-330, 100), (-210, 150), (-120, 150), (15, 150), (70, 95), (120, 0), (150, -85), (235, -115), (310, -60), (322, 90), (300, 250),
+           (210, 380), (125, 430), (-20, 450), (-150, 445), (-280, 448), (-344.5, 440), (-344.5, 584), (-344.5, 650)])
+GATES = [10, 15, 20] # numbered gates (CANYON): west side, middle basin, east basin; the rest only steer
+PALMS = [[-284, 269], [41, 9]] # where the model's two palms stood, metres round the centre
 def seg_dist(px, pz, a, b_):
-    a = np.array(a); b_ = np.array(b_); d = b_ - a; t = np.clip(((px - a[0]) * d[0] + (pz - a[1]) * d[1]) / (d @ d), 0, 1)
-    return np.hypot(px - (a[0] + t * d[0]), pz - (a[1] + t * d[1]))
+    """distance across a cut from its centre line, square-ended (beyond either end: infinitely far, so a cut never
+    reaches round its end into the basin it opens into)"""
+    a = np.array(a); b_ = np.array(b_); d = b_ - a; t = ((px - a[0]) * d[0] + (pz - a[1]) * d[1]) / (d @ d)
+    return np.where((t >= 0) & (t <= 1), np.abs((px - a[0]) * d[1] - (pz - a[1]) * d[0]) / np.sqrt(d @ d), np.inf)
 gi = (np.arange(N) * st - half); GX, GZ = np.meshgrid(gi, gi) # local coords (x across columns, z down rows)
 Hc = H.copy()
-for ps in PASSES: Hc[seg_dist(GX, GZ, ps['a'], ps['b']) <= HW] = F
+for ps in PASSES: m_c = seg_dist(GX, GZ, ps['a'], ps['b']) <= HW; Hc[m_c] = np.minimum(Hc[m_c], F)
 # the route keeps clear of the rock (at least 40 m from anything 15 m over the floor)
 from scipy import ndimage
 rock = H > F + 15 / K; dist = ndimage.distance_transform_edt(~(rock & ~(Hc == F))) * st * K
@@ -92,10 +103,9 @@ for q in prims:
         I = q['I'].copy(); I[kill] = I[kill][:, :1]; bb[B0 + q['off']:B0 + q['off'] + I.nbytes] = I.astype(q['dt']).tobytes(); cut += int(kill.sum())
 print('cut %d triangles out for the passes' % cut)
 open('/tmp/mtn_cut.glb', 'wb').write(bytes(bb))
-subprocess.run([sys.executable, '-I', 'tools/rally_vehicle.py', '/tmp/mtn_cut.glb', OUT + 'mtn.glb', '--scale', str(K), '--tris', '100000', '--full', '^(Sand|Material\\.002)$', '--maxtex', '1024',
+subprocess.run([sys.executable, '-I', 'tools/rally_vehicle.py', '/tmp/mtn_cut.glb', OUT + 'mtn.glb', '--scale', str(K), '--tris', '100000', '--full', '^(Sand|Material\\.00[12])$', '--drop', '^(01_-_Default|bark)', '--maxtex', '1024',
                 '--credit', '"Small Mountain Oasis Map" by TRYFIELD (Sketchfab), CC BY 4.0'], check=True)
-# simplifying folds the cut's edges back over the gap (long slivers across the pass): take out, from the finished model,
-# whatever still stands over a pass more than 2 m up, and any long (60 m+) rock triangle that isn't lying on the floor
+# from the finished model, take out whatever still stands over a cut more than 2 m up
 ob = bytearray(open(OUT + 'mtn.glb', 'rb').read()); oL = struct.unpack('<I', ob[12:16])[0]; oj = json.loads(ob[20:20 + oL]); oB0 = 20 + oL + 8
 off_m = (ctr_tool - np.array([cx, F, cz])) * K; gone = 0
 for nd in oj['nodes']:
@@ -105,11 +115,11 @@ for nd in oj['nodes']:
     if ex.get('q'): q = ex['q']; P = P * q[3] + np.array(q[:3])
     P = P + off_m; ia = oj['accessors'][p['indices']]; iv = oj['bufferViews'][ia['bufferView']]; dt = CT[ia['componentType']]; io_ = oB0 + iv.get('byteOffset', 0) + ia.get('byteOffset', 0)
     I = np.frombuffer(bytes(ob[io_:io_ + ia['count'] * np.dtype(dt).itemsize]), dt).reshape(-1, 3).copy(); T = P[I]; c = T.mean(1)
-    inp = np.zeros(len(T), bool)
-    for ps in PASSES: inp |= seg_dist(c[:, 0] / K, c[:, 2] / K, ps['a'], ps['b']) <= HW + 13 / K
+    inp = np.zeros(len(T), bool); core = np.zeros(len(T), bool)
+    for ps in PASSES: dd = seg_dist(c[:, 0] / K, c[:, 2] / K, ps['a'], ps['b']); inp |= dd <= HW + 13 / K; core |= dd <= HW
     Lm = np.max(np.linalg.norm(T - np.roll(T, 1, axis=1), axis=2), axis=1)
     rockm = oj['materials'][p['material']]['name'] == 'Material.001' # long slivers are rock: the sand's long triangles are its floor
-    kill = (inp & (c[:, 1] > 2)) | (rockm & (Lm > 60) & (T[:, :, 1].max(1) > 4))
+    kill = (rockm & inp | core) & (c[:, 1] > 2) # rock out to under the walls; any ground (the sandy slopes too) in the cut itself, where its own sand floor is
     if kill.any(): I[kill] = I[kill][:, :1]; ob[io_:io_ + I.nbytes] = I.astype(dt).tobytes(); gone += int(kill.sum())
 open(OUT + 'mtn.glb', 'wb').write(bytes(ob)); print('after simplifying: %d triangles over the passes or stretched across them taken out' % gone)
 # the ground you drive on is the finished model's (what you see), not the original's: its rock and sand, back in model units
@@ -126,8 +136,13 @@ for nd in oj['nodes']:
     I = I[(I[:, 0] != I[:, 1]) | (I[:, 1] != I[:, 2])]
     Gs.append(P[I] / K + ctr_tool)
 H = raster(np.concatenate(Gs), cx, cz, half)
-Hc = H.copy()
-for ps in PASSES: Hc[seg_dist(GX, GZ, ps['a'], ps['b']) <= HW] = F
+# in the cuts you drive on their sand floor (the game lays it at the basin floor); round them, the cracks left where the
+# cut's edge triangles came out (a cell or two wide, down to the layer under the ground) are filled from either side
+band = np.zeros_like(H, bool)
+for ps in PASSES: band |= seg_dist(GX, GZ, ps['a'], ps['b']) <= HW
+near = ndimage.distance_transform_edt(~band) * st * K <= 40
+for A in (H,): A[near & ~band] = np.maximum(A, ndimage.grey_closing(A, size=(5, 5)))[near & ~band]
+Hc = H.copy(); Hc[band] = F
 # heights in metres above the floor, 16-bit
 def q16(A):
     M = (A - F) * K; lo = -40.0; step = 0.006; return np.clip(np.round((M - lo) / step), 0, 65535).astype(np.uint16), lo, step
@@ -145,5 +160,5 @@ for m in j['materials']:
 off = ((ctr_tool - np.array([cx, F, cz])) * K).round(3).tolist() # the model's origin from the centre at the floor
 m_ = lambda pts: [[round(x * K, 2), round(z * K, 2)] for x, z in pts]
 json.dump({'K': K, 'half': round(half * K, 2), 'hw': 32, 'model': off, 'passes': [{'name': p['name'], 'a': m_([p['a']])[0], 'b': m_([p['b']])[0]} for p in PASSES],
-           'route': m_(ROUTE), 'rim': round(float((H.max() - F) * K), 1)}, open(OUT + 'mtn.json', 'w'), indent=1)
+           'route': m_(ROUTE), 'gates': GATES, 'palms': PALMS, 'rim': round(float((H.max() - F) * K), 1)}, open(OUT + 'mtn.json', 'w'), indent=1)
 print('model offset', off)

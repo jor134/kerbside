@@ -52,7 +52,7 @@ R.setVeh = k => { if (VEH[k]) put('ps_rallyVeh', k); };
 R.spec = k => VEH[k] || VEH.car;
 
 const cache = {}, loaded = {};
-const VL = '1'; // the landmarks' models (oasis, palm, fort pieces, camel)
+const VL = '2'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
 function loadGLB(name, ver = V) {
   if (!cache[name]) cache[name] = fetch(`models/desert/${name}.glb?v=${ver}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(parseVehicle).then(m => (loaded[name] = m))
     .catch(e => { log(name + ': ' + e.message); delete cache[name]; throw e; });
@@ -199,9 +199,45 @@ R.loadDunes = () => dunesP || (dunesP = Promise.all([fetchBin(`models/desert/dun
     mtn.hCut = (x, z) => g(MT.cut, x, z); mtn.hOrig = (x, z) => g(MT.orig, x, z);
     mtn.inside = (x, z, m = 0) => Math.abs(x - M.x) <= MT.half - m && Math.abs(z - M.z) <= MT.half - m;
     atAll = (x, z) => mtn.inside(x, z) ? M.y + mtn.hCut(x, z) : at(x, z);
+    apron(H, n, cell, half, M, MT, mtn);
   }
   return { n, size, amp, H, at: atAll, atBase: at, edge: e, cell, min: lo, marks, mtn };
 }).catch(e => { dunesP = null; throw e; }));
+
+// The sand banked up against the mountain all round (no sheer cliff standing out of flat dunes): from each point of its
+// square's edge, a slope falling away at APRON_S (37 degrees, too steep to drive up: you slide back), the highest of them
+// wherever it is over the dunes. Where a pass leaves the square, the bank opens into a channel as wide as the pass, its
+// sides the same slope, so the way in stays at the pass's own level.
+const APRON_S = 0.75;
+function apron(H, n, cell, half, M, MT, mtn) {
+  const E = [], hw = MT.meta.hw, step = 6;
+  for (const [ax, az, dx, dz] of [[-1, -1, 1, 0], [1, -1, 0, 1], [1, 1, -1, 0], [-1, 1, 0, -1]]) {
+    for (let d = 0; d < 2 * MT.half; d += step) {
+      const lx = ax * MT.half + dx * d, lz = az * MT.half + dz * d, h = Math.max(0, mtn.hCut(M.x + lx * 0.999, M.z + lz * 0.999));
+      if (h > 1) E.push(lx, lz, h);
+    }
+  }
+  const out = q => Math.abs(q[0]) > MT.half || Math.abs(q[1]) > MT.half;
+  const P = MT.meta.passes.filter(p => out(p.a) || out(p.b)).map(p => { // only the ones that leave the square: from their outer end, outwards
+    const [o, i] = out(p.a) ? [p.a, p.b] : [p.b, p.a], L = Math.hypot(o[0] - i[0], o[1] - i[1]);
+    return { ax: o[0], az: o[1], ux: (o[0] - i[0]) / L, uz: (o[1] - i[1]) / L };
+  });
+  let top = 0; for (let i = 2; i < E.length; i += 3) top = Math.max(top, E[i]);
+  const reach = top / APRON_S + cell, i0 = Math.max(0, Math.floor((M.x - MT.half - reach + half) / cell)), i1 = Math.min(n - 1, Math.ceil((M.x + MT.half + reach + half) / cell));
+  const k0 = Math.max(0, Math.floor((M.z - MT.half - reach + half) / cell)), k1 = Math.min(n - 1, Math.ceil((M.z + MT.half + reach + half) / cell));
+  for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
+    const lx = i * cell - half - M.x, lz = k * cell - half - M.z;
+    if (Math.abs(lx) < MT.half && Math.abs(lz) < MT.half) continue; // the mountain's own ground
+    let a = 0;
+    for (let e = 0; e < E.length; e += 3) { const v = E[e + 2] - APRON_S * Math.hypot(lx - E[e], lz - E[e + 1]); if (v > a) a = v; }
+    if (a <= 0) continue;
+    for (const p of P) { // in a pass's way out: no higher than its sides' slope
+      const t = (lx - p.ax) * p.ux + (lz - p.az) * p.uz; if (t < -100 || t > reach) continue;
+      const lat = Math.abs((lx - p.ax) * p.uz - (lz - p.az) * p.ux); a = Math.min(a, APRON_S * Math.max(0, lat - hw - 6));
+    }
+    const j = k * n + i; H[j] = Math.max(H[j], M.y + a);
+  }
+}
 
 /* ---------------- The stage ---------------- */
 // Waypoints across the dune field (4 km square, centre 0, 0; drawn on a 512 px map of it). Each stage starts and finishes
@@ -214,19 +250,19 @@ const P2M = p => p / 512 * 4000 - 2000;
 const LANDMARKS = { oasis: { px: [340, 292], r: 72, b: 95, low: true }, fort: { px: [230, 80], r: 64, b: 60 }, mtn: { px: [110, 300], sq: 584, b: 150 } };
 const FORT_DIR = Math.atan2(0.2, 1); // the fort's gateway faces along this heading (east, a little south): both stages through it run that way
 // gates: waypoints from `from` to the one before the finish are numbered gates, except points marked 'n' (they only steer
-// the route). 'MTN' is the mountain pass, west to south ('MTN-REV': south to west): its points come from mtn.json, and
-// its gate is in the middle of the basin. Every stage goes through the oasis and the mountain; two through the fort.
+// the route). 'MTN' is the mountain pass, north to south along its S ('MTN-REV': south to north): its points come from
+// mtn.json, three of them gates (its west side, middle basin and east basin). Every stage goes through the oasis and the mountain; two through the fort.
 const STAGES = [
-  { wp: [[40, 490], [55, 440], [66, 410, 'n'], 'MTN-REV', [14, 272, 'n'], [20, 235], [60, 200], [170, 170], [260, 120], [330, 190], [300, 280], [340, 292], [380, 340], [440, 270], [420, 160], [470, 60], [490, 25]], from: 2 },
-  { wp: [[30, 40], [90, 70], [160, 62], [230, 80], [300, 110], [335, 190], [315, 240], [305, 272], [340, 292], [300, 370], [220, 425], [130, 440], [80, 425], [66, 410, 'n'], 'MTN-REV', [14, 270, 'n'], [18, 238]], from: 1 },
-  { wp: [[250, 495], [280, 430], [300, 370], [340, 292], [400, 300], [430, 220], [420, 150], [370, 95], [300, 82], [230, 80], [150, 100], [90, 150], [40, 200], [20, 240], [12, 276, 'n'], 'MTN', [68, 415, 'n'], [75, 445], [85, 470]], from: 1 }
+  { wp: [[40, 490], [55, 440], [66, 410, 'n'], 'MTN-REV', [130, 168, 'n'], [170, 160], [260, 120], [330, 190], [300, 280], [340, 292], [380, 340], [440, 270], [420, 160], [470, 60], [490, 25]], from: 2 },
+  { wp: [[30, 40], [90, 70], [160, 62], [230, 80], [300, 110], [335, 190], [315, 240], [305, 272], [340, 292], [300, 370], [220, 425], [130, 440], [80, 425], [66, 410, 'n'], 'MTN-REV', [130, 172]], from: 1 },
+  { wp: [[250, 495], [280, 430], [300, 370], [340, 292], [400, 300], [430, 220], [420, 150], [370, 95], [300, 82], [230, 80], [150, 110], [131, 165, 'n'], 'MTN', [66, 410, 'n'], [75, 445], [85, 470]], from: 1 }
 ];
 // the mountain's route as map points: from its metres round its centre; all steering points but the basin's middle (a gate)
 const M2P = m => (m + 2000) / 4000 * 512;
 function mtnPoints(D, rev) {
   if (!D.mtn) return [];
-  const r = D.mtn.meta.route, mid = Math.floor(r.length / 2);
-  const pts = r.map(([x, z], i) => [M2P(D.mtn.x + x), M2P(D.mtn.z + z), i === mid ? 'mtn' : 'n']);
+  const r = D.mtn.meta.route, G = D.mtn.meta.gates || [Math.floor(r.length / 2)];
+  const pts = r.map(([x, z], i) => [M2P(D.mtn.x + x), M2P(D.mtn.z + z), G.includes(i) ? 'mtn' : 'n']);
   return rev ? pts.reverse() : pts;
 }
 const GATE_W = 28; // pass within this many metres of the route at each gate
@@ -316,6 +352,16 @@ function layout(tr, D) {
     const x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r; if (!clear(x, z, 12)) continue;
     props.push({ m: 'camel', x, z, y: h(x, z), yaw, phase: rnd() * 9 });
     blocks.push({ x, z, r: 1.4 });
+  }
+  // the mountain's two groves, where its own (giant) palms stood: oasis-sized ones, a few to each
+  const MT = D.mtn;
+  if (MT) for (const [gx, gz] of MT.meta.palms || []) {
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * Math.PI * 2 + rnd() * 0.6, r = i ? 9 + rnd() * 14 : 0, x = MT.x + gx + Math.cos(a) * r, z = MT.z + gz + Math.sin(a) * r;
+      if (!clear(x, z, 40)) continue;
+      props.push({ m: 'palm', x, z, y: h(x, z) - 0.3, yaw: rnd() * 6.28, s: 0.75 + rnd() * 0.3 });
+      blocks.push({ x, z, r: 0.5 });
+    }
   }
   // the old fort: a wall across the route with a gateway on it, towers either side, obelisks before and after
   const F = D.marks.fort, cu = Math.cos(FORT_DIR), su = Math.sin(FORT_DIR); // along the route (u) and across it (v)
@@ -420,6 +466,15 @@ function propGroup(m) { // a model with no wheels: its parts as they are
   for (const p of m.parts) { const o = new THREE.Mesh(p.geo, p.mat); if (p.transparent) o.renderOrder = 2; g.add(o); }
   return g;
 }
+// Rock, sand, stone and leaves have no shine: the landmarks' materials made matte (not water; parseVehicle reads some
+// of their names as car paint). Setting the gloss key keeps them matte when the gloss setting is switched.
+function matte(m) {
+  for (const p of m.parts) {
+    const t = p.mat; if (!t || t.transparent || t.userData.gloss === 'matte') continue;
+    t.userData.gloss = 'matte'; t.shininess = 4; t.specular.setScalar(0.02); t.reflectivity = 0; if (t.envMap) { t.envMap = null; t.needsUpdate = true; }
+  }
+  return m;
+}
 // The camel: one standing idle, baked from its skinned original into frames (tools/rally_camel.py, see LICENSE.md):
 // header, then its first frame whole, then for each frame only the vertices that move (head, neck, tail). Each camel
 // gets its own copy of the shape, played from its own point in the idle, only while it's being drawn.
@@ -471,7 +526,7 @@ function camel(C, phase) {
 // at its edge), and in each pass walls up from the floor to the rock either side and a sand floor where rock was cut away.
 async function addMountain(g, D, y0) {
   const M = D.mtn, meta = M.meta, base = M.y - y0, half = M.half;
-  const mdl = await loadGLB('mtn', VL), o = propGroup(mdl);
+  const mdl = matte(await loadGLB('mtn', VL)), o = propGroup(mdl);
   o.position.set(M.x + meta.model[0], base + meta.model[1], M.z + meta.model[2]); g.add(o);
   const rockTex = await new Promise(res => loader.load(`models/desert/mtnrock.jpg?v=${VL}`, res, undefined, () => res(null)));
   if (rockTex) { rockTex.wrapS = rockTex.wrapT = THREE.RepeatWrapping; rockTex.anisotropy = 4; }
@@ -482,7 +537,7 @@ async function addMountain(g, D, y0) {
     const o0 = pos.length / 3; let along = 0;
     for (let i = 0; i < bot.length; i++) {
       if (i) along += Math.hypot(bot[i][0] - bot[i - 1][0], bot[i][2] - bot[i - 1][2]);
-      pos.push(...bot[i], ...top[i]); uv.push(along / 40, bot[i][1] / 40, along / 40, top[i][1] / 40);
+      pos.push(...bot[i], ...top[i]); uv.push(along / 12, bot[i][1] / 12, along / 12, top[i][1] / 12); // the rock's grain at about its own size on the model
       if (i) { const a = o0 + (i - 1) * 2; ix.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
     }
   };
@@ -528,7 +583,7 @@ async function addMountain(g, D, y0) {
 }
 async function addProps(g, tr) {
   const names = [...new Set(tr.props.filter(p => p.m !== 'camel').map(p => p.m))];
-  const models = {}; await Promise.all(names.map(n => loadGLB(n, VL).then(m => { models[n] = m; }).catch(() => null)));
+  const models = {}; await Promise.all(names.map(n => loadGLB(n, VL).then(m => { models[n] = matte(m); }).catch(() => null)));
   const C = tr.props.some(p => p.m === 'camel') ? await loadCamel().catch(() => null) : null;
   for (const p of tr.props) {
     const o = p.m === 'camel' ? C && camel(C, p.phase) : models[p.m] && propGroup(models[p.m]); if (!o) continue;
