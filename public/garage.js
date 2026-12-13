@@ -1431,6 +1431,7 @@ for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { if (mu
 function frame(dt) {
   const show = shouldShow();
   musicTick(dt, show);
+  if (KB.hideCircuitModel) KB.hideCircuitModel(show && look_ === 'desert' && !(window.KBDrive && KBDrive.active));
   if (show && !built) { built = build(); scene.add(built.G); setLook(look_); }
   const xr = renderer.xr.isPresenting;
   if (built) {

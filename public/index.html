@@ -1507,7 +1507,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) { scenery.model.visible = App.scenery && !circuitModelShown(); scenery.real.visible = App.scenery && !CM.real; } placeSat(); } // placeSat shows or hides the trees
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '76';
+const GARAGE_VER = '77';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -1593,7 +1593,7 @@ function reloadSatellite() { clearSatellite(); if (App.track) loadSatellite(App.
 // a gap of 0.0012 is about 1.3 mm: invisible, but enough for a headset's depth buffer to keep them apart.
 const TABLE_GAP = { ground: 0.0012, slab: 0.0025 };
 function placeSat() {
-  if (CM.model) CM.model.visible = modelTrackMode === 'real'; // the full circuit model: full size only
+  if (CM.model) CM.model.visible = modelTrackMode === 'real' && !CM.hidden; // the full circuit model: full size only (and never round the desert garage)
   if (CM.mini) CM.mini.visible = modelTrackMode !== 'real'; // the desert's table version: the table only
   if (circuitModelShown() || (CM.mini && CM.mini.visible)) modelGround.visible = false;
   App.deskMini = !!(CM.mini && CM.mini.visible); // read by applyTrackVis (which can run before CM exists)
@@ -4388,6 +4388,8 @@ setPanels(true, !narrow()); // menu open on every screen size; on phones the ord
 
 /* ---- Drive mode (separate file, loaded on first use) ---- */
 window.KB = {
+  // the desert garage stands in open dunes: the loaded circuit's full-size model (Spa's pits, say) stood in its sky
+  hideCircuitModel(on) { on = !!on; if (CM.hidden === on) return; CM.hidden = on; placeSat(); },
   circuitModelShown, circuitLoading: () => CM.loading,
   joinDriveRace, carLOD,
   wallMenuOn: () => wallWas,
