@@ -432,9 +432,9 @@ const AI_COLORS = ['#2E6FD9', '#F28A1E', '#2BB5A0', '#C9CED3', '#2F8F4E', '#E66B
 const cfg = Object.assign({
   type: 'tt', laps: 3, pace: 85, rivals: 9, skill: 88, gridPos: 'back', view: 'chase',
   touch: 'tilt', tiltInv: false, quest: 'wheel', autoThrottle: false, brakeAssist: false, steerAssist: false, handsAuto: true,
-  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'manual', slip: false, aiLevel: 'amateur', rallyG: 3, carClass: 'formula'
+  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: -0.09, seatDz: 0.06, wheelDy: 0, wheelDz: 0, gears: 'manual', slip: false, aiLevel: 'amateur', rallyG: 3, carClass: 'formula'
 }, store.get('drive:cfg', {}));
-const SEAT0 = { y: 0, z: 0 }; // your seat adjustment, from the car's own driver position
+const SEAT0 = { y: -0.09, z: 0.06 }; // the starting seat (and Reset seat): 9 cm lower and 6 cm forward of the car's own driver position, set in the headset Dec 2026
 const saveCfg = () => store.set('drive:cfg', cfg);
 
 const D = {
