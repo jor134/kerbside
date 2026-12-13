@@ -624,7 +624,7 @@ const Snd = {
   },
   update(rpm, thr, on) { // the recorded engine (engine.js) once it has loaded; this synth only until then
     const E = window.KBEngine;
-    if (E && E.ready()) { try { E.player(rpm, thr, on && cfg.sound); } catch (e) { /* sound must never stop the race */ } if (this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); return; }
+    if (E && E.ready()) { try { const p = D.player, k = p && p.vk ? 'rally' : 'f1'; E.player(rpm, thr, on && cfg.sound, k, vPitch(p)); } catch (e) { /* sound must never stop the race */ } if (this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); return; }
     if (!this.ctx) return;
     const t = this.ctx.currentTime, f = rpm / 60 * 3;
     this.o1.frequency.setTargetAtTime(f, t, 0.03); this.o2.frequency.setTargetAtTime(f * 0.5, t, 0.03);
@@ -634,6 +634,9 @@ const Snd = {
   stop() { if (this.ctx) { this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); } }
 };
 let fieldPool = null;
+// desert rally vehicles share one recorded engine, each pitched to its size: the truck deep, the bike high
+const VPITCH = { car: 1, buggy: 1.08, truck: 0.68, bike: 1.22 };
+const vPitch = c => (D.player && D.player.vk && c && VPITCH[c.veh]) || 1;
 const GEAR_V = [0, 20, 30, 40, 50, 60, 70, 80, 200];
 /* Manual gears (headset controllers: right grip up, left grip down; keyboard E / Q; game controller bumpers).
    Too high a gear bogs down; at the top of a gear the rev limiter cuts the power. */
@@ -2158,9 +2161,9 @@ function frame(dt, xrFrame) {
     if (window.KBEngine && KBEngine.ready() && cfg.sound && running) try {
       if (!fieldPool) fieldPool = KBEngine.pool(4);
       const big = fullSizeXR(), srcs = [];
-      D.ais.forEach((a, i) => { if (a.model) srcs.push({ key: 'ai' + i, obj: big ? a.real : a.model }); });
-      for (const [id, r] of D.remotes) if (r.model && r.live) srcs.push({ key: 'net' + id, obj: big ? r.real : r.model });
-      fieldPool.update(srcs, { gain: 0.5, ref: 9 });
+      D.ais.forEach((a, i) => { if (a.model) srcs.push({ key: 'ai' + i, obj: big ? a.real : a.model, pitch: vPitch(a) }); });
+      for (const [id, r] of D.remotes) if (r.model && r.live) srcs.push({ key: 'net' + id, obj: big ? r.real : r.model, pitch: vPitch(r) });
+      fieldPool.update(srcs, { gain: 0.5, ref: 9, set: D.player && D.player.vk ? 'rally' : 'f1' });
     } catch (e) { if (!fieldPool.err) { fieldPool.err = 1; window.KBLog && KBLog('drive sound: ' + e.message); } }
   }
   // online: the host's room setup arrives once the socket is open

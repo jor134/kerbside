@@ -4383,7 +4383,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);
 })();
 (function loadEngine() { // race-car engine sound for your car, the cars around you, the garage straight and the table
-  const sc = document.createElement('script'); sc.src = 'engine.js?v=3'; document.head.appendChild(sc);
+  const sc = document.createElement('script'); sc.src = 'engine.js?v=4'; document.head.appendChild(sc);
 })();
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
@@ -4392,7 +4392,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs PitSide Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '66'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '67'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
