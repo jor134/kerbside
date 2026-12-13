@@ -1497,7 +1497,7 @@ function buildScenery(tr, osm) {
 App.scenery = store.get('scenery', true);
 App.drawTrack = store.get('drawTrack', false);
 function trackShown() { return ((App.trackOverride != null ? App.trackOverride : App.drawTrack) || SAT.failed) && !circuitModelShown(); } // drive mode sets its own; a full circuit model brings its own road
-function applyTrackVis() { const v = trackShown(); if (modelTrack) modelTrack.visible = v; if (realTrack) realTrack.visible = v; }
+function applyTrackVis() { const v = trackShown(); if (modelTrack) modelTrack.visible = v && !App.deskMini; if (realTrack) realTrack.visible = v; }
 function setDrawTrack(on) {
   App.drawTrack = on; store.set('drawTrack', on);
   applyTrackVis();
@@ -1594,7 +1594,10 @@ function reloadSatellite() { clearSatellite(); if (App.track) loadSatellite(App.
 const TABLE_GAP = { ground: 0.0012, slab: 0.0025 };
 function placeSat() {
   if (CM.model) CM.model.visible = modelTrackMode === 'real'; // the full circuit model: full size only
-  if (circuitModelShown()) modelGround.visible = false;
+  if (CM.mini) CM.mini.visible = modelTrackMode !== 'real'; // the desert's table version: the table only
+  if (circuitModelShown() || (CM.mini && CM.mini.visible)) modelGround.visible = false;
+  App.deskMini = !!(CM.mini && CM.mini.visible); // read by applyTrackVis (which can run before CM exists)
+  if (App.deskMini) { if (slab) slab.visible = false; if (modelTrack) modelTrack.visible = false; } // the desert's own block and route instead
   realGround.position.y = CM.real ? CM.groundY : -0.4; // set even with no satellite ground (it failed to line up): the flat green must still drop below the model
   if (!SAT.mesh || !App.track) return;
   const tr = App.track, real = modelTrackMode === 'real';
@@ -1892,8 +1895,8 @@ function clearCircuitModel() {
   // free the old model's GPU memory; parts with several materials (the desert's gate banners) and anything that isn't a
   // real texture are handled, and a failure here never stops the next circuit loading
   const free = m => { if (!m) return; if (Array.isArray(m)) return m.forEach(free); if (m.map && typeof m.map.dispose === 'function') m.map.dispose(); if (typeof m.dispose === 'function') m.dispose(); };
-  for (const g of [CM.model, CM.real]) if (g) { g.parent && g.parent.remove(g); g.traverse(o => { try { if (o.geometry && o.geometry.dispose) o.geometry.dispose(); free(o.material); } catch (e) { KBLog('circuit clear: ' + e.message); } }); }
-  CM.model = CM.real = CM.fit = null; CM.loading = false;
+  for (const g of [CM.model, CM.real, CM.mini]) if (g) { g.parent && g.parent.remove(g); g.traverse(o => { try { if (o.geometry && o.geometry.dispose) o.geometry.dispose(); free(o.material); } catch (e) { KBLog('circuit clear: ' + e.message); } }); }
+  CM.model = CM.real = CM.fit = CM.mini = null; CM.loading = false;
 }
 function readRoadGrid(buf) {
   const dv = new DataView(buf), nx = dv.getInt32(0, true), nz = dv.getInt32(4, true), cell = dv.getInt32(8, true) / 100;
@@ -2028,6 +2031,10 @@ async function loadDesertStage(tr, conf) {
     const w = await KBRally.world(tr); if (gen !== CM.gen) return;
     const group = w.group, real = group.clone(); onLayer(real, REAL); KBRally.hookCopies && KBRally.hookCopies(real);
     CM.model = group; CM.real = real; CM.fit = null; CM.desert = true; CM.groundY = tr.dunes.min - tr.y0 - 6; // the flat ground: below the deepest hollow
+    { // the dunes on the table, standing where the slab's underside is, its route as wide as the table's track
+      const base = -(0.025 * tr.extent / TABLE_SIZE) - tr.extent * TABLE_GAP.slab;
+      CM.mini = KBRally.mini ? KBRally.mini(tr, base, Math.max(7, tr.extent * 0.0034), tr.extent * 0.0004) : null; if (CM.mini) modelGroup.add(CM.mini);
+    }
     modelGroup.add(group); realWorld.add(real); desertSky(true);
     applyTrackVis(); applyScenery(); placeSat();
     setAttrib(conf.credit + '. Oasis and camel by arloopa, Desert Fortress Walls by Nicolai Kilstrup (Sketchfab, CC BY 4.0). Vehicles (Sketchfab, CC BY 4.0): MAZ-6440RR by Kevin Love, rally car by pachu007, buggy by amogusstrikesback2, Kawasaki KLR 650 by Nitrodax777');
@@ -4388,7 +4395,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);
 })();
 (function loadEngine() { // race-car engine sound for your car, the cars around you, the garage straight and the table
-  const sc = document.createElement('script'); sc.src = 'engine.js?v=4'; document.head.appendChild(sc);
+  const sc = document.createElement('script'); sc.src = 'engine.js?v=5'; document.head.appendChild(sc);
 })();
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);

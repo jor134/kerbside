@@ -12,7 +12,7 @@ window.KBEngine = (() => {
   // (rate pb at a standstill, pb + ps at 85 m/s). The rally loop is a rally car at idle: pitched up for the revs.
   const SETS = {
     f1: { file: 'sfx/engine_f1.mp3', pad: 0.25, len: 16, rpm: 10400, pb: 0.62, ps: 0.5 },
-    rally: { file: 'sfx/engine_rally.mp3?v=1', pad: 0.1, len: 4.806, rpm: 5200, pb: 0.95, ps: 1.1 }
+    rally: { file: 'sfx/engine_rally.mp3?v=1', pad: 0.1, len: 4.806, rpm: 4350, pb: 1.12, ps: 1.32 } // revs about a fifth higher than first set
   };
   const bufs = {}, loading = {};
   let ctx = null, out = null, F = 0;
@@ -49,7 +49,7 @@ window.KBEngine = (() => {
       k,
       set(rate, gain, cut, pos) {
         const t = ctx.currentTime;
-        src.playbackRate.setTargetAtTime(Math.min(2.4, Math.max(0.35, rate)), t, 0.04);
+        src.playbackRate.setTargetAtTime(Math.min(3.2, Math.max(0.35, rate)), t, 0.04);
         g.gain.setTargetAtTime(Math.max(0, gain), t, 0.05); f.frequency.setTargetAtTime(cut, t, 0.1);
         if (p && pos) { if (p.positionX) { p.positionX.setTargetAtTime(pos.x, t, 0.02); p.positionY.setTargetAtTime(pos.y, t, 0.02); p.positionZ.setTargetAtTime(pos.z, t, 0.02); } else p.setPosition(pos.x, pos.y, pos.z); }
       },
