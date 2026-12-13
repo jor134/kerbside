@@ -14,13 +14,17 @@
 #   --greywhite G        plain white materials (no texture) become grey G, and mostly-white textures are toned down to it:
 #                        white roofs and steelwork glared in the sun (the other circuits' grey is 0.68). --whitefrom L: what
 #                        counts as mostly white (the texture's average brightness, 0..255; 200 unless set)
+#   --facade 'REGEX=IMAGE:W:H'  those (untextured) materials get IMAGE repeated over their walls, one copy every W metres
+#                        along each wall and H metres up it, laid along the wall's own direction; flat parts (roofs, ground)
+#                        all take the colour at the image's bottom middle (Monaco's: a grey stone band, also under each floor). Texture coordinates go in as 16-bit steps
+#                        (extras.uvq), so a big model grows by only 4 bytes a point
 #   python3 tools/glb_patch.py public/models/circuits/interlagos --cutout '...' --retex '^rmbla\.004_20$=rmbla.004_19:9'
 import sys, os, re, io, json, struct, argparse, numpy as np
 from PIL import Image
 
 ap = argparse.ArgumentParser()
 ap.add_argument('base'); ap.add_argument('--cutout', default=''); ap.add_argument('--retex', default=''); ap.add_argument('--dropflat', default='')
-ap.add_argument('--dropthin', action='store_true'); ap.add_argument('--bleed', default=''); ap.add_argument('--greywhite', type=float, default=0); ap.add_argument('--whitefrom', type=float, default=200)
+ap.add_argument('--facade', default=''); ap.add_argument('--dropthin', action='store_true'); ap.add_argument('--bleed', default=''); ap.add_argument('--greywhite', type=float, default=0); ap.add_argument('--whitefrom', type=float, default=200)
 a = ap.parse_args()
 paths = [a.base + '.glb'] + [a.base + '.%d.glb' % k for k in range(2, 20) if os.path.exists(a.base + '.%d.glb' % k)]
 CT = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5122: np.int16, 5121: np.uint8, 5120: np.int8}; NC = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3}
@@ -130,6 +134,32 @@ for p, (j, b) in files.items():
                     if not op.any() or lum[op].mean() < a.whitefrom: return None
                     k = g * 255 / lum[op].mean(); A[..., :3] = np.clip(A[..., :3].astype(np.float32) * k, 0, 255).astype(np.uint8); return A
                 if retexture(m, tone): changed = True; print('%s: %s white texture toned to grey' % (os.path.basename(p), m['name']))
+    if a.facade:
+        rx, rest = a.facade.split('='); img, W, H = rest.split(':'); W, H = float(W), float(H); idata = open(img, 'rb').read()
+        mis = [i for i, m in enumerate(j['materials']) if re.search(rx, m['name']) and 'baseColorTexture' not in m['pbrMetallicRoughness']]
+        if mis:
+            while len(b) % 4: b.append(0)
+            o = len(b); b.extend(idata); j['bufferViews'].append({'buffer': 0, 'byteOffset': o, 'byteLength': len(idata)})
+            j['images'].append({'bufferView': len(j['bufferViews']) - 1, 'mimeType': 'image/png' if img.endswith('.png') else 'image/jpeg'}); j['textures'].append({'source': len(j['images']) - 1})
+        for mi in mis:
+            m = j['materials'][mi]; m['pbrMetallicRoughness']['baseColorTexture'] = {'index': len(j['textures']) - 1}; m['pbrMetallicRoughness']['baseColorFactor'] = [1, 1, 1, 1]
+            n = 0
+            for me in j['meshes']:
+                for pr in me['primitives']:
+                    if pr['material'] != mi: continue
+                    P = arr(j, b, pr['attributes']['POSITION']).astype(np.float64); ex = pr.get('extras') or {}
+                    if ex.get('q'): q = ex['q']; P = P * q[3] + np.array(q[:3])
+                    Nx = arr(j, b, pr['attributes']['NORMAL']).astype(np.float64); nacc = j['accessors'][pr['attributes']['NORMAL']]
+                    if nacc['componentType'] in (5120, 5122): Nx = Nx / (127 if nacc['componentType'] == 5120 else 32767)
+                    Nx = Nx / np.maximum(np.linalg.norm(Nx, axis=1, keepdims=True), 1e-9)
+                    wall = np.abs(Nx[:, 1]) < 0.6
+                    tx, tz = -Nx[:, 2], Nx[:, 0]; tl = np.maximum(np.hypot(tx, tz), 1e-9); tx, tz = tx / tl, tz / tl
+                    u = np.where(wall, (P[:, 0] * tx + P[:, 2] * tz) / W, 0.5); v = np.where(wall, -P[:, 1] / H, 0.95) # glTF's v runs down the image: its bottom (the stone band) at each floor's foot
+                    u0, v0 = float(u.min()), float(v.min()); su = max(float(u.max()) - u0, 1e-6) / 65535; sv = max(float(v.max()) - v0, 1e-6) / 65535
+                    U = np.c_[np.round((u - u0) / su), np.round((v - v0) / sv)].astype(np.uint16)
+                    pr['attributes']['TEXCOORD_0'] = put(j, b, U.tobytes(), 5123, 'VEC2', len(U))
+                    ex.pop('uvHalf', None); ex['uvNorm'] = False; ex['uvq'] = [u0, v0, su, sv]; pr['extras'] = ex; n += len(U)
+            print('%s: %s walls faced with %s every %g x %g m (%d points)' % (os.path.basename(p), m['name'], os.path.basename(img), W, H, n)); changed = True
     if a.dropflat:
         for me in j['meshes']:
             for pr in me['primitives']:
