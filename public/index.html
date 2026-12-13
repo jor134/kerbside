@@ -6,7 +6,7 @@
 <title>PitSide</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
-<script src="boot.js?v=6"></script><script src="unlock.js?v=20" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
+<script src="boot.js?v=6"></script><script src="unlock.js?v=21" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -3579,6 +3579,7 @@ function debugLines() {
     if (s) L.push('Seats: ' + s.seats.map((x, i) => x ? `${i}:${x.name.slice(0, 7)} ${x.stack}${x.cards ? ' [2]' : ''}${x.sitOut ? ' away' : ''}` : `${i}:-`).join('  '));
   } else L.push('Poker: not loaded');
   L.push(`Hangout: ${H ? (H.joined ? 'joined ' + H.code : 'not joined') + ' · socket ' + (H.ws ? ['connecting', 'open', 'closing', 'closed'][H.ws.readyState] : 'none') + ' · people ' + (H.peers || []).length : 'not loaded'} · builds g${G ? G.build : '-'} p${window.KBPoker ? KBPoker.build : '-'} h${window.KBHang ? KBHang.hangBuild : '-'}`);
+  L.push('Desert rally: ' + (window.KBRally ? (KBRally.on() ? 'on' : 'off (type dev:desert)') : 'not loaded' + (rallyErr ? ' (' + rallyErr + ')' : '')) + ' · look ' + App.garageLook);
   L.push('Test cubes: pink = on the poker table, blue = on the casino, yellow = in the room at the table');
   return L;
 }
@@ -4372,7 +4373,9 @@ function loadRally() { // the desert rally (rally.js): loaded at start, it's sma
     document.head.appendChild(sc);
   }));
 }
-loadRally().catch(() => {});
+let rallyErr = '';
+loadRally().catch(e => { rallyErr = e.message; KBLog('desert rally: ' + e.message); });
+window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) { rallyErr = e.message; KBLog('desert rally error: ' + e.message + ' (line ' + e.lineno + ')'); } });
 (function loadTutorial() { // first-visit intro and the headset tour; the room screen in the garage
   const sc = document.createElement('script'); sc.src = 'tutorial.js?v=' + TUT_VER; sc.async = true; document.head.appendChild(sc);
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);
