@@ -185,6 +185,7 @@ function makeSim(THREE) {
     c.h = wrapA(c.h - r * dt);
     c.yawRate = r; c.latAcc = r * c.v;
     c.x += Math.sin(c.h) * c.v * dt; c.z += Math.cos(c.h) * c.v * dt;
+    if (open && tr.blocks) bump(c, tr.blocks);
     // the circuit model's own walls where it has them (index.html loadCircuitModel), else an invisible barrier at the edge
     // of the run-off; the car's body is about a metre either side of its centre
     const wall = open ? Infinity : tr.walls ? (pr.lat > 0 ? tr.walls.L[pr.i] : tr.walls.R[pr.i]) - 1 : WALL;
@@ -208,6 +209,27 @@ function makeSim(THREE) {
     c.dist += ds; c.prevS = pr.s;
     if (open && tr.hAt) flyAndLand(c, dt, tr); else c.y = carY(tr, c, pr.s);
     c.roll = (c.roll || 0) + c.v * dt; // distance the wheels have turned through
+  }
+  // The desert's solid things (rally.js layout): fort walls and towers, palm trunks, camels, the oasis rocks. Hitting one
+  // pushes the vehicle back out of it and costs it half its speed; the vehicle counts as a circle about a metre and a bit
+  // round its centre (sliding along a wall still works).
+  function bump(c, B) {
+    const rad = 1.2;
+    for (const b of B) {
+      let dx = c.x - b.x, dz = c.z - b.z;
+      if (b.r != null) {
+        const d = Math.hypot(dx, dz), rr = b.r + rad; if (d >= rr || d < 1e-6) continue;
+        c.x = b.x + dx / d * rr; c.z = b.z + dz / d * rr;
+      } else {
+        if (Math.abs(dx) > b.hx + b.hz + 4 || Math.abs(dz) > b.hx + b.hz + 4) continue;
+        let lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c; const ex = b.hx + rad - Math.abs(lx), ez = b.hz + rad - Math.abs(lz);
+        if (ex <= 0 || ez <= 0) continue;
+        if (ex < ez) lx = Math.sign(lx || 1) * (b.hx + rad); else lz = Math.sign(lz || 1) * (b.hz + rad);
+        c.x = b.x + lx * b.c + lz * b.s; c.z = b.z - lx * b.s + lz * b.c;
+      }
+      if (!c.bumpT || Date.now() - c.bumpT > 300) { c.v *= 0.5; c.wallHit = { s: c.prevS, lat: 0, wall: 0, t: Date.now() }; }
+      c.bumpT = Date.now();
+    }
   }
   // Open country (the desert): the vehicle has its own height and climb rate. On the ground it rides the sand; over a crest
   // that drops away faster than gravity can pull it down, it flies until it lands. Landing (and every bump) loads the
@@ -936,8 +958,8 @@ const Net = {
   applySetup(s) {
     this.setup = s;
     if (s && s.rally) { // the desert stage: every headset makes the same one
-      if (D.track && D.track.rally) return;
-      this.trackP = KB.loadRally().then(() => { RL().preload(); return RL().makeTrack(); }).then(tr => { KB.setTrack(tr); setDriveTrack(tr, s.name); }).catch(e => toast('Could not build the desert stage: ' + e.message, 7000)).finally(() => { this.trackP = null; });
+      if (D.track && D.track.rally && String(D.track.circuitKey) === String(s.circuitKey)) return; // the host's stage (its key says which)
+      this.trackP = KB.loadRally().then(() => { RL().preload(); return RL().makeTrack(s.circuitKey); }).then(tr => { KB.setTrack(tr); setDriveTrack(tr, s.name); }).catch(e => toast('Could not build the desert stage: ' + e.message, 7000)).finally(() => { this.trackP = null; });
       return;
     }
     if (!s || !s.outline) return;
@@ -949,7 +971,7 @@ const Net = {
   },
   publishSetup() {
     if (!D.track || !this.isHost()) return;
-    if (D.track.rally) { this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, rally: true, name: D.trackName || 'Desert rally stage', laps: 1, aiLevel: cfg.aiLevel, g: cfg.rallyG || 3 } }); return; }
+    if (D.track.rally) { this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, rally: true, name: D.trackName || 'Desert rally', laps: 1, aiLevel: cfg.aiLevel, g: cfg.rallyG || 3 } }); return; }
     this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, aiLevel: cfg.aiLevel, outline: KB.packTrack(D.track) } }); // the host's bot level (and its rules) apply to everyone
   },
   sendBots() {
@@ -987,7 +1009,7 @@ function setDriveTrack(tr, name) {
 async function loadCircuitFor(sess) {
   if (sess && (sess.desert || (RL() && RL().isKey(sess.circuit_key)))) { // the desert rally stage: made here, not from timing data
     await KB.loadRally(); RL().preload();
-    const tr = await RL().makeTrack(); KB.setTrack(tr); setDriveTrack(tr, 'Desert rally stage'); return;
+    const tr = await RL().makeTrack(sess.stage != null ? sess.stage : sess.circuit_key); KB.setTrack(tr); setDriveTrack(tr, 'Desert: ' + tr.stageName); return;
   }
   let tr = KB.cachedTrack(sess.circuit_key) || await KB.sharedTrack(sess.circuit_key);
   if (!tr) { try { const raw = await KB.outlineFromSession(sess.session_key); if (raw) { tr = new KB.Track(raw, sess.circuit_key); KB.cacheTrack(tr); } } catch (e) { tr = null; } }

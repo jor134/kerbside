@@ -17,8 +17,12 @@ const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
 R.on = () => get('ps_desert') === '1';
 R.toggle = () => { const on = !R.on(); put('ps_desert', on ? '1' : ''); return on; };
 R.KEY = 'desert';
-R.isKey = k => String(k) === R.KEY;
-R.SESSION = { circuit_key: R.KEY, circuit_short_name: 'Desert rally stage', location: 'Desert', country_name: 'Desert', desert: true };
+R.isKey = k => /^desert(\d|-random)?$/.test(String(k));
+// the stages (see STAGES below), each a circuit of its own in the car's circuit list, plus one picked at random each start
+const STAGE_NAMES = ['Dune Sea', 'Old Fort', 'Erg Crossing'];
+const sess = (key, name, stage) => ({ circuit_key: key, circuit_short_name: 'Desert: ' + name, location: 'Desert', country_name: 'Desert', desert: true, stage });
+R.SESSIONS = STAGE_NAMES.map((n, i) => sess(i ? R.KEY + (i + 1) : R.KEY, n, i)).concat([sess(R.KEY + '-random', 'random stage', 'random')]);
+R.SESSION = R.SESSIONS[0];
 
 /* ---------------- Vehicles ---------------- */
 // Handling on sand: no downforce, so grip and braking stay the same at any speed. eng/drag give the top speed.
@@ -44,8 +48,9 @@ R.setVeh = k => { if (VEH[k]) put('ps_rallyVeh', k); };
 R.spec = k => VEH[k] || VEH.car;
 
 const cache = {}, loaded = {};
-function loadGLB(name) {
-  if (!cache[name]) cache[name] = fetch(`models/desert/${name}.glb?v=${V}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(parseVehicle).then(m => (loaded[name] = m))
+const VL = '1'; // the landmarks' models (oasis, palm, fort pieces, camel)
+function loadGLB(name, ver = V) {
+  if (!cache[name]) cache[name] = fetch(`models/desert/${name}.glb?v=${ver}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(parseVehicle).then(m => (loaded[name] = m))
     .catch(e => { log(name + ': ' + e.message); delete cache[name]; throw e; });
   return cache[name];
 }
@@ -70,10 +75,12 @@ async function parseVehicle(buf) {
     const pbr = md.pbrMetallicRoughness || {}, f = pbr.baseColorFactor || [1, 1, 1, 1], ti = pbr.baseColorTexture;
     // windows see-through whatever the source says; anything else with see-through bits is cut out, not blended (blended
     // parts drawn in the wrong order left holes in the bodywork)
-    const glass = /glass|vidrio|windscreen|window|optic/i.test(md.name) || (md.alphaMode === 'BLEND' && f[3] < 0.5);
-    const film = !glass && /translucent|decal|dirt|dust/i.test(md.name); // a thin see-through layer (dust on the truck): blended, never cut out
+    const glass = /glass|vidrio|windscreen|window|optic/i.test(md.name) || (md.alphaMode === 'BLEND' && f[3] < 0.5 && !/water/i.test(md.name));
+    const water = /water/i.test(md.name);
+    const film = !glass && !water && /translucent|decal|dirt|dust/i.test(md.name); // a thin see-through layer (dust on the truck): blended, never cut out
     const m = KBMat({ color: new THREE.Color(f[0], f[1], f[2]), map: ti ? texs[j.textures[ti.index].source] : null, side: THREE.DoubleSide }, glass ? 'glass' : /body|livery|Material\.00[12]/i.test(md.name) ? 'paint' : 'satin');
-    if (glass) { m.transparent = true; m.depthWrite = false; m.opacity = Math.min(0.35, Math.max(0.22, f[3])); m.alphaMap = null; if (m.map) { m.map = null; m.color.setRGB(0.55, 0.62, 0.66); } } // the truck's glass texture was a dark, solid tint: plain light glass instead
+    if (water) { m.transparent = true; m.depthWrite = false; m.opacity = 0.82; m.color.setRGB(0.55, 0.78, 0.82); }
+    else if (glass) { m.transparent = true; m.depthWrite = false; m.opacity = Math.min(0.35, Math.max(0.22, f[3])); m.alphaMap = null; if (m.map) { m.map = null; m.color.setRGB(0.55, 0.62, 0.66); } } // the truck's glass texture was a dark, solid tint: plain light glass instead
     else if (film) { m.transparent = true; m.depthWrite = false; m.opacity = f[3]; }
     else if (md.alphaMode === 'BLEND' || md.alphaMode === 'MASK') m.alphaTest = md.alphaCutoff || 0.5;
     return m;
@@ -136,6 +143,25 @@ R.loadDunes = () => dunesP || (dunesP = fetch(`models/desert/dunes.bin?v=${V}`).
   let e = 0; for (let i = 0; i < n; i++) e += H[i] + H[(n - 1) * n + i] + H[i * n] + H[i * n + n - 1]; e /= 4 * n;
   const cell = size / (n - 1), half = size / 2;
   // height at (x, z) in the field's own metres (centre 0, 0); off the field, its edge's level plain
+  // the landmarks' ground, levelled in the height map itself (so the sand you see and the sand you drive on agree): the
+  // oasis a little below the floor of its hollow, the fort on the average of its patch, blending back into the dunes
+  const marks = {};
+  for (const [k, L] of Object.entries(LANDMARKS)) {
+    const cx = P2M(L.px[0]), cz = P2M(L.px[1]), ci = (cx + half) / cell, ck = (cz + half) / cell, rc = (L.r + L.b) / cell;
+    let lo = Infinity, sum = 0, cnt = 0;
+    for (let k2 = Math.floor(ck - rc); k2 <= Math.ceil(ck + rc); k2++) for (let i = Math.floor(ci - rc); i <= Math.ceil(ci + rc); i++) {
+      if (i < 0 || k2 < 0 || i >= n || k2 >= n || Math.hypot(i - ci, k2 - ck) * cell > L.r) continue;
+      const v = H[k2 * n + i]; lo = Math.min(lo, v); sum += v; cnt++;
+    }
+    const y = L.low ? Math.max(0, lo - 1.5) : sum / cnt;
+    for (let k2 = Math.floor(ck - rc); k2 <= Math.ceil(ck + rc); k2++) for (let i = Math.floor(ci - rc); i <= Math.ceil(ci + rc); i++) {
+      if (i < 0 || k2 < 0 || i >= n || k2 >= n) continue;
+      const d = Math.hypot(i - ci, k2 - ck) * cell; if (d > L.r + L.b) continue;
+      const u = d <= L.r ? 1 : 1 - (d - L.r) / L.b, t = u * u * (3 - 2 * u);
+      H[k2 * n + i] = H[k2 * n + i] * (1 - t) + y * t;
+    }
+    marks[k] = { x: cx, z: cz, y };
+  }
   const at = (x, z) => {
     let fx = (x + half) / cell, fz = (z + half) / cell;
     if (fx < 0 || fz < 0 || fx > n - 1 || fz > n - 1) { const out = Math.max(-fx, -fz, fx - (n - 1), fz - (n - 1)); fx = Math.max(0, Math.min(n - 1, fx)); fz = Math.max(0, Math.min(n - 1, fz)); const k = Math.min(1, out / 8); return at2(fx, fz) * (1 - k) + e * k; }
@@ -146,18 +172,27 @@ R.loadDunes = () => dunesP || (dunesP = fetch(`models/desert/dunes.bin?v=${V}`).
     return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
   };
   let lo = Infinity; for (let i = 0; i < n * n; i++) lo = Math.min(lo, H[i]);
-  return { n, size, amp, H, at, edge: e, cell, min: lo };
+  return { n, size, amp, H, at, edge: e, cell, min: lo, marks };
 }).catch(e => { dunesP = null; throw e; }));
 
 /* ---------------- The stage ---------------- */
-// Waypoints across the dune field (4 km square, centre 0, 0; drawn on a 512 px map of it), start south-west, finish
-// north-east. The loop is closed by a return leg well outside the dunes, which nobody drives.
+// Waypoints across the dune field (4 km square, centre 0, 0; drawn on a 512 px map of it). Each stage starts and finishes
+// near the field's edge; its loop is closed by a return leg well outside the dunes, which nobody drives.
 const P2M = p => p / 512 * 4000 - 2000;
-const WP = [[40, 490], [70, 440], [130, 400], [150, 330], [110, 250], [170, 170], [260, 120], [330, 190], [300, 280], [380, 340], [440, 270], [420, 160], [470, 60], [490, 25]].map(([x, y]) => [P2M(x), P2M(y)]);
-const RETURN = [[2500, -2300], [2750, 0], [2600, 2600], [0, 2800], [-2200, 2650], [-2100, 2150]];
-const GATES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]; // waypoint numbers 1..11 at these points; the last point is the finish
+// The landmarks every stage passes: the oasis (in a deep hollow) and the old fort (its gateway on the route). px: on the map;
+// r: levelled flat this far round; b: then blending back into the dunes over this far
+const LANDMARKS = { oasis: { px: [340, 292], r: 72, b: 95, low: true }, fort: { px: [230, 80], r: 64, b: 60 } };
+const FORT_DIR = Math.atan2(0.2, 1); // the fort's gateway faces along this heading (east, a little south): both stages through it run that way
+// gates: waypoints from `from` to the one before the finish are numbered gates. Stage 1's route is the original stage's,
+// now through the oasis.
+const STAGES = [
+  { wp: [[40, 490], [70, 440], [130, 400], [150, 330], [110, 250], [170, 170], [260, 120], [330, 190], [300, 280], [340, 292], [380, 340], [440, 270], [420, 160], [470, 60], [490, 25]], from: 2 },
+  { wp: [[30, 40], [90, 70], [160, 62], [230, 80], [300, 110], [335, 190], [315, 240], [305, 272], [340, 292], [400, 370], [445, 430], [485, 490]], from: 1 },
+  { wp: [[250, 495], [280, 430], [300, 370], [340, 292], [400, 300], [430, 220], [420, 150], [370, 95], [300, 82], [230, 80], [150, 100], [90, 150], [25, 200]], from: 1 }
+];
 const GATE_W = 28; // pass within this many metres of the route at each gate
 R.GATE_W = GATE_W;
+R.STAGE_NAMES = STAGE_NAMES;
 function spline(pts, step) { // centripetal Catmull-Rom through open points, every `step` metres
   const out = [], P = [pts[0], ...pts, pts[pts.length - 1]];
   for (let i = 1; i < P.length - 2; i++) {
@@ -170,21 +205,95 @@ function spline(pts, step) { // centripetal Catmull-Rom through open points, eve
   }
   out.push(pts[pts.length - 1]); return out;
 }
-R.makeTrack = async () => {
-  const D = await R.loadDunes();
-  const stage = spline(WP, 10), back = spline([WP[WP.length - 1], ...RETURN], 25).slice(1);
+// the return leg: on past the finish, out to a square 2.7 km out, round its corners the shorter way, and back in to come
+// up behind the start (so the loop never doubles back on the stage at either end)
+function returnLeg(wp) {
+  const R0 = 2700, out = p => { const k = R0 / Math.max(Math.abs(p[0]), Math.abs(p[1]), 1); return [p[0] * k, p[1] * k]; };
+  const ahead = (p, q, d) => { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; return [p[0] + (p[0] - q[0]) / l * d, p[1] + (p[1] - q[1]) / l * d]; };
+  const fin = wp[wp.length - 1], A1 = ahead(fin, wp[wp.length - 2], 500), B1 = ahead(wp[0], wp[1], 500);
+  const A = out(A1), B = out(B1), a0 = Math.atan2(A[1], A[0]);
+  let d = Math.atan2(B[1], B[0]) - a0; d = ((d + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  const mid = [];
+  for (const c of [[R0, R0], [-R0, R0], [-R0, -R0], [R0, -R0]]) {
+    let e = Math.atan2(c[1], c[0]) - a0; e = ((e % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); if (d < 0) e -= 2 * Math.PI;
+    if (Math.abs(e) < Math.abs(d)) mid.push([c[0], c[1], e]);
+  }
+  mid.sort((p, q) => Math.abs(p[2]) - Math.abs(q[2]));
+  return [A1, A, ...mid.map(([x, z]) => [x, z]), B, B1];
+}
+// a stage number (0, 1, 2), its key, or 'random'
+R.stageIndex = k => {
+  if (k === 'random' || /-random$/.test(String(k))) return Math.floor(Math.random() * STAGES.length);
+  if (typeof k === 'number') return Math.max(0, Math.min(STAGES.length - 1, k));
+  const m = /^desert(\d)?$/.exec(String(k || '')); return m && m[1] ? Math.max(0, Math.min(STAGES.length - 1, +m[1] - 1)) : 0;
+};
+// a little seeded random, so every headset lays the props out the same
+const seeded = seed => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+R.makeTrack = async (which) => {
+  const D = await R.loadDunes(), si = R.stageIndex(which), S = STAGES[si], WP = S.wp.map(([x, y]) => [P2M(x), P2M(y)]);
+  const stage = spline(WP, 10), back = spline([WP[WP.length - 1], ...(S.ret || returnLeg(WP))], 25).slice(1);
+  // and points every 20 m on the last stretch back to the start: the lap's curve through one long gap beside 5 m steps
+  // kinked into a little loop on the start line, which sent bots the wrong way
+  const e = back[back.length - 1], gap = Math.hypot(WP[0][0] - e[0], WP[0][1] - e[1]), nGap = Math.floor(gap / 20);
+  for (let k = 1; k < nGap; k++) back.push([e[0] + (WP[0][0] - e[0]) * k / nGap, e[1] + (WP[0][1] - e[1]) * k / nGap]);
   const raw = stage.concat(back).map(([x, z]) => ({ x, y: -z, z: D.at(x, z) }));
-  const tr = new KB.Track(raw, R.KEY, { cx: 0, cy: 0 }); // local x = x, local z = z
+  const key = si ? R.KEY + (si + 1) : R.KEY;
+  const tr = new KB.Track(raw, key, { cx: 0, cy: 0 }); // local x = x, local z = z
   const y0 = tr.minz;
   for (const p of tr.pts) p.y = D.at(p.x, p.z) - y0;
-  Object.assign(tr, { open: true, synthetic: true, rally: true, dunes: D, y0, hAt: (x, z) => D.at(x, z) - y0 });
-  const v = new THREE.Vector3();
-  const gates = GATES.map((k, i) => ({ s: tr.project(v.set(WP[k][0], 0, WP[k][1]), -1).s, n: i + 1, w: GATE_W }));
-  const len = tr.project(v.set(...[WP[WP.length - 1][0], 0, WP[WP.length - 1][1]]), -1).s;
+  Object.assign(tr, { open: true, synthetic: true, rally: true, dunes: D, y0, hAt: (x, z) => D.at(x, z) - y0, stageIndex: si, stageName: STAGE_NAMES[si] });
+  const v = new THREE.Vector3(), isAt = (w, L) => Math.hypot(w[0] - L.px[0], w[1] - L.px[1]) < 1;
+  const gates = [];
+  for (let k = S.from; k < WP.length - 1; k++) gates.push({ s: tr.project(v.set(WP[k][0], 0, WP[k][1]), -1).s, n: gates.length + 1, w: GATE_W, at: isAt(S.wp[k], LANDMARKS.fort) ? 'fort' : isAt(S.wp[k], LANDMARKS.oasis) ? 'oasis' : '' });
+  const len = tr.project(v.set(WP[WP.length - 1][0], 0, WP[WP.length - 1][1]), -1).s;
   tr.stage = { gates, len };
-  log(`stage ${(len / 1000).toFixed(1)} km, ${gates.length} waypoints (loop ${Math.round(tr.length)} m)`);
+  layout(tr, D);
+  log(`stage ${si + 1} ${STAGE_NAMES[si]}: ${(len / 1000).toFixed(1)} km, ${gates.length} waypoints (loop ${Math.round(tr.length)} m)`);
   return tr;
 };
+// What stands at the landmarks, in the world's frame (y from the sand), and what you can hit: tr.props for the world to draw,
+// tr.blocks for the physics (circles {x, z, r}, or boxes {x, z, c, s, hx, hz}: half-sizes along the box's own x and z,
+// turned by c = cos, s = sin of its yaw). Palms and camels keep clear of this stage's route.
+function layout(tr, D) {
+  const props = [], blocks = [], rnd = seeded(7), v = new THREE.Vector3(), h = tr.hAt;
+  const clear = (x, z, m) => Math.abs(tr.project(v.set(x, 0, z), -1).lat) > m;
+  // the oasis: its pond and rocks off to the north of the waypoint (every stage comes and goes to the west, south and
+  // east), palms round the hollow, camels by the water
+  const O = D.marks.oasis, px = O.x + 15, pz = O.z - 48;
+  props.push({ m: 'oasis', x: px, z: pz, y: O.y - tr.y0 - 4.2, yaw: 0.4 });
+  blocks.push({ x: px, z: pz, r: 17 });
+  for (let i = 0; i < 22; i++) {
+    const a = i / 22 * Math.PI * 2 + rnd() * 0.2, r = 24 + (i % 3) * 9 + rnd() * 5, x = O.x + Math.cos(a) * r, z = O.z + Math.sin(a) * r;
+    if (Math.hypot(x - px, z - pz) < 20 || !clear(x, z, 13)) continue;
+    props.push({ m: 'palm', x, z, y: h(x, z) - 0.3, yaw: rnd() * 6.28, s: 0.7 + rnd() * 0.35 });
+    blocks.push({ x, z, r: 0.5 });
+  }
+  for (const [a, r, yaw] of [[0.2, 24, 2.2], [0.9, 23, 4.0], [-0.5, 26, 1.0], [1.5, 27, 0.4]]) {
+    const x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r; if (!clear(x, z, 12)) continue;
+    props.push({ m: 'camel', x, z, y: h(x, z), yaw, phase: rnd() * 9 });
+    blocks.push({ x, z, r: 1.4 });
+  }
+  // the old fort: a wall across the route with a gateway on it, towers either side, obelisks before and after
+  const F = D.marks.fort, cu = Math.cos(FORT_DIR), su = Math.sin(FORT_DIR); // along the route (u) and across it (v)
+  const piece = (f, u, vv, yaw, hx, hz) => {
+    const x = F.x + cu * u - su * vv, z = F.z + su * u + cu * vv, ry = -(FORT_DIR + Math.PI / 2) + yaw; // its own x across the route
+    const c = Math.cos(ry), s = Math.sin(ry), ys = [];
+    for (const [a, b] of [[hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]]) ys.push(h(x + c * a + s * b, z - s * a + c * b));
+    props.push({ m: 'fort' + f, x, z, y: Math.min(...ys) - 0.4, yaw: ry });
+    blocks.push({ x, z, c, s, hx, hz });
+  };
+  for (const sg of [-1, 1]) {
+    piece(8, 0, 12 * sg, 0, 1.97, 1.97); // the gateway's towers: 20 m clear between them
+    piece(0, 0, 20.2 * sg, 0, 6, 1.27);
+    piece(5, 0, 34 * sg, 0, 7.7, 2.6);
+    piece(4, -16, 17 * sg, 0, 0.6, 1.8);
+    piece(3, 16, 17 * sg, 0, 0.6, 1.8);
+  }
+  piece(7, 3, 49.5, 0.08, 7.7, 1.75); // ruins: the wall carries on, broken, on one side
+  piece(1, -6, 62, 0.6, 6, 2.6);
+  piece(2, -6, -62, -0.6, 5.95, 2.66);
+  tr.props = props; tr.blocks = blocks;
+}
 R.sessionFor = () => R.SESSION;
 
 /* ---------------- The stage's world: dunes, route, gates, bivouac ---------------- */
@@ -261,6 +370,69 @@ function flagPole(group, x, y, z, color) {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 5, 6), mat('pole', () => KBMat({ color: 0xcfd3d6 }, 'metal'))); pole.position.set(x, y + 2.5, z); group.add(pole);
   const f = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.6), mat('flag' + color, () => KBMat({ color, side: THREE.DoubleSide }, 'matte'))); f.position.set(x + 0.68, y + 3.6, z); group.add(f);
 }
+/* ---------------- Landmark props: oasis, palms, fort pieces, camels ---------------- */
+function propGroup(m) { // a model with no wheels: its parts as they are
+  const g = new THREE.Group();
+  for (const p of m.parts) { const o = new THREE.Mesh(p.geo, p.mat); if (p.transparent) o.renderOrder = 2; g.add(o); }
+  return g;
+}
+// The camel: one standing idle, baked from its skinned original into frames (tools/rally_camel.py, see LICENSE.md):
+// header, then its first frame whole, then for each frame only the vertices that move (head, neck, tail). Each camel
+// gets its own copy of the shape, played from its own point in the idle, only while it's being drawn.
+let camelP = null;
+function loadCamel() {
+  return camelP || (camelP = Promise.all([fetch(`models/desert/camel.bin?v=${VL}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }),
+    new Promise((res, rej) => loader.load(`models/desert/camel.jpg?v=${VL}`, res, undefined, rej))]).then(([b, tex]) => {
+    const dv = new DataView(b), nv = dv.getInt32(0, true), nt = dv.getInt32(4, true), nm = dv.getInt32(8, true), nf = dv.getInt32(12, true);
+    const lo = [0, 1, 2].map(i => dv.getFloat32(16 + i * 4, true)), hi = [0, 1, 2].map(i => dv.getFloat32(28 + i * 4, true));
+    const pad4 = n => n + ((4 - n % 4) % 4);
+    let o = 40;
+    const deq = (q, out) => { for (let i = 0; i < q.length; i++) out[i] = lo[i % 3] + q[i] / 65535 * (hi[i % 3] - lo[i % 3]); return out; };
+    const pos = deq(new Uint16Array(b, o, nv * 3), new Float32Array(nv * 3)); o += nv * 6;
+    const nrm = Float32Array.from(new Int8Array(b, o, nv * 3), x => x / 127); o += pad4(nv * 3);
+    const uv = new Float32Array(b.slice(o, o + nv * 8)); o += nv * 8;
+    const idx = new Uint16Array(b.slice(o, o + nt * 6)); o += pad4(nt * 6);
+    const mv = new Uint16Array(b.slice(o, o + nm * 2)); o += pad4(nm * 2);
+    const fp = [], fn = [];
+    for (let f = 0; f < nf; f++) {
+      fp.push(deq(new Uint16Array(b.slice(o, o + nm * 6)), new Float32Array(nm * 3))); o += pad4(nm * 6);
+      fn.push(Float32Array.from(new Int8Array(b, o, nm * 3), x => x / 127)); o += pad4(nm * 3);
+    }
+    tex.flipY = false; tex.anisotropy = 4;
+    const mat = KBMat({ map: tex, color: 0xffffff }, 'matte');
+    return { pos, nrm, uv, idx, mv, fp, fn, nf, mat };
+  }).catch(e => { camelP = null; log('camel: ' + e.message); throw e; }));
+}
+function camel(C, phase) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(C.pos.slice(), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(C.nrm.slice(), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(C.uv, 2)); geo.setIndex(new THREE.BufferAttribute(C.idx, 1)); geo.computeBoundingSphere();
+  geo.boundingSphere.radius += 0.5;
+  const m = new THREE.Mesh(geo, C.mat); let last = -1;
+  // kept on the shape (shared by copies of the world): copies get the same hook with R.hookCopies
+  m.onBeforeRender = geo.userData.anim = () => { // the idle at 8 frames a second, eased between frames; once per frame however many eyes draw it
+    const now = performance.now(); if (now - last < 12) return; last = now;
+    const t = (now / 1000 + phase) * 8, f = Math.floor(t) % C.nf, g2 = (f + 1) % C.nf, a = t - Math.floor(t);
+    const P = geo.attributes.position.array, N = geo.attributes.normal.array, A = C.fp[f], B = C.fp[g2], An = C.fn[f], Bn = C.fn[g2];
+    for (let k = 0; k < C.mv.length; k++) {
+      const v = C.mv[k] * 3, q = k * 3;
+      P[v] = A[q] + (B[q] - A[q]) * a; P[v + 1] = A[q + 1] + (B[q + 1] - A[q + 1]) * a; P[v + 2] = A[q + 2] + (B[q + 2] - A[q + 2]) * a;
+      N[v] = An[q] + (Bn[q] - An[q]) * a; N[v + 1] = An[q + 1] + (Bn[q + 1] - An[q + 1]) * a; N[v + 2] = An[q + 2] + (Bn[q + 2] - An[q + 2]) * a;
+    }
+    geo.attributes.position.needsUpdate = true; geo.attributes.normal.needsUpdate = true;
+  };
+  return m;
+}
+async function addProps(g, tr) {
+  const names = [...new Set(tr.props.filter(p => p.m !== 'camel').map(p => p.m))];
+  const models = {}; await Promise.all(names.map(n => loadGLB(n, VL).then(m => { models[n] = m; }).catch(() => null)));
+  const C = tr.props.some(p => p.m === 'camel') ? await loadCamel().catch(() => null) : null;
+  for (const p of tr.props) {
+    const o = p.m === 'camel' ? C && camel(C, p.phase) : models[p.m] && propGroup(models[p.m]); if (!o) continue;
+    o.position.set(p.x, p.y, p.z); o.rotation.y = p.yaw || 0; if (p.s) o.scale.setScalar(p.s); g.add(o);
+  }
+}
+R.hookCopies = root => root.traverse(o => { if (o.geometry && o.geometry.userData.anim) o.onBeforeRender = o.geometry.userData.anim; });
 R.world = async tr => {
   const D = tr.dunes || await R.loadDunes(), y0 = tr.y0, g = new THREE.Group(); g.name = 'desert';
   await Promise.all(['truck.lod', 'buggy.lod', 'car.lod'].map(n => loadGLB(n).catch(() => null))); // the parked ones, whole before the world is copied
@@ -293,8 +465,10 @@ R.world = async tr => {
   const stake = new THREE.CylinderGeometry(0.06, 0.06, 1.4, 5), tip = new THREE.CylinderGeometry(0.09, 0.09, 0.35, 6);
   const nS = Math.floor(len / 120) * 2, sm = new THREE.InstancedMesh(stake, mat('stake', () => KBMat({ color: 0x2a2d30 }, 'matte')), nS), tm = new THREE.InstancedMesh(tip, mat('tip', () => KBMat({ color: 0xff7a1a }, 'plastic')), nS);
   const M4 = new THREE.Matrix4(); let k = 0;
+  const nearMark = (x, z) => Object.values(D.marks).some(m => Math.hypot(x - m.x, z - m.z) < 90); // no stakes in the oasis or the fort
   for (let s = 120; s < len - 60 && k < nS; s += 120) for (const sg of [-1, 1]) {
     tr.at(s / L, p, tan); const x = p.x + tan.z * 14 * sg, z = p.z - tan.x * 14 * sg, y = h(x, z);
+    if (nearMark(x, z)) continue;
     M4.makeTranslation(x, y + 0.7, z); sm.setMatrixAt(k, M4); M4.makeTranslation(x, y + 1.5, z); tm.setMatrixAt(k, M4); k++;
   }
   sm.count = tm.count = k; g.add(sm, tm);
@@ -304,7 +478,13 @@ R.world = async tr => {
     const A = { x: p.x + nx * w, z: p.z + nz * w }, B = { x: p.x - nx * w, z: p.z - nz * w }; A.y = h(A.x, A.z); B.y = h(B.x, B.z);
     arch(g, A, B, text);
   };
-  for (const gt of tr.stage.gates) gateAt(gt.s, gt.w, `WAYPOINT ${gt.n}  ·  PITSIDE`);
+  for (const gt of tr.stage.gates) if (gt.at === 'fort') fortSign(gt); else gateAt(gt.s, gt.w, gt.at === 'oasis' ? `WAYPOINT ${gt.n}  ·  OASIS` : `WAYPOINT ${gt.n}  ·  PITSIDE`);
+  // at the fort the gateway is the gate: just a banner across it, between the towers' tops
+  function fortSign(gt) {
+    tr.at(gt.s / L, p, tan); const F = D.marks.fort, y = F.y - tr.y0 + 9.5, nx = -Math.sin(FORT_DIR), nz = Math.cos(FORT_DIR);
+    arch(g, { x: F.x + nx * 10.2, z: F.z + nz * 10.2, y: y - 9.5 }, { x: F.x - nx * 10.2, z: F.z - nz * 10.2, y: y - 9.5 }, `WAYPOINT ${gt.n}  ·  OLD FORT`);
+  }
+  await addProps(g, tr);
   gateAt(0, 16, 'START  ·  PITSIDE DESERT RALLY');
   gateAt(len, 22, 'FINISH  ·  PITSIDE');
   // the bivouac beside the start: tents, flags and parked support vehicles

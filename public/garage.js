@@ -656,7 +656,7 @@ function carCircuits() {
   for (const x of (KB.getSessions && KB.getSessions()) || []) if (x.circuit_key != null && !m.has(x.circuit_key)) m.set(x.circuit_key, x);
   for (const x of (KB.getModelSessions && KB.getModelSessions()) || []) if (!m.has(x.circuit_key)) m.set(x.circuit_key, x); // circuits with a 3D model from other seasons (Imola)
   const list = [...m.values()];
-  if (window.KBRally && KBRally.on()) { if (look_ === 'desert') list.unshift(KBRally.SESSION); else list.push(KBRally.SESSION); }
+  if (window.KBRally && KBRally.on()) { const S = KBRally.SESSIONS || [KBRally.SESSION]; if (look_ === 'desert') list.unshift(...S); else list.push(...S); } // the desert's stages, and a random one
   return list;
 }
 function seatSpotInCar() { // where your eyes go: the cockpit, moved by your seat setting (drive.js cfg)

@@ -11,3 +11,10 @@ for other players' and bots' vehicles (tools/rally_vehicle.py). Each .glb keeps 
 - bike.glb: "Dakar 2 Kawasaki KLR 650" by Nitrodax777 (https://sketchfab.com/Nitrodax777)
 - dunes.bin, sand.jpg, sandn.jpg: "Sand Dunes" by Helindu (https://sketchfab.com/Helindu); the height field resampled to a
   257 x 257 grid and stretched over 4 km, its sand colour and ripple textures kept (tools/rally_dunes.py)
+- oasis.glb, palm.glb, camel.bin, camel.jpg: "Oasis" by arloopa (https://sketchfab.com/arloopa,
+  https://sketchfab.com/3d-models/oasis-8aac96ec5c374d63bde18e117bef6722); scaled to metres (x1.4), split into the pond and
+  rocks (oasis.glb) and one palm (palm.glb, set out many times), both simplified; the camel's idle animation baked into
+  frames (tools/rally_camel.py)
+- fort0-5.glb, fort7.glb, fort8.glb: "Desert Fortress Walls" by Nicolai Kilstrup (https://sketchfab.com/nkilstrup,
+  https://sketchfab.com/3d-models/desert-fortress-walls-72deaff2bf1b49f295b43bfd7e4ef570); one file per wall piece, textures
+  resized, arranged into a gateway on the stage in rally.js

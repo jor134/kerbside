@@ -15,9 +15,11 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 
 ap = argparse.ArgumentParser()
 ap.add_argument('src'); ap.add_argument('dst')
-ap.add_argument('--len', type=float, required=True, help='real length, metres (along the nose direction)')
+ap.add_argument('--len', type=float, default=1, help='real length, metres (along the nose direction)')
 ap.add_argument('--rot', default='', help="rotations applied in order, e.g. 'x-90,y180'")
 ap.add_argument('--tris', type=int, default=0)
+ap.add_argument('--scale', type=float, default=0, help='fixed scale instead of --len (props and scenery)')
+ap.add_argument('--keep', default='', help='keep only materials matching this')
 ap.add_argument('--maxtex', type=int, default=1024)
 ap.add_argument('--drop', default='')
 ap.add_argument('--driver', default='')
@@ -70,6 +72,7 @@ for ni, nd in W.items():
         if p.get('mode', 4) != 4: continue
         mi = p.get('material', -1); mname = j['materials'][mi].get('name', '') if mi >= 0 else ''
         if drop and drop.search(mname): continue
+        if A.keep and not re.search(A.keep, mname): continue
         P = acc(p['attributes']['POSITION']).astype(np.float64); P = (np.c_[P, np.ones(len(P))] @ W[ni].T)[:, :3]
         if 'NORMAL' in p['attributes']:
             Nm = acc(p['attributes']['NORMAL']).astype(np.float64); R = np.linalg.inv(W[ni][:3, :3]).T; Nm = Nm @ R.T
@@ -95,7 +98,7 @@ def rotm(ax, deg):
 R = np.eye(3)
 for r in [x for x in A.rot.split(',') if x]: R = rotm(r[0], float(r[1:])) @ R
 allP = np.concatenate([g['P'] for g in groups.values()]) @ R.T
-lo, hi = allP.min(0), allP.max(0); k = A.len / (hi[2] - lo[2]); ctr = np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])
+lo, hi = allP.min(0), allP.max(0); k = A.scale or A.len / (hi[2] - lo[2]); ctr = np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])
 for g in groups.values():
     g['P'] = (g['P'] @ R.T - ctr) * k; g['N'] = g['N'] @ R.T
 allP = (allP - ctr) * k
@@ -116,7 +119,7 @@ total = sum(len(g['I']) for g in groups.values())
 if A.tris and total > A.tris:
     ratio = A.tris / total
     for mi, g in groups.items():
-        n = len(g['I']); want = max(12, int(n * ratio))
+        n = len(g["I"]); want = max(min(n, 1500), int(n * ratio)) # small parts (a trunk, a pond) kept whole
         if n <= want + 8: continue
         # drop unused vertices first
         used = np.unique(g['I']); remap = -np.ones(len(g['P']), np.int64); remap[used] = np.arange(len(used))
