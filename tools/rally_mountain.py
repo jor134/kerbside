@@ -44,7 +44,7 @@ ctr_tool = np.array([(alo[0] + ahi[0]) / 2, alo[1], (alo[2] + ahi[2]) / 2]) # wh
 G = np.concatenate([q['P'][q['I']] for q in prims if q['mat'] in ('Material.001', 'Material.002', 'Sand')])
 glo, ghi = G.reshape(-1, 3).min(0), G.reshape(-1, 3).max(0); cx, cz = (glo[0] + ghi[0]) / 2, (glo[2] + ghi[2]) / 2
 half = max(ghi[0] - glo[0], ghi[2] - glo[2]) / 2; st = 2 * half / (N - 1)
-def raster(G, cx, cz, half):
+def raster(G, cx, cz, half, fill=True):
     """the highest surface of triangles G over an N x N grid round (cx, cz), holes filled from their nearest neighbours"""
     st = 2 * half / (N - 1); H = np.full((N, N), -np.inf)
     for t in G:
@@ -59,7 +59,7 @@ def raster(G, cx, cz, half):
         if not ok.any(): continue
         y = l1 * t[0, 1] + l2 * t[1, 1] + l3 * t[2, 1]; np.maximum.at(H, (kk.ravel()[ok], ii.ravel()[ok]), y[ok])
     miss = ~np.isfinite(H)
-    if miss.any():
+    if fill and miss.any():
         from scipy import ndimage
         H = H[tuple(ndimage.distance_transform_edt(miss, return_distances=False, return_indices=True))]
     return H
@@ -97,13 +97,14 @@ from scipy import ndimage
 for q in ROUTE[2:-2]:
     i, k = int(round((q[0] + half) / st)), int(round((q[1] + half) / st))
     print('route point (%.0f, %.0f m): ground %.0f m above floor' % (q[0] * K, q[1] * K, (Hc[k, i] - F) * K))
-# the model with everything over the cuts' surface taken out (a triangle goes if all of it is 1 m or more over it: the sand is laid wherever the ground went down at all, so it always covers a gap)
-bb = bytearray(b); cut = 0
+# the model with everything over the cuts' surface taken out (a triangle goes if any of it is more than 1 m over it, so nothing sticks up through the valley; the sand is laid wherever the ground went down at all, so it always covers the gap)
+bb = bytearray(b); cut = 0; holes = []
 for q in prims:
     if q['mat'] not in ('Material.001', 'Material.002', 'Sand'): continue
-    T = q['P'][q['I']]; c = T.mean(1); kill = T[:, :, 1].min(1) > vee(c[:, 0] - cx, c[:, 2] - cz) + 1.0 / K
+    T = q['P'][q['I']]; c = T.mean(1); kill = (T[:, :, 1] - vee(T[:, :, 0] - cx, T[:, :, 2] - cz)).max(1) > 1.0 / K
     if kill.any():
         I = q['I'].copy(); I[kill] = I[kill][:, :1]; bb[B0 + q['off']:B0 + q['off'] + I.nbytes] = I.astype(q['dt']).tobytes(); cut += int(kill.sum())
+        holes.append(T[kill])
 print('cut %d triangles out for the cuts' % cut)
 open('/tmp/mtn_cut.glb', 'wb').write(bytes(bb))
 subprocess.run([sys.executable, '-I', 'tools/rally_vehicle.py', '/tmp/mtn_cut.glb', OUT + 'mtn.glb', '--scale', str(K), '--tris', '0', '--drop', '^(01_-_Default|bark)', '--maxtex', '1024',
@@ -111,6 +112,11 @@ subprocess.run([sys.executable, '-I', 'tools/rally_vehicle.py', '/tmp/mtn_cut.gl
 # heights in metres above the floor, 16-bit
 def q16(A):
     M = (A - F) * K; lo = -40.0; step = 0.006; return np.clip(np.round((M - lo) / step), 0, 65535).astype(np.uint16), lo, step
+# every grid cell under a triangle taken out is marked (a few cm under the model's ground where the cuts didn't lower
+# it), so the game's sand covers every gap, however far a big triangle reached
+foot = raster(np.concatenate(holes), cx, cz, half, fill=False) > -np.inf
+Hc = np.where(foot & (Hc > H - 0.05 / K), H - 0.05 / K, Hc)
+print('cells marked under removed triangles: %d' % foot.sum())
 hc, lo, step = q16(Hc); ho, _, _ = q16(H) # the ground as the model had it, and as you drive it (the cuts' sand where lower)
 open(OUT + 'mtn.bin', 'wb').write(struct.pack('<i3f', N, half * K, lo, step) + hc.tobytes() + ho.tobytes())
 # the rock's own texture for the cliffs and walls

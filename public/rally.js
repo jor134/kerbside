@@ -54,7 +54,7 @@ R.setVeh = k => { if (VEH[k]) put('ps_rallyVeh', k); };
 R.spec = k => VEH[k] || VEH.car;
 
 const cache = {}, loaded = {};
-const VL = '3'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
+const VL = '4'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
 function loadGLB(name, ver = V) {
   if (!cache[name]) cache[name] = fetch(`models/desert/${name}.glb?v=${ver}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(parseVehicle).then(m => (loaded[name] = m))
     .catch(e => { log(name + ': ' + e.message); delete cache[name]; throw e; });
@@ -210,13 +210,13 @@ R.loadDunes = () => dunesP || (dunesP = Promise.all([fetchBin(`models/desert/dun
 // square's edge, a slope falling away at APRON_S (37 degrees, too steep to drive up: you slide back), the highest of them
 // wherever it is over the dunes. Where a cut leaves the square, the bank opens into a channel the shape of the cut's
 // valley inside (its floor's width, its sides' slope: mtn.json cut), so the dunes run into it.
-const APRON_S = 0.75, APRON_UP = 4; // and it covers the rock's outer edge, starting this far over its rim
+const APRON_S = 0.75, APRON_UP = -1.5; // starting this far under its rim (the rock's edge is the top, not sand)
 function apron(H, n, cell, half, M, MT, mtn) {
   const E = [], cs = MT.meta.cut || {}, CS = cs.s || 0.9, hw2 = cs.hw2 || 38, step = 6;
   for (const [ax, az, dx, dz] of [[-1, -1, 1, 0], [1, -1, 0, 1], [1, 1, -1, 0], [-1, 1, 0, -1]]) {
     for (let d = 0; d < 2 * MT.half; d += step) {
       const lx = ax * MT.half + dx * d, lz = az * MT.half + dz * d, h = Math.max(0, mtn.hCut(M.x + lx * 0.999, M.z + lz * 0.999)) + (mtn.hCut(M.x + lx * 0.999, M.z + lz * 0.999) > 1 ? APRON_UP : 0);
-      if (h > 1 + APRON_UP) E.push(lx, lz, h);
+      if (h > 1) E.push(lx, lz, h);
     }
   }
   const out = q => Math.abs(q[0]) > MT.half || Math.abs(q[1]) > MT.half;
@@ -527,22 +527,31 @@ function camel(C, phase) {
 // The mountain pass: its model on its square, and sand wherever the cuts took it lower than the model's own ground (the
 // cuts are sand valleys: tools/rally_mountain.py), the rock coming out of the sand where their slopes meet it. Round its
 // edge, under the sand banked against it, a strip of sand from the dunes up to its ground in case the bank falls short.
+const ROCK_ABOVE = 14; // the cuts' sides are sand up to this many metres over the basin floor, rock above
 async function addMountain(g, D, y0) {
   const M = D.mtn, meta = M.meta, base = M.y - y0, half = M.half, N = M.N, cell = M.cell;
   const mdl = matte(await loadGLB('mtn', VL)), o = propGroup(mdl);
   o.position.set(M.x + meta.model[0], base + meta.model[1], M.z + meta.model[2]); g.add(o);
   const T = sandTex(), sand = KBMat({ map: T.t, normalMap: T.n, color: 0xffffff }, 'matte'); sand.side = THREE.DoubleSide;
-  const pos = [], uv = [], ix = [];
+  const rockTex = await new Promise(res => loader.load(`models/desert/mtnrock.jpg?v=${VL}`, res, undefined, () => res(null)));
+  if (rockTex) { rockTex.wrapS = rockTex.wrapT = THREE.RepeatWrapping; rockTex.anisotropy = 4; rockTex.repeat.set(2, 2); } // the rock's grain every 12 m
+  const rock = KBMat(rockTex ? { map: rockTex, color: 0xffffff } : { color: 0x9a7a5c }, 'matte'); rock.side = THREE.DoubleSide;
+  const pos = [], uv = [], ix = [], rix = []; // rix: the cuts' sides higher up, in rock (sand only in the valley's bottom)
   // the sand in the cuts: every grid square with a corner the cuts lowered, at the cut ground (where a corner wasn't
   // lowered, that's the model's own ground, so the sand meets it)
   const cut = new Uint8Array(N * N); for (let i = 0; i < N * N; i++) cut[i] = M.cut[i] < M.orig[i] - 0.02 ? 1 : 0;
+  // and a grid square further round (under the rock where it's still there, so it only shows through a gap at the cut's edge)
+  const wide = cut.slice();
+  for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) if (cut[k * N + i]) for (let dk = -1; dk <= 1; dk++) for (let di = -1; di <= 1; di++) { const kk = k + dk, ii = i + di; if (kk >= 0 && ii >= 0 && kk < N && ii < N) wide[kk * N + ii] = 1; }
   const vid = new Int32Array(N * N).fill(-1), vert = (i, k) => {
     const q = k * N + i; if (vid[q] >= 0) return vid[q];
     const x = M.x - half + i * cell, z = M.z - half + k * cell; vid[q] = pos.length / 3; pos.push(x, base + M.cut[q] - (cut[q] ? 0.05 : 0.4), z); uv.push(x / 24, z / 24); return vid[q];
   };
   for (let k = 0; k < N - 1; k++) for (let i = 0; i < N - 1; i++) {
-    if (!(cut[k * N + i] || cut[k * N + i + 1] || cut[(k + 1) * N + i] || cut[(k + 1) * N + i + 1])) continue;
-    const a = vert(i, k), b = vert(i + 1, k), c = vert(i, k + 1), d = vert(i + 1, k + 1); ix.push(a, c, b, b, c, d);
+    if (!(wide[k * N + i] || wide[k * N + i + 1] || wide[(k + 1) * N + i] || wide[(k + 1) * N + i + 1])) continue;
+    const a = vert(i, k), b = vert(i + 1, k), c = vert(i, k + 1), d = vert(i + 1, k + 1);
+    const up = (M.cut[k * N + i] + M.cut[k * N + i + 1] + M.cut[(k + 1) * N + i] + M.cut[(k + 1) * N + i + 1]) / 4 > ROCK_ABOVE;
+    (up ? rix : ix).push(a, c, b, b, c, d);
   }
   // the edge strips: every 5 m round the square, from 4 m into the dunes up to its ground there
   const step = 5, n = Math.round(2 * half / step);
@@ -555,8 +564,8 @@ async function addMountain(g, D, y0) {
     }
   }
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); sg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  sg.setIndex(ix); sg.computeVertexNormals();
-  g.add(new THREE.Mesh(sg, sand));
+  sg.setIndex(ix.concat(rix)); sg.computeVertexNormals(); sg.addGroup(0, ix.length, 0); sg.addGroup(ix.length, rix.length, 1);
+  g.add(new THREE.Mesh(sg, [sand, rock]));
 }
 async function addProps(g, tr) {
   const names = [...new Set(tr.props.filter(p => p.m !== 'camel').map(p => p.m))];
@@ -616,7 +625,9 @@ R.world = async tr => {
   // the dune field, and lower-detail sand out to the horizon, with a hole where the field is (a layer under the field
   // showed through the deep hollows); its inner edge meets the field's own edge
   // (the dune field leaves a hole where the mountain stands: the mountain's model and cliffs are its ground there)
-  g.add(terrainMesh((x, z) => D.atBase(x, z) - y0, -D.size / 2, -D.size / 2, D.size, D.n, 24, true, D.mtn ? (x, z) => D.mtn.inside(x, z, 1) : undefined));
+  // the dunes; their corners inside the mountain's square sit just under its own ground (at the dunes' level they pulled
+  // the edge cells down into tall sheets of sand), so the edge cells slope in under its rock
+  g.add(terrainMesh((x, z) => (D.mtn && D.mtn.inside(x, z) ? D.at(x, z) - 2 : D.atBase(x, z)) - y0, -D.size / 2, -D.size / 2, D.size, D.n, 24, true, D.mtn ? (x, z) => D.mtn.inside(x, z, 1) : undefined));
   const far = 24000, edge = D.edge - y0, half = D.size / 2;
   g.add(terrainMesh((x, z) => {
     const out = Math.max(Math.abs(x), Math.abs(z)) - half;
