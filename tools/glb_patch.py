@@ -7,11 +7,20 @@
 #                        once over the whole landscape in the source model, which reads as unfinished modelling
 #   --dropflat REGEX     those materials' big triangles (over 20 m2) with their texture squeezed to a point are left out
 #                        (collapsed in place): stray slivers in the source that show as spikes and sheets once drawn solid
+#   --dropthin           every material's triangles over 40 m tall and under 0.3 m wide are left out: stray strips in the
+#                        source that rise into the sky as long lines (light poles and towers are wider or shorter)
+#   --bleed REGEX        those materials' see-through texture pixels take the colour of the nearest solid one: they were black,
+#                        and as the texture is shrunk for distance the black bled into fence wire as black dots between it
+#   --greywhite G        plain white materials (no texture) become grey G, and mostly-white textures are toned down to it:
+#                        white roofs and steelwork glared in the sun (the other circuits' grey is 0.68). --whitefrom L: what
+#                        counts as mostly white (the texture's average brightness, 0..255; 200 unless set)
 #   python3 tools/glb_patch.py public/models/circuits/interlagos --cutout '...' --retex '^rmbla\.004_20$=rmbla.004_19:9'
-import sys, os, re, json, struct, argparse, numpy as np
+import sys, os, re, io, json, struct, argparse, numpy as np
+from PIL import Image
 
 ap = argparse.ArgumentParser()
 ap.add_argument('base'); ap.add_argument('--cutout', default=''); ap.add_argument('--retex', default=''); ap.add_argument('--dropflat', default='')
+ap.add_argument('--dropthin', action='store_true'); ap.add_argument('--bleed', default=''); ap.add_argument('--greywhite', type=float, default=0); ap.add_argument('--whitefrom', type=float, default=200)
 a = ap.parse_args()
 paths = [a.base + '.glb'] + [a.base + '.%d.glb' % k for k in range(2, 20) if os.path.exists(a.base + '.%d.glb' % k)]
 CT = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5122: np.int16, 5121: np.uint8, 5120: np.int8}; NC = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3}
@@ -19,7 +28,30 @@ CT = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5122: np.int16, 5121: 
 def load(p):
     d = open(p, 'rb').read(); jl = struct.unpack_from('<I', d, 12)[0]; j = json.loads(d[20:20 + jl]); b0 = 20 + jl + 8
     bl = struct.unpack_from('<I', d, 20 + jl)[0]; return j, bytearray(d[b0:b0 + bl])
+def compact(j, b): # leaves out textures, images and data nothing uses any more (replaced textures stay behind otherwise)
+    used_t = sorted({m['pbrMetallicRoughness'][k]['index'] for m in j['materials'] for k in ('baseColorTexture', 'metallicRoughnessTexture') if k in m.get('pbrMetallicRoughness', {})}
+                    | {m[k]['index'] for m in j['materials'] for k in ('normalTexture', 'emissiveTexture', 'occlusionTexture') if k in m})
+    tmap = {o: n for n, o in enumerate(used_t)}; texs = [j['textures'][o] for o in used_t]
+    used_i = sorted({t['source'] for t in texs}); imap = {o: n for n, o in enumerate(used_i)}
+    for t in texs: t['source'] = imap[t['source']]
+    for m in j['materials']:
+        for k in ('baseColorTexture', 'metallicRoughnessTexture'):
+            if k in m.get('pbrMetallicRoughness', {}): m['pbrMetallicRoughness'][k]['index'] = tmap[m['pbrMetallicRoughness'][k]['index']]
+        for k in ('normalTexture', 'emissiveTexture', 'occlusionTexture'):
+            if k in m: m[k]['index'] = tmap[m[k]['index']]
+    j['textures'] = texs; j['images'] = [j['images'][o] for o in used_i]
+    used_v = sorted({x['bufferView'] for x in j['accessors'] if 'bufferView' in x} | {im['bufferView'] for im in j['images']})
+    nb = bytearray(); vmap = {}; views = []
+    for o in used_v:
+        v = j['bufferViews'][o]; s0 = v.get('byteOffset', 0); data = b[s0:s0 + v['byteLength']]
+        while len(nb) % 4: nb.append(0)
+        v2 = dict(v); v2['byteOffset'] = len(nb); nb.extend(data); vmap[o] = len(views); views.append(v2)
+    for x in j['accessors']:
+        if 'bufferView' in x: x['bufferView'] = vmap[x['bufferView']]
+    for im in j['images']: im['bufferView'] = vmap[im['bufferView']]
+    j['bufferViews'] = views; return nb
 def save(p, j, b):
+    b = compact(j, b)
     while len(b) % 4: b.append(0)
     j['buffers'][0]['byteLength'] = len(b)
     js = json.dumps(j, separators=(',', ':')).encode()
@@ -48,6 +80,56 @@ for p, (j, b) in files.items():
     for m in j['materials']:
         if a.cutout and re.search(a.cutout, m['name']) and (m.get('extras') or {}).get('draw') == 'overlay':
             m['extras']['draw'] = 'cutout'; m['alphaMode'] = 'MASK'; m['alphaCutoff'] = 0.5; changed = True; print('%s: %s now a cut-out' % (os.path.basename(p), m['name']))
+    if a.dropthin:
+        for me in j['meshes']:
+            for pr in me['primitives']:
+                nm = j['materials'][pr['material']]['name']
+                P = arr(j, b, pr['attributes']['POSITION']).astype(np.float64); ex = pr.get('extras') or {}
+                if ex.get('q'): q = ex['q']; P = P * q[3] + np.array(q[:3])
+                x = j['accessors'][pr['indices']]; bv = j['bufferViews'][x['bufferView']]; t = CT[x['componentType']]; off = bv.get('byteOffset', 0) + x.get('byteOffset', 0)
+                I = np.frombuffer(bytes(b[off:off + x['count'] * np.dtype(t).itemsize]), t).reshape(-1, 3).copy(); T = P[I]
+                tall = T[:, :, 1].max(1) - T[:, :, 1].min(1)
+                L = np.max(np.linalg.norm(T - np.roll(T, 1, axis=1), axis=2), axis=1); area = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1) / 2
+                kill = (tall > 40) & (area / np.maximum(L, 1e-9) < 0.3)
+                if kill.any():
+                    I[kill] = I[kill][:, :1]; b[off:off + I.nbytes] = I.astype(t).tobytes(); changed = True
+                    print('%s: %d thin strips into the sky of %s gone' % (os.path.basename(p), int(kill.sum()), nm))
+    def retexture(m, fn):
+        tx = m['pbrMetallicRoughness'].get('baseColorTexture')
+        if not tx: return False
+        im = j['images'][j['textures'][tx['index']]['source']]; bv = j['bufferViews'][im['bufferView']]; o = bv.get('byteOffset', 0)
+        I = Image.open(io.BytesIO(bytes(b[o:o + bv['byteLength']]))).convert('RGBA'); out = fn(np.asarray(I).copy())
+        if out is None: return False
+        buf = io.BytesIO(); Image.fromarray(out, 'RGBA').save(buf, 'PNG', optimize=False); data = buf.getvalue()
+        while len(b) % 4: b.append(0)
+        o2 = len(b); b.extend(data); j['bufferViews'].append({'buffer': 0, 'byteOffset': o2, 'byteLength': len(data)})
+        j['images'].append({'bufferView': len(j['bufferViews']) - 1, 'mimeType': 'image/png'}); j['textures'].append({'source': len(j['images']) - 1})
+        m['pbrMetallicRoughness']['baseColorTexture'] = {'index': len(j['textures']) - 1}; return True
+    def bleed(A):
+        solid = A[..., 3] >= 128
+        if solid.all() or not solid.any(): return None
+        rgb = A[..., :3].astype(np.float32) * solid[..., None]; w = solid.astype(np.float32)
+        acc, wa, have = rgb.copy(), w.copy(), solid.copy()
+        for _ in range(24): # grow the solid colours outwards a pixel at a time into the see-through ones
+            s_ = sum(np.roll(np.roll(acc, dy, 0), dx, 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1))
+            n_ = sum(np.roll(np.roll(wa, dy, 0), dx, 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1))
+            new = (~have) & (n_ > 0); acc[new] = s_[new] / n_[new][:, None]; wa[new] = 1; have |= new
+            if have.all(): break
+        if not have.all(): acc[~have] = rgb[solid].mean(0)
+        A[..., :3] = np.where(solid[..., None], A[..., :3], np.clip(acc, 0, 255).astype(np.uint8)); return A
+    for m in j['materials']:
+        if a.bleed and re.search(a.bleed, m['name']) and (m.get('extras') or {}).get('draw') in ('cutout', 'overlay'):
+            if retexture(m, bleed): changed = True; print('%s: %s see-through pixels coloured from the wire' % (os.path.basename(p), m['name']))
+        if a.greywhite:
+            pbr = m['pbrMetallicRoughness']; f = pbr.get('baseColorFactor', [1, 1, 1, 1]); g = a.greywhite
+            if not pbr.get('baseColorTexture') and min(f[:3]) > 0.8:
+                pbr['baseColorFactor'] = [g, g * 0.985, g * 0.94, f[3]]; changed = True; print('%s: %s plain white -> grey' % (os.path.basename(p), m['name']))
+            elif pbr.get('baseColorTexture'):
+                def tone(A):
+                    lum = A[..., :3].astype(np.float32).mean(2); op = A[..., 3] >= 128
+                    if not op.any() or lum[op].mean() < a.whitefrom: return None
+                    k = g * 255 / lum[op].mean(); A[..., :3] = np.clip(A[..., :3].astype(np.float32) * k, 0, 255).astype(np.uint8); return A
+                if retexture(m, tone): changed = True; print('%s: %s white texture toned to grey' % (os.path.basename(p), m['name']))
     if a.dropflat:
         for me in j['meshes']:
             for pr in me['primitives']:
