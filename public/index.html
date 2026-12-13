@@ -1889,7 +1889,10 @@ const CM_BRIGHT = 1.15; // circuit models' brightness
 function circuitModelShown() { return !!(CM.model && modelTrackMode === 'real'); }
 function clearCircuitModel() {
   CM.gen++; if (CM.desert) { desertSky(false); CM.desert = false; }
-  for (const g of [CM.model, CM.real]) if (g) { g.parent && g.parent.remove(g); g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
+  // free the old model's GPU memory; parts with several materials (the desert's gate banners) and anything that isn't a
+  // real texture are handled, and a failure here never stops the next circuit loading
+  const free = m => { if (!m) return; if (Array.isArray(m)) return m.forEach(free); if (m.map && typeof m.map.dispose === 'function') m.map.dispose(); if (typeof m.dispose === 'function') m.dispose(); };
+  for (const g of [CM.model, CM.real]) if (g) { g.parent && g.parent.remove(g); g.traverse(o => { try { if (o.geometry && o.geometry.dispose) o.geometry.dispose(); free(o.material); } catch (e) { KBLog('circuit clear: ' + e.message); } }); }
   CM.model = CM.real = CM.fit = null; CM.loading = false;
 }
 function readRoadGrid(buf) {
