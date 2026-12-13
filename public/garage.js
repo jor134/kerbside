@@ -784,12 +784,20 @@ function drawCarPanel() {
         const gv = S2 ? S2.cfg.rallyG || 3 : 3;
         for (let k = 1; k <= 5; k++) btn(462 + (k - 1) * 57, 458, 51, String(k), false, () => { if (S2) { S2.cfg.rallyG = k; S2.save(); } }, gv === k, 60);
       } else {
-      lab('GRID', 240); btn(24, 248, 352, 'Fill the grid with bots', false, () => { car.bots = true; }, car.bots, 56);
-      btn(392, 248, 352, n ? 'Friends only' : 'No bots (time trial)', false, () => { car.bots = false; }, !car.bots, 56);
-      lab('BOTS', 326);
-      [['beginner', 'Beginner'], ['amateur', 'Amateur'], ['pro', 'Pro']].forEach(([v, l], k) => btn(24 + k * 242, 334, 232, l, false, () => { if (S2) { S2.cfg.aiLevel = v; S2.save(); } }, lvl === v, 56));
-      btn(24, 410, 720, 'Start race', true, startCarRace, false, 70);
-      c.font = '500 20px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText(lvl === 'pro' && car.bots ? 'Pro: manual gears, no assists, wheelspin and lock-ups on.' : 'Set your seat, wheel and assists under Car setup first.', 24, 512);
+      lab('GRID', 236); btn(24, 244, 352, 'Fill the grid with bots', false, () => { car.bots = true; }, car.bots, 48);
+      btn(392, 244, 352, n ? 'Friends only' : 'No bots (time trial)', false, () => { car.bots = false; }, !car.bots, 48);
+      lab('BOTS', 312);
+      [['beginner', 'Beginner'], ['amateur', 'Amateur'], ['pro', 'Pro']].forEach(([v, l], k) => btn(24 + k * 242, 320, 232, l, false, () => { if (S2) { S2.cfg.aiLevel = v; S2.save(); } }, lvl === v, 48));
+      // the whole field races one class: formula cars, or hypercars (yours picked here; online, the host's class counts)
+      const R = window.KBRally, cls = S2 && S2.cfg.carClass === 'hyper' && R && R.HYPER ? 'hyper' : 'formula';
+      lab('CAR CLASS', 388);
+      btn(24, 396, 172, 'Formula', false, () => { if (S2) { S2.cfg.carClass = 'formula'; S2.save(); } }, cls === 'formula', 48);
+      btn(206, 396, 172, 'Hypercar', false, () => { if (S2 && R && R.HYPER) { S2.cfg.carClass = 'hyper'; S2.save(); R.preloadHyper(); } }, cls === 'hyper', 48);
+      if (cls === 'hyper') { const hv = R.hyperVeh(); R.HYPER.forEach((k, i) => btn(398 + i * 118, 396, 110, R.spec(k).name.split(' ')[0], false, () => R.setHyperVeh(k), hv === k, 48)); }
+      btn(24, 458, 330, 'Start race', true, startCarRace, false, 60);
+      c.font = '500 17px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
+      if (lvl === 'pro' && car.bots) { c.fillText('Pro: manual gears, no assists,', 372, 482); c.fillText('wheelspin and lock-ups on.', 372, 504); }
+      else { c.fillText('Set your seat, wheel and assists', 372, 482); c.fillText('under Car setup first.', 372, 504); }
       }
     }
   } else {

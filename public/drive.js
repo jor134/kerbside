@@ -432,7 +432,7 @@ const AI_COLORS = ['#2E6FD9', '#F28A1E', '#2BB5A0', '#C9CED3', '#2F8F4E', '#E66B
 const cfg = Object.assign({
   type: 'tt', laps: 3, pace: 85, rivals: 9, skill: 88, gridPos: 'back', view: 'chase',
   touch: 'tilt', tiltInv: false, quest: 'wheel', autoThrottle: false, brakeAssist: false, steerAssist: false, handsAuto: true,
-  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'manual', slip: false, aiLevel: 'amateur', rallyG: 3
+  color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: 0, seatDz: 0, wheelDy: 0, wheelDz: 0, gears: 'manual', slip: false, aiLevel: 'amateur', rallyG: 3, carClass: 'formula'
 }, store.get('drive:cfg', {}));
 const SEAT0 = { y: 0, z: 0 }; // your seat adjustment, from the car's own driver position
 const saveCfg = () => store.set('drive:cfg', cfg);
@@ -454,8 +454,9 @@ function carGroup(color, opacity) {
   return KB.addSteerWheels(g, darkM);
 }
 const RL = () => window.KBRally;
+const isHyper = k => typeof k === 'string' && k.startsWith('hyper_'); // a hypercar (rally.js's Hypercar class), on a circuit
 function addMeshes(ent, color, tla, opacity) {
-  if (D.rally && RL()) { // the desert rally: the vehicle's own model (the lighter copy for everyone but you)
+  if ((D.rally || isHyper(ent.veh)) && RL()) { // the desert rally, or a hypercar: the vehicle's own model (the lighter copy for everyone but you)
     const k = ent.veh || 'car', lod = !ent.isPlayer;
     ent.model = RL().vehicle(k, lod, color); ent.real = RL().vehicle(k, lod, color, KB.REAL);
     if (opacity < 1) for (const g of [ent.model, ent.real]) g.traverse(o => { if (o.material && !o.material.userData.ghost) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = opacity; o.material.depthWrite = false; o.material.userData.ghost = true; } });
@@ -538,7 +539,7 @@ function placeMesh(ent, x, y, z, h, visible) {
   if (ent.model.userData.rider) ent.model.userData.rider.visible = !(ent === D.player && D.view === 'cockpit'); // on the bike, you are the rider
   if (ent.real.userData.rider) ent.real.userData.rider.visible = !(ent === D.player && D.view === 'cockpit');
   const wa = visible ? ent.wheelA || 0 : 0; KB.steerWheels(ent.model, wa); KB.steerWheels(ent.real, wa);
-  if (D.rally && RL() && visible) { // the rally vehicles' wheels turn with the ground covered, and their bodies ride the suspension
+  if ((D.rally || isHyper(ent.veh)) && RL() && visible) { // the rally vehicles' and hypercars' wheels turn with the ground covered, and their bodies ride the suspension
     if (ent._lx != null) { const d = Math.hypot(x - ent._lx, z - ent._lz); if (d < 15) ent._wd = (ent._wd || 0) + d * (ent.v < 0 ? -1 : 1); }
     ent._lx = x; ent._lz = z;
     const steer = clamp(wa, -0.6, 0.6);
@@ -647,7 +648,7 @@ const Snd = {
   },
   update(rpm, thr, on) { // the recorded engine (engine.js) once it has loaded; this synth only until then
     const E = window.KBEngine;
-    if (E && E.ready()) { try { const p = D.player, k = p && p.vk ? 'rally' : 'f1'; E.player(rpm, thr, on && cfg.sound, k, vPitch(p)); } catch (e) { /* sound must never stop the race */ } if (this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); return; }
+    if (E && E.ready()) { try { const p = D.player, k = p && p.vk && !p.vk.hyper ? 'rally' : 'f1'; E.player(rpm, thr, on && cfg.sound, k, vPitch(p)); } catch (e) { /* sound must never stop the race */ } if (this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); return; }
     if (!this.ctx) return;
     const t = this.ctx.currentTime, f = rpm / 60 * 3;
     this.o1.frequency.setTargetAtTime(f, t, 0.03); this.o2.frequency.setTargetAtTime(f * 0.5, t, 0.03);
@@ -972,7 +973,7 @@ const Net = {
   publishSetup() {
     if (!D.track || !this.isHost()) return;
     if (D.track.rally) { this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, rally: true, name: D.trackName || 'Desert rally', laps: 1, aiLevel: cfg.aiLevel, g: cfg.rallyG || 3 } }); return; }
-    this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, aiLevel: cfg.aiLevel, outline: KB.packTrack(D.track) } }); // the host's bot level (and its rules) apply to everyone
+    this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, aiLevel: cfg.aiLevel, hc: cfg.carClass === 'hyper', outline: KB.packTrack(D.track) } }); // the host's bot level (and its rules) apply to everyone
   },
   sendBots() {
     const now = performance.now(); if (now - (this.lastBots || 0) < 95) return; this.lastBots = now;
@@ -1033,6 +1034,7 @@ function clearField() {
 function gridSlot(k) { return D.rally ? { s: -12 - 12 * k, lat: k % 2 ? -4.5 : 4.5 } : { s: -14 - 8 * k, lat: k % 2 ? -2.6 : 2.6 }; } // the desert: a mass start, wider apart
 // the rally vehicles' handling, and the speed plan for each kind (bots of every kind, and the assists for yours)
 const profFor = k => D.profs[k] || (D.profs[k] = Sim.buildProfile(D.track, RL().spec(k).ph));
+const bestKey = tr => 'drive:best:' + tr.circuitKey + ':' + Math.round(tr.keyLen || tr.length) + ':' + D.player.veh;
 function setVehicle(ent, k) { ent.veh = k; ent.vk = RL().spec(k).ph; ent.prof = profFor(k); return ent; }
 // Gravity on the desert stage: 3 is real, 1 is three times as strong, 5 a third as strong (2 and 4 in between)
 const gravityK = n => Math.pow(3, (3 - clamp(Math.round(n) || 3, 1, 5)) / 2);
@@ -1048,7 +1050,10 @@ function startRace(kind) {
   D.gear = 1; D.wheelFitted = false; D.kind = kind || cfg.type; D.pro = D.kind === 'ai' ? cfg.aiLevel === 'pro' : D.kind === 'online' && (Net.grid || []).some(g => typeof g === 'string' && g[0] === 'b') && (Net.isHost() ? cfg.aiLevel : Net.setup && Net.setup.aiLevel) === 'pro'; D.raceT = 0; D.lightsT = 0; D.accum = 0; D.results = null; D.finishT = null; D.fieldT = 0;
   D.lap = { n: 0, start: 0, best: D.kind === 'tt' ? D.ttBest : null, last: null, sectors: [], invalid: false, sectorStart: 0, lastSectors: [] };
   D.ghostRec = [];
-  D.rally = !!(tr.rally && RL()); D.wp = 0; D.pen = 0; setCabin(D.rally ? RL().veh() : null);
+  D.rally = !!(tr.rally && RL()); D.wp = 0; D.pen = 0;
+  // the Hypercar class on a circuit: your choice, or online the host's for everyone
+  D.hyper = !D.rally && !!(RL() && RL().HYPER) && (kind === 'online' && !Net.isHost() ? !!(Net.setup && Net.setup.hc) : cfg.carClass === 'hyper');
+  setCabin(D.rally ? RL().veh() : D.hyper ? RL().hyperVeh() : null);
   if (D.rally) { const n = kind === 'online' && Net.setup && Net.setup.g ? Net.setup.g : cfg.rallyG || 3; tr.g = 9.81 * gravityK(n); } // online: the host's
   let slot = 0, field = 1;
   if (D.kind === 'ai') {
@@ -1063,6 +1068,10 @@ function startRace(kind) {
   if (rolling) D.player = Sim.newCar(tr, -320, 0, 45);
   else { const g = D.rally && D.kind === 'tt' ? { s: -6, lat: 0 } : gridSlot(slot); D.player = Sim.newCar(tr, g.s, g.lat, 0); }
   D.player.isPlayer = true;
+  if (D.hyper) { // a hypercar keeps its own best lap (and ghost) on each circuit, apart from the formula car's
+    setVehicle(D.player, RL().hyperVeh()); D.prof = D.player.prof;
+    if (D.kind === 'tt') { const b = store.get(bestKey(tr), null); D.ttBest = b ? b.time : null; D.ownGhost = b && b.ghost ? b : null; D.lap.best = D.ttBest; }
+  }
   if (D.rally) {
     setVehicle(D.player, RL().veh()); D.prof = D.player.prof;
     if (D.kind === 'tt') { const b = store.get('drive:best:' + tr.circuitKey + ':' + D.player.veh, null); D.ttBest = b ? b.time : null; D.ownGhost = b && b.ghost ? b : null; D.lap.best = D.ttBest; } // best stage per vehicle
@@ -1076,6 +1085,7 @@ function startRace(kind) {
       const ai = Object.assign(Sim.newCar(tr, g.s, g.lat, 0), { wait: 0.15 + Math.random() * 0.35,
         lv: Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur, skill: (Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur).pace * (0.975 + Math.random() * 0.025) * (1 - n * 0.002), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 });
       if (D.rally) setVehicle(ai, RL().KINDS[(i + 1) % 4]); // a mixed field: cars, trucks, buggies and bikes
+      else if (D.hyper) setVehicle(ai, RL().HYPER[(i + 1) % RL().HYPER.length]);
       addMeshes(ai, AI_COLORS[i % AI_COLORS.length], ai.tla, 1);
       D.ais.push(ai);
     }
@@ -1087,7 +1097,7 @@ function startRace(kind) {
       const g = gridSlot(n), i = k++;
       const ai = Object.assign(Sim.newCar(tr, g.s, g.lat, 0), { botId: bid, wait: 0.15 + Math.random() * 0.35,
         lv: Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur, skill: (Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur).pace * (0.975 + Math.random() * 0.025) * (1 - n * 0.002), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 });
-      if (D.rally) setVehicle(ai, RL().KINDS[(i + 1) % 4]);
+      if (D.rally) setVehicle(ai, RL().KINDS[(i + 1) % 4]); else if (D.hyper) setVehicle(ai, RL().HYPER[(i + 1) % RL().HYPER.length]);
       addMeshes(ai, AI_COLORS[i % AI_COLORS.length], ai.tla, 1); D.ais.push(ai);
     });
   }
@@ -1272,8 +1282,8 @@ function lapTiming(c, L, tr) {
     if (valid && (D.lap.best == null || t < D.lap.best)) {
       D.lap.best = t;
       if (D.kind === 'tt') {
-        const rec = { time: t, ghost: D.ghostRec.slice() };
-        try { store.set('drive:best:' + tr.circuitKey + ':' + Math.round(tr.keyLen || L), rec); } catch (e) {}
+        const rec = { time: t, ghost: D.ghostRec.slice(), veh: c.veh };
+        try { store.set(D.hyper ? bestKey(tr) : 'drive:best:' + tr.circuitKey + ':' + Math.round(tr.keyLen || L), rec); } catch (e) {}
         D.ownGhost = rec; D.ttBest = t;
       }
       UI.flash((D.lap.n === 0 && D.kind !== 'tt') ? '' : 'Best lap ' + fmt(t));
@@ -1526,9 +1536,10 @@ function updateCockpit() {
   if (cockpit.body && (!on || cockpit.body.parent !== host)) { cockpit.body.geometry = KB.CarGeo.body; cockpit.body = null; }
   if (cockpit.rig.parent !== host) { if (cockpit.rig.parent) cockpit.rig.parent.remove(cockpit.rig); if (host) host.add(cockpit.rig); }
   cockpit.rig.visible = on; if (!on) return;
-  const rally = !!host.userData.rally; cockpit.rig.position.x = rally ? EYE.x || 0 : 0; wheel.visible = !D.noWheel; pickWheel(rally);
-  cockpit.rig.position.y = rally && host.userData.body ? host.userData.body.position.y : 0; // the wheel rides the springs with the cab
-  if (!cockpit.body && !rally) { cockpit.body = host.children[0]; cockpit.body.geometry = KB.CarGeo.bodyOpen; }
+  const rally = !!host.userData.rally, seat = rally || !!host.userData.hyper; // a hypercar: its own seat, the race car's wheel
+  cockpit.rig.position.x = seat ? EYE.x || 0 : 0; wheel.visible = !D.noWheel; pickWheel(rally);
+  cockpit.rig.position.y = seat && host.userData.body ? host.userData.body.position.y : 0; // the wheel rides the springs with the cab
+  if (!cockpit.body && !seat) { cockpit.body = host.children[0]; cockpit.body.geometry = KB.CarGeo.bodyOpen; }
   const a = D.wheelAngle != null ? D.wheelAngle : -p.steer * 1.15; // as seen by you: positive is anticlockwise
   wheel.position.set(0, WHEEL.y + cfg.wheelDy, WHEEL.z + cfg.wheelDz); wheel.rotation.set(WHEEL.tilt, 0, -a, 'XYZ');
   const own = renderer.xr.isPresenting; // in the headset your own hands (the driver's gloves) show instead of the stand-ins
@@ -2210,7 +2221,7 @@ function frame(dt, xrFrame) {
       const big = fullSizeXR(), srcs = [];
       D.ais.forEach((a, i) => { if (a.model) srcs.push({ key: 'ai' + i, obj: big ? a.real : a.model, pitch: vPitch(a) }); });
       for (const [id, r] of D.remotes) if (r.model && r.live) srcs.push({ key: 'net' + id, obj: big ? r.real : r.model, pitch: vPitch(r) });
-      fieldPool.update(srcs, { gain: 0.5, ref: 9, set: D.player && D.player.vk ? 'rally' : 'f1' });
+      fieldPool.update(srcs, { gain: 0.5, ref: 9, set: D.player && D.player.vk && !D.player.vk.hyper ? 'rally' : 'f1' });
     } catch (e) { if (!fieldPool.err) { fieldPool.err = 1; window.KBLog && KBLog('drive sound: ' + e.message); } }
   }
   // online: the host's room setup arrives once the socket is open

@@ -48,6 +48,24 @@ const VEH = {
     ph: phys({ top: 46, acc: 7.5, lat: 8, brk: 8, steer: 0.6, wb: 1.5 }) }
 };
 R.VEH = VEH;
+// The Hypercar class (Le Mans prototypes, raced on the circuits in place of the formula cars: drive.js D.hyper):
+// their own models (tools/hypercar.py), each one's own steering wheel taken out so the race car's goes in its place
+// at the same spot. Grip and braking grow with speed (downforce) but less than a formula car's; about the same top speed.
+const HYPER_PH = { top: 94, wb: 3.15, hyper: true, eng: v => Math.min(9.5, 830 / Math.max(v, 4)), drag: v => 0.00092 * v * v + 0.12,
+  brk: () => 0, lat: () => 0, steerMax: v => 0.36 / (1 + v / 18) };
+HYPER_PH.brk = v => 14.5 + 0.0026 * v * v; HYPER_PH.lat = v => 13.5 + 0.0031 * v * v;
+Object.assign(VEH, {
+  hyper_ferrari: { name: 'Red hypercar', file: 'hyper/ferrari', lod: 'hyper/ferrari.lod', len: 5.0, w: 2.03, h: 1.23, hyper: true,
+    eye: { x: 0.15, y: 0.98, z: 0.16 }, wheel: { y: 0.605, z: 0.66, tilt: 0.25 }, ph: HYPER_PH },
+  hyper_peugeot: { name: 'Black hypercar', file: 'hyper/peugeot', lod: 'hyper/peugeot.lod', len: 5.0, w: 2.0, h: 1.28, hyper: true,
+    eye: { x: 0.15, y: 1.0, z: 0.1 }, wheel: { y: 0.63, z: 0.6, tilt: 0.3 }, ph: HYPER_PH },
+  hyper_alpine: { name: 'Blue hypercar', file: 'hyper/alpine', lod: 'hyper/alpine.lod', len: 4.75, w: 1.98, h: 1.27, hyper: true,
+    eye: { x: 0.17, y: 1.0, z: 0.15 }, wheel: { y: 0.62, z: 0.65, tilt: 0.3 }, ph: HYPER_PH }
+});
+R.HYPER = ['hyper_ferrari', 'hyper_peugeot', 'hyper_alpine'];
+R.hyperVeh = () => R.HYPER.includes(get('ps_hyperVeh')) ? get('ps_hyperVeh') : R.HYPER[0];
+R.setHyperVeh = k => { if (R.HYPER.includes(k)) put('ps_hyperVeh', k); };
+R.preloadHyper = () => R.preload(R.HYPER);
 R.KINDS = ['car', 'truck', 'buggy', 'bike'];
 R.veh = () => VEH[get('ps_rallyVeh')] ? get('ps_rallyVeh') : 'car';
 R.setVeh = k => { if (VEH[k]) put('ps_rallyVeh', k); };
@@ -55,8 +73,9 @@ R.spec = k => VEH[k] || VEH.car;
 
 const cache = {}, loaded = {};
 const VL = '7'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
+const HV = '1'; // the hypercars' models
 function loadGLB(name, ver = V) {
-  if (!cache[name]) cache[name] = fetch(`models/desert/${name}.glb?v=${ver}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(parseVehicle).then(m => (loaded[name] = m))
+  if (!cache[name]) cache[name] = fetch(`models/${name.includes('/') ? name : 'desert/' + name}.glb?v=${name.includes('/') ? HV : ver}`) // a name with a folder (hyper/…) is under models/ itself.then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(parseVehicle).then(m => (loaded[name] = m))
     .catch(e => { log(name + ': ' + e.message); delete cache[name]; throw e; });
   return cache[name];
 }
@@ -106,7 +125,7 @@ const standInMat = new THREE.MeshLambertMaterial({ color: 0x8a8f94 });
 function setLayer(o, layer) { if (layer == null) return; o.traverse(c => c.layers.set(layer)); }
 // A vehicle: a stand-in box straight away, the model as soon as it has loaded. lod: the lighter copy (other people's).
 R.vehicle = (kind, lod, color, layer) => {
-  const S = R.spec(kind), g = new THREE.Group(); g.userData.rally = kind in VEH ? kind : 'car';
+  const S = R.spec(kind), g = new THREE.Group(); if (S.hyper) g.userData.hyper = kind; else g.userData.rally = kind in VEH ? kind : 'car';
   // the body (and rider) in one group that rides on its suspension; each road wheel in its own, at its hub, to spin and steer
   const fill = m => {
     const body = new THREE.Group(); g.add(body); g.userData.body = body; g.userData.rwheels = [];
