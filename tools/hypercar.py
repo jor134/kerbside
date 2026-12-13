@@ -11,9 +11,9 @@ CARS = {
     # road wheels' materials, real length (m), credit
     'ferrari': dict(nodes=r'^Object_74$', mats=r'^(EXT_Rim_Blur.*|sw_.*|963_sw_carbon|GLOW.*|TRANSPARENTE|DISPLAY_TRANSPARENTE|logo_cos|DISPLAY|kers_.*|963_CLEARLED|INT_Glass)$',
                     wheels=r'^(RIMS|Wheels|EXT_Tyre)$', len=5.1, credit='"Ferrari 499p For (vecarz)" by clementinaferreiro19 (Sketchfab), CC BY 4.0'),
-    'peugeot': dict(nodes=r'SBLUR|RIM_BLUR|RIM_STATIC|STEERWHEEL', mats=r'^(EXT_RIM_BLUR|STEER_.*|INT_GLASS_STEER|EXT_DECALS|INT_DECALS|DISPLAY|LED.*|INT_EDS|INT_GLASS)$',
+    'peugeot': dict(nodes=r'SBLUR|RIM_BLUR|RIM_STATIC|STEERWHEEL', mats=r'^(EXT_RIM_BLUR|STEER_.*|INT_GLASS_STEER|EXT_DECALS|INT_DECALS|DISPLAY|DISPALY2|LED.*|INT_EDS|INT_NUMMBER|INT_LIGHTS_GLOW|INT_GLASS)$',
                     wheels=r'^(EXT_RIMS|EXT_TIRES)$', len=5.15, credit='"2024 | Peugeot 9X8 EVO" by kevin (Sketchfab), CC BY 4.0'),
-    'alpine': dict(nodes=r'^$', mats=r'^8432765$', wheels=r'^(material|material_23)$', len=4.75,
+    'alpine': dict(nodes=r'^$', mats=r'^(8432765|\.014|847696450347)$', wheels=r'^(material|material_23)$', len=4.75,
                    credit='"Alpine A480 Le Mans Hypercar" by www.vecarz.com (Sketchfab), CC BY 4.0'),
 }
 # the sponsors' and makers' logos painted out (rally_vehicle.py --paint; rectangles in 1024 units of each source image):
