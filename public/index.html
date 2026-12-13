@@ -1507,7 +1507,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) { scenery.model.visible = App.scenery && !circuitModelShown(); scenery.real.visible = App.scenery && !CM.real; } placeSat(); } // placeSat shows or hides the trees
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '67';
+const GARAGE_VER = '68';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -3586,6 +3586,7 @@ function debugLines() {
   } else L.push('Poker: not loaded');
   L.push(`Hangout: ${H ? (H.joined ? 'joined ' + H.code : 'not joined') + ' · socket ' + (H.ws ? ['connecting', 'open', 'closing', 'closed'][H.ws.readyState] : 'none') + ' · people ' + (H.peers || []).length : 'not loaded'} · builds g${G ? G.build : '-'} p${window.KBPoker ? KBPoker.build : '-'} h${window.KBHang ? KBHang.hangBuild : '-'}`);
   L.push('Desert rally: ' + (window.KBRally ? (KBRally.on() ? 'on' : 'off (type dev:desert)') : 'not loaded' + (rallyErr ? ' (' + rallyErr + ')' : '')) + ' · look ' + App.garageLook);
+  if (App.garageLook === 'desert' && window.KBGarage && KBGarage.skyInfo) L.push('Desert garage: ' + KBGarage.skyInfo());
   L.push('Test cubes: pink = on the poker table, blue = on the casino, yellow = in the room at the table');
   return L;
 }
@@ -4368,7 +4369,7 @@ const DRIVER_VER = '6';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '7', SCREEN_VER = '26', RALLY_VER = '5';
+const TUT_VER = '7', SCREEN_VER = '26', RALLY_VER = '6';
 let rallyLoading = null;
 function loadRally() { // the desert rally (rally.js): loaded at start, it's small; the models come only when they're needed
   if (window.KBRally) return Promise.resolve();

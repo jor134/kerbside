@@ -502,6 +502,14 @@ R.SKY = { top: 0x3f86cc, hor: 0xf0d9b0, bot: 0xd2ad78, fog: 0xead3ab, ground: 0x
 R.garage = async (G) => {
   const D = await R.loadDunes(), g = new THREE.Group(); g.name = 'desert-garage';
   const { W, Dfront, Dback, Ht } = G;
+  // its own sky dome, well out past the dunes' horizon (the garage's sky didn't show in the desert look: your room did)
+  {
+    const sg = new THREE.SphereGeometry(1300, 32, 16), cols = [], top = new THREE.Color(R.SKY.top), hor = new THREE.Color(R.SKY.hor), c = new THREE.Color();
+    const pa = sg.attributes.position; for (let i = 0; i < pa.count; i++) { const h = Math.max(0, pa.getY(i) / 1300); c.copy(hor).lerp(top, Math.pow(h, 0.55)); cols.push(c.r, c.g, c.b); }
+    sg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    const sky = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false, fog: false }));
+    sky.name = 'desert-sky'; sky.renderOrder = -3; sky.frustumCulled = false; g.add(sky);
+  }
   // dunes all round: the field sits out in front, the garage on the flat sand at its southern edge
   const OZ = 1750, base = D.at(0, OZ);
   const h = (x, z) => { const r = Math.hypot(x, z), raw = D.at(x, z + OZ) - base, k = Math.min(1, Math.max(0, (r - 25) / 140)); return -0.06 + raw * k * k * (3 - 2 * k); };

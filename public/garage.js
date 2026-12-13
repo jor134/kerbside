@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 const KB = window.KB, THREE = KB.THREE, App = KB.App, renderer = KB.renderer, scene = KB.scene;
-const GARAGE_BUILD = 27;
+const GARAGE_BUILD = 28;
 
 /* ---------------- Materials ---------------- */
 const toon = (c, gloss) => KBMat({ color: c }, gloss);
@@ -1277,6 +1277,10 @@ function frame(dt) {
   const xr = renderer.xr.isPresenting;
   if (built) {
     built.G.visible = show;
+    if (show && look_ === 'desert') { // the desert look, held every frame: Spa's pit building hidden, the sky on
+      const spa = built.G.getObjectByName('spa'); if (spa && spa.visible) spa.visible = false;
+      built.sky.visible = true; built.sky.layers.enable(0); built.sky.frustumCulled = false;
+    }
     if (show) {
       if (xr) {
         if (!lastAnchor.equals(App.anchor)) { lastAnchor.copy(App.anchor); frozenYaw = App.tableYaw; } // turning the table doesn't turn the room
@@ -1327,7 +1331,13 @@ function wallMenuPose(o) {
   built.G.getWorldQuaternion(_wq); o.quaternion.copy(_wq).multiply(_wy); o.scale.setScalar(WALL.menuScale);
   return true;
 }
-window.KBGarage = { frame, wallMenuPose, carGetIn, look: () => look_, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
+// for the debug panel: what the desert garage's sky and Spa are doing
+function skyInfo() {
+  if (!built) return 'garage not built';
+  const spa = built.G.getObjectByName('spa'), d = desert.g && desert.g.group.getObjectByName('desert-sky');
+  return `garage sky ${built.sky.visible ? 'on' : 'OFF'} (in ${built.sky.parent === built.G ? 'garage' : 'elsewhere'}), desert sky ${d ? (d.visible ? 'on' : 'OFF') : 'none'}, Spa ${spa ? (spa.visible ? 'SHOWN' : 'hidden') : 'not loaded'}, far ${KB.camera.far}`;
+}
+window.KBGarage = { frame, skyInfo, wallMenuPose, carGetIn, look: () => look_, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
   recenterCar: () => { if (!inCar()) return; setSpot(seatSpotInCar()); if (built) built.carUI.anchor = null; },
   carDbg: () => { if (!built) return 'not built'; const P = built.carUI.panel, h = KB.xrHead(); return `in car ${inCar()} · shown ${carShown()} · panel ${P.visible ? 'on' : 'off'} in scene ${!!P.parent} · ${P.position.distanceTo(h).toFixed(2)} m from you`; },
   setLook, look: () => look_, seatAt, carSelect: carPanelSelect, uiSelect, inCar, getOutOfCar, seated: () => spot && spot.seat != null ? spot.seat : -1,
