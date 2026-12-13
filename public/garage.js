@@ -8,7 +8,7 @@
 (function () {
 'use strict';
 const KB = window.KB, THREE = KB.THREE, App = KB.App, renderer = KB.renderer, scene = KB.scene;
-const GARAGE_BUILD = 29;
+const GARAGE_BUILD = 30;
 
 /* ---------------- Materials ---------------- */
 const toon = (c, gloss) => KBMat({ color: c }, gloss);
@@ -552,10 +552,12 @@ function updateRaceBar() {
 }
 /* News board and feedback, under the right-hand garage screens (the race buttons are under the left ones).
    NEWS: each item shows from `from` until `to` (Toronto time), newest first; the board fits four. `head` is the bold first line,
-   `text` one or two short lines. "Send feedback" turns the board into a form (topic, keyboard, Send) that posts to /api/feedback,
+   `text` one or two short lines. An item can have a picture on its left: `img` (a file under public/, drawn once it has loaded)
+   and/or `art` (a picture drawn here: 'desert'); the image wins once it's there, the art shows until then. "Send feedback" turns the board into a form (topic, keyboard, Send) that posts to /api/feedback,
    which forwards it to the studio's Discord channel (src/worker.js). */
 const NT = s => Date.parse(s);
 const NEWS = [
+  { to: NT('2027-03-31T00:00:00-04:00'), art: 'desert', ribbon: 'COMING SOON', head: 'DESERT RALLY: COMING SOON', text: 'Car, truck, buggy or bike over the dunes, through an oasis and an old fort. With its own garage.' },
   { to: NT('2027-01-15T00:00:00-05:00'), head: 'PITSIDE IS OUT NOW', text: 'Thanks for playing! It’s launch week: fixes and improvements are already on the way.' },
   { to: NT('2027-06-30T00:00:00-04:00'), head: 'MONTREAL IS FREE TO RACE', text: 'Race Circuit Gilles Villeneuve on your own any time, against bots or the clock. Every other circuit comes with PitSide Pass.' },
   { to: NT('2027-02-28T00:00:00-05:00'), head: 'TRY THE SCREEN BROWSER FREE', text: 'The room screen’s web browser is free to try for 15 minutes. The full paid unlock is coming soon.' },
@@ -596,6 +598,45 @@ function sendFeedback() {
       else nb.note = j.why === 'slow' ? 'That’s a lot of messages: try again in a few minutes.' : 'Couldn’t send right now. You can email brecciastudiogames@gmail.com.';
     }).catch(() => { nb.sending = false; nb.note = 'Couldn’t send right now. Check your connection.'; });
 }
+// pictures for news items: loaded once, the board redrawn when one arrives (a missing file just leaves the drawn art)
+const newsImgs = {};
+function newsImg(src) {
+  if (!src) return null;
+  let r = newsImgs[src];
+  if (!r) { r = newsImgs[src] = { im: new Image(), ok: false }; r.im.onload = () => { r.ok = true; if (built) drawNewsBoard(true); }; r.im.src = src; }
+  return r.ok ? r.im : null;
+}
+// the desert rally teaser, drawn: dusk dunes, tyre tracks over them, palms by an oasis, the old fort's gateway
+function drawDesertArt(c, x, y, w, h) {
+  c.save(); KB.rr(c, x, y, w, h, 10); c.clip();
+  let g = c.createLinearGradient(0, y, 0, y + h * 0.62); g.addColorStop(0, '#2f6fb0'); g.addColorStop(0.65, '#e9b98a'); g.addColorStop(1, '#f3d3a2');
+  c.fillStyle = g; c.fillRect(x, y, w, h);
+  c.fillStyle = 'rgba(255,236,190,0.9)'; c.beginPath(); c.arc(x + w * 0.72, y + h * 0.5, h * 0.11, 0, Math.PI * 2); c.fill();
+  const dune = (top, amp, col, ph) => { c.fillStyle = col; c.beginPath(); c.moveTo(x, y + h); c.lineTo(x, y + h * top);
+    for (let i = 0; i <= 24; i++) { const u = i / 24; c.lineTo(x + u * w, y + h * (top - amp * Math.sin(u * Math.PI * 2.2 + ph) * Math.sin(u * 3 + ph * 2))); }
+    c.lineTo(x + w, y + h); c.closePath(); c.fill(); };
+  // the fort on the far dune: two towers and the wall between, its gateway open
+  c.fillStyle = '#b48a5e'; const fy = y + h * 0.5; c.fillRect(x + w * 0.16, fy - h * 0.14, w * 0.05, h * 0.16); c.fillRect(x + w * 0.33, fy - h * 0.14, w * 0.05, h * 0.16);
+  c.fillRect(x + w * 0.05, fy - h * 0.08, w * 0.11, h * 0.1); c.fillRect(x + w * 0.38, fy - h * 0.08, w * 0.12, h * 0.1);
+  dune(0.6, 0.05, '#d9a86e', 0.3); dune(0.7, 0.07, '#e2b47c', 1.7); dune(0.84, 0.06, '#edc690', 2.9);
+  // palms by the oasis, on the right
+  const palm = (px, ph) => { c.strokeStyle = '#4a3523'; c.lineWidth = 2.2; c.beginPath(); c.moveTo(px, y + h * 0.74); c.quadraticCurveTo(px + 4, y + h * (0.74 - ph / 2), px + 2, y + h * (0.74 - ph)); c.stroke();
+    c.strokeStyle = '#2f5a2c'; c.lineWidth = 2.6; for (const a of [-2.6, -2, -1.2, -0.5, 0.2]) { c.beginPath(); c.moveTo(px + 2, y + h * (0.74 - ph)); c.quadraticCurveTo(px + 2 + Math.cos(a) * 10, y + h * (0.74 - ph) - 6, px + 2 + Math.cos(a) * 18, y + h * (0.74 - ph) + Math.abs(Math.sin(a)) * 3 + 6); c.stroke(); } };
+  palm(x + w * 0.78, 0.26); palm(x + w * 0.86, 0.33); palm(x + w * 0.93, 0.22);
+  c.fillStyle = 'rgba(80,150,170,0.75)'; c.beginPath(); c.ellipse(x + w * 0.86, y + h * 0.765, w * 0.09, h * 0.025, 0, 0, Math.PI * 2); c.fill();
+  // tyre tracks sweeping over the near dune, and a dust trail
+  c.strokeStyle = 'rgba(120,84,50,0.55)'; c.lineWidth = 2;
+  for (const d of [0, 7]) { c.beginPath(); c.moveTo(x + w * 0.02 + d, y + h); c.bezierCurveTo(x + w * 0.3 + d, y + h * 0.84, x + w * 0.42 + d, y + h * 0.8, x + w * 0.6 + d * 0.5, y + h * 0.72); c.stroke(); }
+  g = c.createRadialGradient(x + w * 0.62, y + h * 0.7, 2, x + w * 0.62, y + h * 0.7, w * 0.16); g.addColorStop(0, 'rgba(236,210,168,0.85)'); g.addColorStop(1, 'rgba(236,210,168,0)');
+  c.fillStyle = g; c.fillRect(x, y, w, h);
+  c.restore();
+}
+function drawRibbon(c, x, y, w, h, text) { // a red band across the picture's top-left corner
+  c.save(); KB.rr(c, x, y, w, h, 10); c.clip();
+  c.translate(x + 40, y + 40); c.rotate(-Math.PI / 4); c.fillStyle = '#D2342B'; c.fillRect(-120, -14, 240, 28);
+  c.fillStyle = '#fff'; c.font = '700 16px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 0, 1, 104);
+  c.restore();
+}
 function drawNewsBoard(force) {
   const B = built.newsBoard, now = Date.now();
   const items = NEWS.filter(n => !(n.from && now < n.from) && !(n.to && now >= n.to)).slice(0, 4);
@@ -611,11 +652,19 @@ function drawNewsBoard(force) {
   if (nb.mode === 'news') {
     c.fillStyle = '#D2342B'; c.fillRect(28, 26, 8, 40); c.fillStyle = '#E9E6DF'; c.font = '700 44px "Barlow Condensed", sans-serif'; c.fillText('NEWS', 48, 62);
     items.forEach((n, i) => {
-      const x = 28 + (i % 2) * 580, y = 104 + Math.floor(i / 2) * 146;
-      c.fillStyle = '#F2B233'; c.font = '700 32px "Barlow Condensed", sans-serif'; c.fillText(n.head, x, y + 26, 550);
-      c.fillStyle = '#C9D0D4'; c.font = '500 25px Barlow, sans-serif';
-      let line = '', ly = y + 62; for (const word of n.text.split(' ')) { const t = line ? line + ' ' + word : word; if (c.measureText(t).width > 550 && line) { c.fillText(line, x, ly); line = word; ly += 32; if (ly > y + 126) break; } else line = t; }
-      if (ly <= y + 126) c.fillText(line, x, ly);
+      let x = 28 + (i % 2) * 580, tw = 550; const y = 104 + Math.floor(i / 2) * 146;
+      if (n.img || n.art) { // a picture on the left (190 x 128), the words beside it
+        const im = newsImg(n.img);
+        if (im) { c.save(); KB.rr(c, x, y, 190, 128, 10); c.clip(); const k = Math.max(190 / im.width, 128 / im.height); c.drawImage(im, x + (190 - im.width * k) / 2, y + (128 - im.height * k) / 2, im.width * k, im.height * k); c.restore(); }
+        else if (n.art === 'desert') drawDesertArt(c, x, y, 190, 128);
+        if (n.ribbon) drawRibbon(c, x, y, 190, 128, n.ribbon);
+        x += 204; tw = 346;
+      }
+      c.fillStyle = '#F2B233'; c.font = '700 32px "Barlow Condensed", sans-serif'; c.fillText(n.head, x, y + 26, tw);
+      c.fillStyle = '#C9D0D4'; c.font = `500 ${n.img || n.art ? 23 : 25}px Barlow, sans-serif`;
+      const lh = n.img || n.art ? 28 : 32;
+      let line = '', ly = y + 58; for (const word of n.text.split(' ')) { const t = line ? line + ' ' + word : word; if (c.measureText(t).width > tw && line) { c.fillText(line, x, ly); line = word; ly += lh; if (ly > y + 130) break; } else line = t; }
+      if (ly <= y + 130) c.fillText(line, x, ly);
     });
     btn(1200, 24, 290, 100, 'Send feedback', true, () => { nb.mode = 'form'; nb.note = ''; }, 42);
     if (DISCORD_URL) btn(1200, 134, 378, 88, 'Join our Discord', false, openDiscord, 38);
