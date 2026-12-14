@@ -1507,7 +1507,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) { scenery.model.visible = App.scenery && !circuitModelShown(); scenery.real.visible = App.scenery && !CM.real; } placeSat(); } // placeSat shows or hides the trees
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '77';
+const GARAGE_VER = '78';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -1534,7 +1534,7 @@ function setPtWindow(on) {
 function setLook(look, opts) { // pit garage dressing: team garage or casino (host's choice in a hangout)
   opts = opts || {};
   if (!opts.fromHost && window.KBHang && KBHang.active() && !KBHang.isHost()) { toast('In a hangout, the host chooses the surroundings.'); refreshEnvUI(); return; }
-  App.garageLook = look === 'casino' || look === 'desert' ? look : 'team'; // desert: the rally bivouac (dev only for now, rally.js)
+  App.garageLook = look === 'casino' || look === 'desert' || look === 'lemans' ? look : 'team'; // desert: the rally bivouac; lemans: the Le Mans garage (both dev only for now)
   if (!opts.fromHost) store.set('garageLook', App.garageLook);
   if (window.KBGarage) KBGarage.setLook(App.garageLook);
   if (!opts.fromHost && window.KBHang && KBHang.active()) KBHang.publishEnv(App.env);
@@ -3260,9 +3260,9 @@ function drawXRPanel() {
   const inGarage = App.env === 'garage' && window.KBGarage && KBGarage.setAway;
   if (inGarage) {
     const aw = KBGarage.atPitwall(); btn(UIW - 232, y5, 200, aw ? '‹ Back to garage' : 'Pitwall ›', aw, () => setSpot(!aw));
-    if (window.KBRally && KBRally.on()) { // with the desert rally switched on, this button goes round all three looks
-      const L = App.garageLook, next = { team: 'casino', casino: 'desert', desert: 'team' }[L] || 'team';
-      btn(240, y5, 170, { team: 'Look: Team', casino: 'Look: Casino', desert: 'Look: Desert' }[L] || 'Look: Team', L !== 'team', () => setLook(next));
+    if (window.KBRally && (KBRally.on() || LeMans.on())) { // with the desert rally or Le Mans switched on, this button goes round the looks
+      const looks = ['team', 'casino'].concat(KBRally.on() ? ['desert'] : [], LeMans.on() ? ['lemans'] : []), L = App.garageLook, next = looks[(looks.indexOf(L) + 1) % looks.length];
+      btn(240, y5, 170, { team: 'Look: Team', casino: 'Look: Casino', desert: 'Look: Desert', lemans: 'Look: Le Mans' }[L] || 'Look: Team', L !== 'team', () => setLook(next));
     } else btn(240, y5, 170, 'Casino', App.garageLook === 'casino', () => setLook(App.garageLook === 'casino' ? 'team' : 'casino'));
     c.font = '500 16px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
     c.fillText('Your stream: sign in, play live, full screen,', 428, y5 + 26);
@@ -4440,7 +4440,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs PitSide Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '78'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '79'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
