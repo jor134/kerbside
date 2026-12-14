@@ -1,6 +1,6 @@
 // Pitside service worker: keeps an offline copy of the app shell and satellite tiles.
 // The page itself is always fetched fresh when online, so a stale copy can't break a new version.
-const CACHE = 'kerbside-v313';
+const CACHE = 'kerbside-v314';
 const TILES = 'kerbside-tiles';
 const TILE_HOSTS = ['server.arcgisonline.com', 'api.maptiler.com', 'raw.githubusercontent.com'];
 const SHELL = ['manifest.webmanifest', 'boot.js?v=5', 'unlock.js?v=12', 'engine.js?v=5', 'sfx/engine_f1.mp3', 'sfx/engine_rally.mp3?v=1', 'icon-192.png', 'icon-512.png', 'models/f1/car.glb', 'models/f1/car_mini.glb',
@@ -41,6 +41,7 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.origin === location.origin && /\.html?$/.test(url.pathname)) return; // never serve pages cache-first
+  if (url.origin === location.origin && url.pathname.startsWith('/media/')) return; // videos stream straight from the network (range requests)
   e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(r => {
     if (r.ok && !r.redirected && (url.origin === location.origin || url.hostname.includes('fonts.g') || url.hostname === 'cdnjs.cloudflare.com')) {
       const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy));

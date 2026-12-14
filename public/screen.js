@@ -531,8 +531,26 @@
     return false;
   }
   let lastSig = '', lastKbSig = '';
+  // before anyone puts something on: the You Can't Hide trailer plays, muted and looping (the garage music carries on).
+  // It only runs while you're in the garage with nothing on the screen, so it costs nothing in races or at the table.
+  const AT = { v: null, tex: null };
+  function attract() {
+    const want = !S.s && !S.err && App.env === 'garage' && !(window.KBDrive && KBDrive.active);
+    if (want) {
+      if (!AT.v) {
+        const v = AT.v = document.createElement('video');
+        v.muted = true; v.loop = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; v.style.display = 'none';
+        v.src = 'media/ych-trailer.mp4?v=1'; document.body.appendChild(v);
+        AT.tex = new THREE.VideoTexture(v);
+        v.addEventListener('playing', () => { if (!S.s && !S.err) { scrMat.map = AT.tex; scrMat.needsUpdate = true; } });
+      }
+      if (AT.v.paused) { const p = AT.v.play(); if (p && p.catch) p.catch(() => {}); }
+    } else if (AT.v && !AT.v.paused) AT.v.pause();
+    if (!want && scrMat.map === AT.tex) { scrMat.map = idleTex; scrMat.needsUpdate = true; }
+  }
   function frame() {
     attach(); if (!S.mesh) return;
+    attract();
     applySound();
     let hv = -1, kv = -1, onScreen = null;
     if (renderer.xr.isPresenting) for (const c of KB.controllers) {
