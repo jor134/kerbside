@@ -1,4 +1,4 @@
-# Builds the Meta Quest app (APK) for PitSide with Meta's Bubblewrap fork (adapted from You Can't Hide).
+# Builds the Meta Quest app (APK) for Pitside with Meta's Bubblewrap fork (adapted from You Can't Hide).
 # The app is a thin wrapper that opens the pitside Worker's site in the headset, so most updates need no new APK:
 # rebuild only when android/twa-manifest.json changes (bump appVersionCode and appVersion there first).
 # Needs two repository secrets (Settings > Secrets and variables > Actions):

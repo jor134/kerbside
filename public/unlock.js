@@ -74,7 +74,7 @@ window.KBUnlock = (() => {
     if (restored) { keep('pending:' + devId()); window.KBLog && KBLog('unlock: restored a purchase started before the app closed'); }
     put('ps_pending', '');
     await refresh();
-    if (restored && U.owned) toastU('Welcome back! Your PitSide Pass is unlocked on this headset: racing and the room screen. Thanks!');
+    if (restored && U.owned) toastU('Welcome back! Your Pitside Pass is unlocked on this headset: racing and the room screen. Thanks!');
     setInterval(async () => { if (U.store && !U.owned && !document.hidden) { if (U.svc && !/^\d{5,25}$/.test(U.uid) && U.devicePurchase == null) await askMeta(); refresh(); } }, 30000); // a purchase Meta was slow to confirm shows up without a restart
   })();
   // may this player start the screen? (the room has the final say)
@@ -90,10 +90,10 @@ window.KBUnlock = (() => {
   U.buy = async () => {
     if (U.devicePurchase && !U.owned) { // already bought: don't charge again, just ask Meta again and say what it said
       await refresh();
-      toastU(U.owned ? 'PitSide Pass unlocked: racing and the room screen are yours. Thanks!' : 'Your purchase is on this headset, but Meta’s server hasn’t confirmed it yet (' + (U.check || U.err || 'no answer') + '). Send this to brecciastudiogames@gmail.com if it lasts.');
+      toastU(U.owned ? 'Pitside Pass unlocked: racing and the room screen are yours. Thanks!' : 'Your purchase is on this headset, but Meta’s server hasn’t confirmed it yet (' + (U.check || U.err || 'no answer') + '). Send this to brecciastudiogames@gmail.com if it lasts.');
       return U.owned;
     }
-    if (!U.svc || typeof PaymentRequest !== 'function') { toastU('Buying PitSide Pass works in the PitSide app from the Meta Horizon Store.'); return false; }
+    if (!U.svc || typeof PaymentRequest !== 'function') { toastU('Buying Pitside Pass works in the Pitside app from the Meta Horizon Store.'); return false; }
     try {
       const req = new PaymentRequest([{ supportedMethods: BILLING, data: { sku: SKU } }], { total: { label: 'Total', amount: { currency: 'USD', value: '0' } } }); // Meta sets the price
       put('ps_pending', String(Date.now())); // if the app is closed while Meta's store takes the payment, the next launch finds this
@@ -108,7 +108,7 @@ window.KBUnlock = (() => {
     }
     { const had = U.token; await readPurchase(); if (!U.token && had) U.token = had; }
     for (let i = 0; i < 6 && !U.owned; i++) { await refresh(); if (!U.owned) await new Promise(r => setTimeout(r, 2500)); } // Meta can take a few seconds to record it
-    if (U.owned) { toastU('PitSide Pass unlocked: racing and the room screen are yours. Thanks!'); return true; }
+    if (U.owned) { toastU('Pitside Pass unlocked: racing and the room screen are yours. Thanks!'); return true; }
     toastU(U.uid ? 'Meta hasn’t confirmed the purchase yet. Try again in a minute.' : 'Purchase made, but the app can’t see your Meta account yet, so it can’t confirm it. It will unlock once that’s sorted; you won’t be charged twice.'); return false;
   };
   // the room said no: why, and what to do
@@ -116,7 +116,7 @@ window.KBUnlock = (() => {
     const msg = why === 'busy' ? 'The room browser is at its limit for today. Links and screen sharing still work; try the browser again tomorrow.'
       : why === 'cap' ? 'That’s 3 hours of the room browser today. Links and screen sharing still work; the browser is back tomorrow.'
       : why === 'trial-over' ? 'Your free session of the room screen is over. Unlock it for ' + U.price + ' from the menu (Unlock on the Screen row).'
-        : 'The room screen is part of PitSide Pass (' + U.price + '): Unlock on the Screen row of the menu.';
+        : 'The room screen is part of Pitside Pass (' + U.price + '): Unlock on the Screen row of the menu.';
     const dbg = window.KB && KB.App && KB.App.debug;
     window.KBLog && KBLog('unlock refused (' + why + '): ' + U.status());
     toastU(dbg ? msg + '\n[debug] ' + U.status() : msg); refresh();
@@ -125,17 +125,17 @@ window.KBUnlock = (() => {
   // "Already paid? Restore": for buyers whose purchase the app never heard about (bought before the automatic restore,
   // or from the store page). Takes the player's word for it until Meta's purchase list works again.
   U.restore = async () => {
-    if (U.devicePurchase === false) { toastU('Meta says this account hasn’t bought PitSide Pass yet. Unlock is on the Screen row.'); return false; } // Meta's list works: it decides
+    if (U.devicePurchase === false) { toastU('Meta says this account hasn’t bought Pitside Pass yet. Unlock is on the Screen row.'); return false; } // Meta's list works: it decides
     keep(U.token || 'restore:' + devId()); window.KBLog && KBLog('unlock: restore pressed');
     await refresh();
-    toastU(U.owned ? 'PitSide Pass restored on this headset: racing and the room screen are yours. Thanks for buying it!' : 'Couldn’t restore right now (' + (U.err || U.check || 'no answer') + '). Check your connection, or email brecciastudiogames@gmail.com.');
+    toastU(U.owned ? 'Pitside Pass restored on this headset: racing and the room screen are yours. Thanks for buying it!' : 'Couldn’t restore right now (' + (U.err || U.check || 'no answer') + '). Check your connection, or email brecciastudiogames@gmail.com.');
     return U.owned;
   };
   // creator code typed on the room keyboard as dev:CODE (Type a link): unlocks this headset for testing
   U.devCode = async code => {
     if (/^le ?mans\b/i.test(code)) { const L = window.KBLeMans; if (!L) return; const want = !/off$/i.test(code.trim()); if (L.on() !== want) L.toggle(); const on = L.on(); window.KBLog && KBLog('Le Mans ' + (on ? 'on' : 'off')); toastU(on ? 'Le Mans on for this headset: it’s in the car’s circuit list.' : 'Le Mans off for this headset.'); window.KB && KB.desertChanged && KB.desertChanged(); return; } // Le Mans, still in the making
     if (/^dess?ert\b/i.test(code)) { const R = window.KBRally; if (!R) { toastU('The desert rally isn’t loaded yet. Try again in a moment.'); return; } const want = !/off$/i.test(code.trim()); if (R.on() !== want) R.toggle(); const on = R.on(); window.KBLog && KBLog('desert rally ' + (on ? 'on' : 'off')); toastU(on ? 'Desert rally on for this headset: the Desert look in the menu, and the desert stage in the car’s circuit list.' : 'Desert rally off for this headset.'); window.KB && KB.desertChanged && KB.desertChanged(); return; } // the desert rally, still in the making: only on headsets that ask for it
-    if (/^off$/i.test(code)) { U.dev = ''; put('ps_dev', ''); await refresh(); toastU('Creator unlock off: this headset sees PitSide Pass like a buyer does.'); return; }
+    if (/^off$/i.test(code)) { U.dev = ''; put('ps_dev', ''); await refresh(); toastU('Creator unlock off: this headset sees Pitside Pass like a buyer does.'); return; }
     try { const j = await api('/api/unlock', { code }); if (j.dev) { U.dev = j.dev; put('ps_dev', j.dev); await refresh(); toastU('Creator unlock on for this headset.'); } }
     catch (e) { toastU('Creator code not accepted (' + e.message + ').'); }
   };

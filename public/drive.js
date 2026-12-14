@@ -1,4 +1,4 @@
-// PitSide drive mode. Loaded on demand by index.html, so the viewer stays light.
+// Pitside drive mode. Loaded on demand by index.html, so the viewer stays light.
 // Race on the loaded circuit: time trial, the real field's fastest laps as ghosts,
 // computer rivals, or friends online with a room code. Works on iPad and in the Quest 3 headset.
 (function () {
@@ -1806,7 +1806,7 @@ function raceFriends() {
   UI.refresh();
 }
 // A friend in your hangout set up a race: join it, unless you're in the middle of a race of your own.
-// PitSide Pass (the add-on, SKU room_screen): when window.KB_RACE_PAID is on (index.html), every race needs it: solo against
+// Pitside Pass (the add-on, SKU room_screen): when window.KB_RACE_PAID is on (index.html), every race needs it: solo against
 // bots, time trials and races with friends, as host or guest. Checked at each way in, while the tap that asked is still live,
 // so Meta's purchase window can open straight away.
 // Montreal (circuit 23) is free to race solo for everyone: against bots or a time trial, never with friends (or a free
@@ -1816,8 +1816,8 @@ const freeSolo = ck => String(ck) === String(FREE_SOLO_CIRCUIT);
 function needRacePass(free) {
   if (free || !window.KB_RACE_PAID || Date.now() < (window.KB_RACE_FREE_UNTIL || 0)) return false;
   const U = window.KBUnlock; if (!U || (U.unlocked && U.unlocked()) || U.devicePurchase) return false; // a purchase Meta's window took counts for racing even before Meta's server confirms it
-  toast('Racing is part of PitSide Pass' + (U.price ? ' (' + U.price + ')' : '') + ', with the room screen. Montreal is free to race on your own. Opening the store…', 7000);
-  if (U.buy) U.buy().then(ok => { if (ok) toast('Thanks! PitSide Pass is unlocked: racing and the room screen are yours.', 6000); }).catch(() => {});
+  toast('Racing is part of Pitside Pass' + (U.price ? ' (' + U.price + ')' : '') + ', with the room screen. Montreal is free to race on your own. Opening the store…', 7000);
+  if (U.buy) U.buy().then(ok => { if (ok) toast('Thanks! Pitside Pass is unlocked: racing and the room screen are yours.', 6000); }).catch(() => {});
   return true;
 }
 function joinFriends(code, from) {

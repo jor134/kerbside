@@ -409,7 +409,7 @@ for mi, lst in by_mat.items():
                       'extras': dict({'q': q} if q else {}, **({'uvq': uq} if uq else {}), uvNorm=unorm)})
     meshes.append({'name': name, 'primitives': prims}); nodes.append({'name': name, 'mesh': len(meshes) - 1})
 while len(bin_) % 4: bin_.append(0)
-credit = dict(j['asset'].get('extras', {}), changes='simplified for PitSide: some detail left out, textures resized and recompressed')
+credit = dict(j['asset'].get('extras', {}), changes='simplified for Pitside: some detail left out, textures resized and recompressed')
 g = {'asset': {'version': '2.0', 'generator': 'kerbside tools/circuit_model.py', 'extras': credit}, 'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}], 'nodes': nodes, 'meshes': meshes,
      'materials': materials, 'textures': [{'source': i, 'sampler': 0} for i in range(len(images))], 'samplers': [{'magFilter': 9729, 'minFilter': 9987, 'wrapS': 10497, 'wrapT': 10497}],
      'images': images, 'accessors': accs, 'bufferViews': views, 'buffers': [{'byteLength': len(bin_)}]}

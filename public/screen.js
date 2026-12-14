@@ -467,7 +467,7 @@
   }
   async function playCopied() {
     try { const t = await navigator.clipboard.readText(); if (t && /^https?:\/\//i.test(t.trim())) return playLink(t); toast('Copy a stream link first (in the browser, before entering the headset), then pinch Play copied link.', 6000); }
-    catch (e) { toast('This browser didn’t let PitSide read the clipboard. Use Play a link in Watch with friends instead.', 6000); }
+    catch (e) { toast('This browser didn’t let Pitside read the clipboard. Use Play a link in Watch with friends instead.', 6000); }
   }
   /* typing a link from the headset menu or under the screen: the headset's own keyboard */
   function typeLink() { if (!canUse()) return;
@@ -477,7 +477,7 @@
   function closeLink() { S.linkMode = false; S.kbOpen = false; S.field = ''; drawKb(); }
   async function pasteField() {
     try { const t = await navigator.clipboard.readText(); if (t) { S.field = t.trim(); drawKb(); } else toast('Nothing has been copied yet.', 4000); }
-    catch (e) { toast('This browser didn’t let PitSide read what you copied. Type the link instead.', 5000); }
+    catch (e) { toast('This browser didn’t let Pitside read what you copied. Type the link instead.', 5000); }
   }
   async function pasteLink() { if (!canUse()) return;
     if (S.lock) { toast('The screen is locked. Unlock it under the screen first.', 4000); return; }
@@ -485,7 +485,7 @@
       const t = (await navigator.clipboard.readText() || '').trim();
       if (/^https?:\/\//i.test(t)) { playLink(t); toast('Playing the copied link on the room screen.', 4000); return; }
       toast(t ? 'What you copied isn’t a web link. Choose Type a link instead.' : 'Nothing has been copied yet. Copy the stream link first, or choose Type a link.', 6000);
-    } catch (e) { toast('This browser didn’t let PitSide read what you copied. Choose Type a link instead.', 6000); }
+    } catch (e) { toast('This browser didn’t let Pitside read what you copied. Choose Type a link instead.', 6000); }
   }
   function stop() { if (!canUse()) return; if (window.KBHang && KBHang.sharing()) KBHang.stopShare(); sendScreen({ a: 'stop' }); }
   async function share() { if (!canUse()) return;

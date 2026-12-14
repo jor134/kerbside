@@ -1,4 +1,4 @@
-// PitSide store app boot: a plain script (no three.js) that runs before the app loads. The packaged app must go straight
+// Pitside store app boot: a plain script (no three.js) that runs before the app loads. The packaged app must go straight
 // into the headset and show head-tracked graphics within 4 s (VRC.Quest.Performance.3), but three.js and the app take
 // longer than that to download on a first launch. So, when opened as the store app (?app=1, the APK's start address), this
 // asks for the mixed-reality session at once and draws a small "loading" card fixed in the room with raw WebGL; the app
@@ -6,7 +6,7 @@
 // happens here: the page works as before, with its own Enter mixed reality button.
 // (Adapted from You Can't Hide's js/store/boot.js.)
 (function () {
-  // PitSide runs on Meta Quest headsets only: anything else gets a page saying so (the Worker refuses its rooms and data too)
+  // Pitside runs on Meta Quest headsets only: anything else gets a page saying so (the Worker refuses its rooms and data too)
   if (!/OculusBrowser|Quest|Oculus|Horizon/i.test(navigator.userAgent) && !/(?:^|; )ps_devweb=1/.test(document.cookie)) { location.replace('/quest-only.html'); return; } // dev mode (/dev) lets a phone or desktop in
   var Q = new URLSearchParams(location.search), store = Q.get('app') === '1';
   var B = window.__boot = { store: store, session: null, taken: false, failed: '', listeners: [], mode: 'immersive-ar' }; // mixed reality (passthrough): My room and the TV window need it

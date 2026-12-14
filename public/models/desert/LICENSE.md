@@ -1,7 +1,7 @@
 # Desert rally models
 
 All from Sketchfab, licensed CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
-Changes for PitSide: turned and scaled to real size, every part's transform baked in, sponsor logos painted out and
+Changes for Pitside: turned and scaled to real size, every part's transform baked in, sponsor logos painted out and
 PITSIDE decals painted on, textures resized and recompressed, the bigger ones simplified, and a lighter copy (.lod.glb)
 for other players' and bots' vehicles (tools/rally_vehicle.py). Each .glb keeps its credit in asset.extras.
 

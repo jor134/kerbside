@@ -1,4 +1,4 @@
-# Desert rally terrain for PitSide (public/models/desert/dunes.bin and sand*.jpg, read by public/rally.js).
+# Desert rally terrain for Pitside (public/models/desert/dunes.bin and sand*.jpg, read by public/rally.js).
 # The "Sand Dunes" model (Helindu, Sketchfab, CC BY 4.0) is a 10 x 10 unit height field of half a million triangles; it is
 # resampled to a 257 x 257 grid of heights (16-bit), which the game stretches over 4 km with dunes up to 70 m high, and
 # its sand colour and ripple (normal) textures are kept as tiling JPEGs.

@@ -1,4 +1,4 @@
-// PitSide hangout: watch together with friends, with voice chat. Loaded on demand by index.html.
+// Pitside hangout: watch together with friends, with voice chat. Loaded on demand by index.html.
 // Everyone sees the same race around their own table; people show up as avatars where they stand
 // (headset) or in a seat (iPad and phone). Voice goes device to device, through TURN when needed.
 (function () {
@@ -89,7 +89,7 @@ function toggleBlock(p) {
 }
 function report(p, why) {
   send({ t: 'report', who: p.id, why: String(why || '').slice(0, 300) });
-  toast('Thanks. Your report on ' + p.name + ' was sent to the PitSide team. You can also block them.', 6000);
+  toast('Thanks. Your report on ' + p.name + ' was sent to the Pitside team. You can also block them.', 6000);
 }
 function removeFromRoom(p) { if (isHost()) send({ t: 'kick', who: p.id }); }
 const screenForMe = s => (s && isBlockedId(s.by) ? null : s); // a blocked person's screen shows as empty for you
@@ -222,7 +222,7 @@ async function enableMic() {
   // "granted" here is the website's permission. If the request still hangs, it's the app's own Android permission that's
   // missing, and the Quest won't show that prompt inside VR: it's switched on in the Quest's settings instead.
   const slow = setTimeout(() => { if (!H.mic) toast(perm === 'granted'
-    ? 'The microphone is still blocked for the PitSide app. In the Quest’s Settings, open Privacy & safety > App permissions > Microphone, switch PitSide on, then reopen PitSide.'
+    ? 'The microphone is still blocked for the Pitside app. In the Quest’s Settings, open Privacy & safety > App permissions > Microphone, switch Pitside on, then reopen Pitside.'
     : 'The Quest can’t show the microphone prompt inside the app. Open pitside.jor134.workers.dev/mic.html in the Quest browser once and allow it there; voice then works here.', 20000); }, 7000);
   await startMic(); clearTimeout(slow);
   window.KBLog && KBLog('mic: ' + (H.mic ? 'on' : 'not available: ' + (H.micErr || '?') + (H.micErrName ? ' (' + H.micErrName + ')' : '')));
@@ -777,7 +777,7 @@ const UI = {
       h += `<p class="sub" style="margin-top:8px"><b style="color:var(--chalk)">Room screen</b> (garage wall)${H.screenLock ? ' 🔒 locked' : ''}${scr ? ' · ' + (scr.mode === 'share' ? escapeHtml(scr.name || 'A friend') + ' is sharing a tab' : scr.mode === 'browser' ? 'the room browser is open' : 'playing a link from ' + escapeHtml(scr.name || 'a friend')) : ': nothing on'}</p>`;
       h += `<div class="row">${scr && scr.mode === 'browser' ? '<button class="b on" data-act="usebrowser">Use the browser</button>' : '<button class="b" data-act="browser">Open browser</button>'}${sc && sc.canShare() ? `<button class="b ${H.share ? 'on' : ''}" data-act="share">${H.share ? 'Stop sharing' : 'Share a tab'}</button>` : ''}</div>`;
       h += `<div class="row"><button class="b" data-act="link">Play a link</button>${scr ? '<button class="b" data-act="scrstop">Stop the screen</button>' : ''}<button class="b ${H.screenLock ? 'on' : ''}" data-act="scrlock">${H.screenLock ? '🔓 Unlock' : '🔒 Lock'}</button></div>`;
-      if (scr && scr.mode === 'browser' && sc && sc.failed()) h += `<div class="row"><button class="b" data-act="testlink">Test the browser link</button></div><p class="sub">Opens the cloud browser on its own in a new tab. If it works there, the problem is in PitSide; if it doesn’t, it’s the Hyperbeam session or key.</p>`;
+      if (scr && scr.mode === 'browser' && sc && sc.failed()) h += `<div class="row"><button class="b" data-act="testlink">Test the browser link</button></div><p class="sub">Opens the cloud browser on its own in a new tab. If it works there, the problem is in Pitside; if it doesn’t, it’s the Hyperbeam session or key.</p>`;
       if (!isHost()) h += `<label class="chk"><input type="checkbox" data-act="follow" ${me.follow ? 'checked' : ''}> Follow what the host watches</label>`;
     }
     h += `<p class="sub" style="margin-top:8px">Hangout build ${HANG_BUILD}</p>`;
@@ -807,7 +807,7 @@ const UI = {
       const p = peerById(+b.dataset.p); if (!p) return;
       if (a === 'block') toggleBlock(p);
       else if (a === 'kick') { if (confirm('Remove ' + p.name + ' from the room? They can’t rejoin this room until it empties.')) removeFromRoom(p); }
-      else { const why = prompt('Report ' + p.name + ' to the PitSide team. What happened? (harassment, inappropriate name, pirated stream, something else)', ''); if (why !== null) report(p, why || 'no details'); }
+      else { const why = prompt('Report ' + p.name + ' to the Pitside team. What happened? (harassment, inappropriate name, pirated stream, something else)', ''); if (why !== null) report(p, why || 'no details'); }
     }
     else if (a === 'leave') leave();
     else if (a === 'sound') unlockAudio();
@@ -815,7 +815,7 @@ const UI = {
     else if (a === 'invite') {
       const link = inviteLink(); if (!link) return;
       try {
-        if (navigator.share) { await navigator.share({ title: 'PitSide', text: 'Watch the race with me in room ' + H.code, url: link }); return; }
+        if (navigator.share) { await navigator.share({ title: 'Pitside', text: 'Watch the race with me in room ' + H.code, url: link }); return; }
         await navigator.clipboard.writeText(link); toast('Invite link copied. It includes your relay key.');
       } catch (e) { if (e && e.name !== 'AbortError') prompt('Copy this invite link:', link); }
     }
@@ -873,7 +873,7 @@ async function api(op, body) {
   catch (e) { return { error: 'Offline' }; }
 }
 // Delete my data (Rooms & friends page): the server deletes this headset's friends account, play stats, poker chip record and
-// free-session record; then everything PitSide keeps on the headset is cleared and the app restarts as new.
+// free-session record; then everything Pitside keeps on the headset is cleared and the app restarts as new.
 SO.deleteAll = async () => {
   const r = KB.relayInfo(); if (!r) { toast('Can’t reach the server. Try again when you’re online.', 5000); return; }
   try {
@@ -882,7 +882,7 @@ SO.deleteAll = async () => {
     const U = window.KBUnlock || {}, res = await fetch(`${r.base}/api/delete-my-data?key=${encodeURIComponent(r.key)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ k: SO.key, pid, uid: U.uid || '', token: U.token || '' }) });
     const j = await res.json(); if (!j.ok) throw new Error('not ok');
     try { localStorage.clear(); } catch (e) { }
-    toast('Your PitSide data is deleted. Restarting…', 4000); setTimeout(() => location.reload(), 2500);
+    toast('Your Pitside data is deleted. Restarting…', 4000); setTimeout(() => location.reload(), 2500);
   } catch (e) { toast('Couldn’t delete right now. Try again, or email brecciastudiogames@gmail.com.', 7000); }
 };
 H.roomOpen = false;

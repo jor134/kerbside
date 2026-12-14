@@ -1,4 +1,4 @@
-"""The hypercars (Le Mans prototypes) for PitSide's Hypercar class, from their Sketchfab originals (CC BY 4.0), made with
+"""The hypercars (Le Mans prototypes) for Pitside's Hypercar class, from their Sketchfab originals (CC BY 4.0), made with
 rally_vehicle.py like the rally vehicles: each one's own steering wheel taken out (the game puts its race wheel in its
 place), the sponsors' and makers' logos painted out, the motion-blur copies of the rims and duplicate parts left out, the road wheels split out to spin and steer,
 a full copy for your own car and a light one for the rest of the field.

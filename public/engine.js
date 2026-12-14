@@ -1,4 +1,4 @@
-/* Race-car engine sound, shared by every part of PitSide: the recorded F1 loop (sfx/engine_f1.mp3, the same recording as
+/* Race-car engine sound, shared by every part of Pitside: the recorded F1 loop (sfx/engine_f1.mp3, the same recording as
    You Can't Hide's Grand Prix map; see sfx/CREDITS.md). Three users:
    - your own car when you drive (KBEngine.player: in your head, pitch from the revs, louder on the throttle)
    - the cars around you: bots and friends when you drive, the live field going past the garage on the straight, and the

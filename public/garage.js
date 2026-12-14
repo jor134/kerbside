@@ -1,4 +1,4 @@
-// PitSide pit garage: a fully virtual team garage built around the circuit table, with the pit lane,
+// Pitside pit garage: a fully virtual team garage built around the circuit table, with the pit lane,
 // track and a grandstand out of the open front, and a pitwall stand across the pit lane you can jump to.
 // Full-size cars drive down the straight and through the pit lane from the live or replay data, and the
 // garage and pitwall screens show timing, the track map, weather and live camera views.
@@ -565,7 +565,7 @@ const NT = s => Date.parse(s);
 const NEWS = [
   { to: NT('2027-03-31T00:00:00-04:00'), art: 'desert', ribbon: 'COMING SOON', head: 'DESERT RALLY: COMING SOON', text: 'Car, truck, buggy or bike over the dunes, through an oasis and an old fort. With its own garage.' },
   { to: NT('2027-01-15T00:00:00-05:00'), head: 'PITSIDE IS OUT NOW', text: 'Thanks for playing! It’s launch week: fixes and improvements are already on the way.' },
-  { to: NT('2027-06-30T00:00:00-04:00'), head: 'MONTREAL IS FREE TO RACE', text: 'Race Circuit Gilles Villeneuve on your own any time, against bots or the clock. Every other circuit comes with PitSide Pass.' },
+  { to: NT('2027-06-30T00:00:00-04:00'), head: 'MONTREAL IS FREE TO RACE', text: 'Race Circuit Gilles Villeneuve on your own any time, against bots or the clock. Every other circuit comes with Pitside Pass.' },
   { to: NT('2027-02-28T00:00:00-05:00'), head: 'TRY THE SCREEN BROWSER FREE', text: 'The room screen’s web browser is free to try for 15 minutes. The full paid unlock is coming soon.' },
   { to: NT('2027-03-31T00:00:00-04:00'), head: 'PLEASE LEAVE A REVIEW', text: 'A review in the Meta Horizon Store helps more than you’d think. Every one gets read.' },
   { to: NT('2027-01-31T00:00:00-05:00'), head: 'JUST ADDED', text: 'Bot levels (Beginner, Amateur, Pro), optional wheelspin and lock-ups, and get-in-your-car race starts.' },
@@ -576,13 +576,13 @@ const NEWS = [
 const DISCORD_URL = 'https://discord.gg/qZMVJyF8vQ';
 function openDiscord() {
   let w = null; try { w = window.open(DISCORD_URL, '_blank'); if (w) w.opener = null; } catch (e) { }
-  KB.toast(w ? 'Discord is opening in its own window: PitSide keeps running.' : 'Open ' + DISCORD_URL.replace(/^https?:\/\//, '') + ' on your phone.', 6000);
+  KB.toast(w ? 'Discord is opening in its own window: Pitside keeps running.' : 'Open ' + DISCORD_URL.replace(/^https?:\/\//, '') + ' on your phone.', 6000);
 }
-// PitSide's page in the Meta Horizon Store, where players can leave a review
+// Pitside's page in the Meta Horizon Store, where players can leave a review
 const STORE_URL = 'https://www.meta.com/experiences/1783711359818317/';
 function openStore() {
   let w = null; try { w = window.open(STORE_URL, '_blank'); if (w) w.opener = null; } catch (e) { }
-  KB.toast(w ? 'The PitSide store page is opening in its own window. Thanks for leaving a review!' : 'Search PitSide in the Meta Horizon Store to leave a review. Thanks!', 6000);
+  KB.toast(w ? 'The Pitside store page is opening in its own window. Thanks for leaving a review!' : 'Search Pitside in the Meta Horizon Store to leave a review. Thanks!', 6000);
 }
 const NBW = 1600, NBH = 400, NB_ROWS = ['QWERTYUIOP', 'ASDFGHJKL\'', 'ZXCVBNM,.?'];
 const nb = { mode: 'news', topic: 'idea', text: '', hover: null, sending: false, note: '' };
@@ -674,9 +674,9 @@ function drawNewsBoard(force) {
     });
     btn(1200, 24, 290, 100, 'Send feedback', true, () => { nb.mode = 'form'; nb.note = ''; }, 42);
     if (DISCORD_URL) btn(1200, 134, 378, 88, 'Join our Discord', false, openDiscord, 38);
-    btn(1200, 232, 378, 88, '★ Review PitSide', false, openStore, 38);
+    btn(1200, 232, 378, 88, '★ Review Pitside', false, openStore, 38);
     c.fillStyle = '#94A1A8'; c.font = '500 23px Barlow, sans-serif'; c.textAlign = 'center';
-    c.fillText('Enjoying PitSide? A store review helps a lot.', 1389, 362, 380); c.textAlign = 'left';
+    c.fillText('Enjoying Pitside? A store review helps a lot.', 1389, 362, 380); c.textAlign = 'left';
   } else {
     [['bug', 'Bug'], ['idea', 'Idea'], ['request', 'Request'], ['other', 'Other']].forEach(([k, l], i) => btn(24 + i * 170, 20, 158, 62, l, nb.topic === k, () => { nb.topic = k; }, 34));
     btn(1196, 20, 186, 62, nb.sending ? 'Sending…' : 'Send', nb.text.trim().length >= 3, sendFeedback, 36);

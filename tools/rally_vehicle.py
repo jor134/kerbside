@@ -1,4 +1,4 @@
-# Desert rally vehicles for PitSide (public/models/desert/*.glb, read by public/rally.js).
+# Desert rally vehicles for Pitside (public/models/desert/*.glb, read by public/rally.js).
 # Takes a Sketchfab GLB and writes a lean one the game reads without a loader:
 # - every node's transform baked in, one mesh per material (positions, normals, uvs, indices), KHR_texture_transform baked into the uvs
 # - turned so the nose points +z and up is +y, scaled to the vehicle's real length, centred, wheels on y = 0

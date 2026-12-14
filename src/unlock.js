@@ -1,4 +1,4 @@
-// PitSide's paid unlock: the room screen (the cloud browser, stream links and screen sharing).
+// Pitside's paid unlock: the room screen (the cloud browser, stream links and screen sharing).
 //
 // Who owns it is decided here, never on the headset. The app sends the Meta user id it gets from Meta's Digital Goods
 // service; /api/screen-pass asks Meta (verify_entitlement, with the app secret META_APP_SECRET, a Worker secret) whether

@@ -1,7 +1,7 @@
 # Circuit models
 
 All by Dave Love (https://sketchfab.com/Tyler_Dave) unless marked, licensed CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
-Changes for PitSide: a few pieces left out (seats, placeholder and shadow pieces, some flags), sponsor boards repainted
+Changes for Pitside: a few pieces left out (seats, placeholder and shadow pieces, some flags), sponsor boards repainted
 as PITSIDE boards, textures resized and recompressed, geometry stored more compactly and split into parts
 (tools/circuit_model.py, tools/glb_split.py). Each .glb keeps its source link in asset.extras.
 

@@ -1,4 +1,4 @@
-// PitSide relay: holds one connection to F1 live timing and fans it out to viewers.
+// Pitside relay: holds one connection to F1 live timing and fans it out to viewers.
 // Also keeps a shared store of circuit outlines, so every device can draw the track during a live session.
 import { DurableObject } from 'cloudflare:workers';
 import { weatherRequest, weatherRun } from './forecast-worker.js';
@@ -23,7 +23,7 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers
 async function videoProxy(request, url) {
   let target; try { target = new URL(url.searchParams.get('u') || ''); } catch (e) { return new Response('Bad address', { status: 400, headers: CORS }); }
   if (!/^https?:$/.test(target.protocol)) return new Response('Bad address', { status: 400, headers: CORS });
-  const h = new Headers({ 'User-Agent': 'Mozilla/5.0 (PitSide room screen)' });
+  const h = new Headers({ 'User-Agent': 'Mozilla/5.0 (Pitside room screen)' });
   const range = request.headers.get('Range'); if (range) h.set('Range', range);
   let r; try { r = await fetch(target.toString(), { headers: h, redirect: 'follow' }); } catch (e) { return new Response('Couldn’t reach that address', { status: 502, headers: CORS }); }
   const ct = (r.headers.get('content-type') || '').toLowerCase();
@@ -61,7 +61,7 @@ async function cornerList(url, env, ctx) {
   const errs = [], y0 = new Date().getUTCFullYear();
   for (let y = y0; y >= y0 - 4; y--) {
     try {
-      const r = await fetch(`https://api.multiviewer.app/api/v1/circuits/${ck}/${y}`, { headers: { accept: 'application/json', 'user-agent': 'PitSide/1.0 (brecciastudiogames@gmail.com)' } });
+      const r = await fetch(`https://api.multiviewer.app/api/v1/circuits/${ck}/${y}`, { headers: { accept: 'application/json', 'user-agent': 'Pitside/1.0 (brecciastudiogames@gmail.com)' } });
       if (!r.ok) { errs.push(y + ' ' + r.status); continue; }
       const d = await r.json(), cs = (d.corners || []).map(c => ({ n: c.number, l: c.letter || '', x: c.trackPosition.x / 10, y: c.trackPosition.y / 10 }));
       if (!cs.length) { errs.push(y + ' none'); continue; }
@@ -84,7 +84,7 @@ async function osmShapes(request, url, env, ctx) {
   for (const ep of OVERPASS) {
     const host = new URL(ep).host;
     try {
-      const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'content-type': 'application/x-www-form-urlencoded', 'accept': 'application/json', 'user-agent': 'PitSide/1.0 (+https://pitside.jor134.workers.dev; brecciastudiogames@gmail.com)' } });
+      const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'content-type': 'application/x-www-form-urlencoded', 'accept': 'application/json', 'user-agent': 'Pitside/1.0 (+https://pitside.jor134.workers.dev; brecciastudiogames@gmail.com)' } });
       if (r.ok) { const t = await r.text(); try { data = JSON.parse(t); break; } catch (e) { errs.push(host + ' not JSON'); continue; } }
       errs.push(host + ' ' + r.status);
     } catch (e) { errs.push(host + ' ' + String(e && e.message || e).slice(0, 40)); }
@@ -113,7 +113,7 @@ async function reportsPage(env, url) {
   if (!env.CREATOR_CODE || url.searchParams.get('code') !== String(env.CREATOR_CODE)) return new Response('Not found', { status: 404 });
   const r = await env.RELAY.get(env.RELAY.idFromName('live')).fetch('https://relay/reports'), list = await r.json();
   const rows = list.map(x => `<tr><td>${esc(new Date(x.at).toISOString().replace('T', ' ').slice(0, 16))} UTC</td><td>${esc(x.room)}</td><td><b>${esc(x.reported && x.reported.name)}</b><br><small>${esc(x.reported && x.reported.pid)} · ${esc(x.reported && x.reported.device)}</small></td><td>${esc(x.reporter && x.reporter.name)}<br><small>${esc(x.reporter && x.reporter.pid)}</small></td><td>${esc(x.why)}${x.screen ? `<br><small>Their screen: ${esc(x.screen.mode)} ${esc(x.screen.url)}</small>` : ''}</td></tr>`).join('');
-  const html = `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>PitSide reports</title><style>body{font:15px system-ui;background:#14181b;color:#e9e6df;margin:20px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #2c3439;padding:8px;text-align:left;vertical-align:top}small{color:#94a1a8}</style><h1>PitSide reports (${list.length})</h1><table><tr><th>When</th><th>Room</th><th>Reported</th><th>By</th><th>What happened</th></tr>${rows || '<tr><td colspan=5>No reports.</td></tr>'}</table>`;
+  const html = `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Pitside reports</title><style>body{font:15px system-ui;background:#14181b;color:#e9e6df;margin:20px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #2c3439;padding:8px;text-align:left;vertical-align:top}small{color:#94a1a8}</style><h1>Pitside reports (${list.length})</h1><table><tr><th>When</th><th>Room</th><th>Reported</th><th>By</th><th>What happened</th></tr>${rows || '<tr><td colspan=5>No reports.</td></tr>'}</table>`;
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
@@ -126,9 +126,9 @@ async function devToken(env) { if (!env.CREATOR_CODE) return ''; const d = await
 async function isDev(request, env) { const m = /(?:^|;\s*)ps_devweb_k=([0-9a-f]{64})/.exec(request.headers.get('Cookie') || ''); return !!m && m[1] === await devToken(env); }
 async function allowed(request, env) { return QUEST_UA.test(request.headers.get('User-Agent') || '') || await isDev(request, env); }
 function devPage(msg, on) {
-  return new Response(`<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>PitSide dev mode</title>
+  return new Response(`<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Pitside dev mode</title>
 <style>body{font:16px system-ui;background:#14181b;color:#e9e6df;max-width:520px;margin:12vh auto;padding:0 20px}input,button{font:inherit;padding:12px;border-radius:8px;border:1px solid #3a444a;background:#1d2327;color:#e9e6df}button{background:#d2342b;border:0;cursor:pointer}a{color:#7fb7ff}p{color:#94a1a8}</style>
-<h1>PitSide dev mode</h1><p>${msg}</p>${on ? '<p><a href="/">Open PitSide</a> · <a href="/dev/off">Turn dev mode off on this browser</a></p>' : '<form method="post"><input type="password" name="code" placeholder="Creator code" autofocus> <button>Turn on</button></form>'}`,
+<h1>Pitside dev mode</h1><p>${msg}</p>${on ? '<p><a href="/">Open Pitside</a> · <a href="/dev/off">Turn dev mode off on this browser</a></p>' : '<form method="post"><input type="password" name="code" placeholder="Creator code" autofocus> <button>Turn on</button></form>'}`,
     { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 }
 export default {
@@ -138,7 +138,7 @@ export default {
     // Digital Asset Links: lets the Quest app (a Trusted Web Activity, com.jordanbreccia.pitside) open this site full screen in the
     // headset. The fingerprint is the public SHA-256 of the app's signing certificate (not a secret).
     if (url.pathname === '/.well-known/assetlinks.json') return new Response(JSON.stringify(ASSET_LINKS), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=300' } });
-    if (url.pathname === '/dev' && request.method === 'GET') return devPage((await isDev(request, env)) ? 'Dev mode is on for this browser: PitSide opens here as if it were a headset (no VR on a phone or desktop, but menus, rooms and data work).' : 'Enter the creator code to open PitSide in this browser.', await isDev(request, env));
+    if (url.pathname === '/dev' && request.method === 'GET') return devPage((await isDev(request, env)) ? 'Dev mode is on for this browser: Pitside opens here as if it were a headset (no VR on a phone or desktop, but menus, rooms and data work).' : 'Enter the creator code to open Pitside in this browser.', await isDev(request, env));
     if (url.pathname === '/dev' && request.method === 'POST') {
       const f = await request.formData().catch(() => null), got = f ? String(f.get('code') || '') : '';
       await new Promise(r => setTimeout(r, 400)); // slows guessing
@@ -160,7 +160,7 @@ export default {
     }
     // VR only (VR_ONLY in wrangler.toml): rooms, live data and the unlock answer Meta Quest headsets only
     if (String(env.VR_ONLY || '') === '1' && !(await allowed(request, env)))
-      return new Response(JSON.stringify({ error: 'PitSide runs on Meta Quest headsets only.' }), { status: 403, headers: { ...CORS, 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ error: 'Pitside runs on Meta Quest headsets only.' }), { status: 403, headers: { ...CORS, 'content-type': 'application/json' } });
     const keys = String(env.RELAY_KEY || '').split(',').map(k => k.trim()).filter(Boolean);
     // Circuit outlines aren't secret: anyone using the app can read them, so Replay works without a key.
     const open = request.method === 'GET' && ['/track', '/tracks', '/weather', '/push/key', '/api/osm', '/api/corners'].includes(url.pathname); // /api/osm: public map data
@@ -194,7 +194,7 @@ export default {
       if (!r.ok) return J({ ok: false, why: 'slow' });
       const clip = (v, n) => String(v || '').replace(/[\r\n`@]/g, ' ').slice(0, n);
       const meta = [clip(b.name, 16) && 'From: ' + clip(b.name, 16), clip(b.where, 12) && 'In: ' + clip(b.where, 12), b.full != null && (b.full ? 'Owns Room Screen' : 'Free'), clip(b.plat, 12) && 'On: ' + clip(b.plat, 12)].filter(Boolean).join('  ·  ');
-      const res = await fetch(env.DISCORD_FEEDBACK_WEBHOOK, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'PitSide feedback', allowed_mentions: { parse: [] },
+      const res = await fetch(env.DISCORD_FEEDBACK_WEBHOOK, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'Pitside feedback', allowed_mentions: { parse: [] },
         embeds: [{ title: topic, description: text, footer: { text: meta.slice(0, 2000) }, color: { Bug: 0xe05050, Idea: 0x50c878, Request: 0x5090e0, Other: 0xb0b0b0 }[topic], timestamp: new Date().toISOString() }] }) }).catch(() => null);
       return J({ ok: !!(res && res.ok) });
     }
@@ -240,7 +240,7 @@ export default {
       }));
       return new Response(r.body, { status: r.status, headers: { ...CORS, 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
-    return new Response('PitSide relay is running.', { headers: CORS });
+    return new Response('Pitside relay is running.', { headers: CORS });
   },
   // Every 15 minutes (see [triggers] in wrangler.toml): check the circuit weather and send alerts;
   // once an hour, also save any circuit outlines still missing.
@@ -909,7 +909,7 @@ export class HangRoom extends DurableObject {
   }
   async onPoker(id, p, m) {
     const err = e => { if (e) this.send(p.ws, { t: 'pk', a: 'err', msg: e }); return !!e; };
-    if (!p.pid) return err('Update PitSide to play poker.');
+    if (!p.pid) return err('Update Pitside to play poker.');
     const T = this.table;
     switch (m.a) {
       case 'state': this.sendMe(p.pid); return this.pokerState();
@@ -950,14 +950,14 @@ export class HangRoom extends DurableObject {
       case 'open': {
         // Bets on the real race are the host's; a bet on a friends' drive race belongs to whoever hosts that race.
         if (m.kind !== 'race' && !host) return err('The host opens race bets.');
-        if (m.kind === 'race' && !p.pid) return err('Update PitSide to open bets.');
+        if (m.kind === 'race' && !p.pid) return err('Update Pitside to open bets.');
         if (err(this.bets.open(String(m.kind), m.options, m.info))) return;
         this.bets.list[this.bets.list.length - 1].opener = p.pid || null;
         return this.pokerState();
       }
       case 'close': { const mk = this.bets.find(m.id); if (!mk || !(host || (mk.opener && mk.opener === p.pid))) return; this.bets.close(m.id); return this.pokerState(); }
       case 'place': {
-        if (!p.pid) return err('Update PitSide to bet.');
+        if (!p.pid) return err('Update Pitside to bet.');
         await this.loadWallet(p.pid, p.name);
         const amt = Math.floor(+m.amt || 0), T = this.table, i = T.seatOf(p.pid);
         if (amt < 1 || amt > this.bal(p.pid)) return err('You don’t have that many chips.');

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>PitSide</title>
+<title>Pitside</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
 <script src="boot.js?v=6"></script><script src="unlock.js?v=22" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
@@ -32,7 +32,7 @@ if (/[?&]reset\b/.test(location.search)) {
 window.__kbErr = function (msg) {
   var b = document.getElementById('kbErr');
   if (!b) { b = document.createElement('div'); b.id = 'kbErr'; b.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99;background:#D2342B;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:10px 12px;border-radius:8px;white-space:pre-wrap'; (document.body || document.documentElement).appendChild(b); }
-  b.textContent = 'PitSide error: ' + msg + '\nOpen this page with ?reset at the end of the address to clear the saved copy.';
+  b.textContent = 'Pitside error: ' + msg + '\nOpen this page with ?reset at the end of the address to clear the saved copy.';
 };
 window.addEventListener('error', function (e) { window.__kbErr((e.message || 'unknown') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
 window.addEventListener('unhandledrejection', function (e) { var r = e.reason; if (r && /openf1|relay|imagery|outline/i.test(String(r.message || r))) return; });
@@ -140,7 +140,7 @@ body:not(.board-open) #board{display:none}
 <header id="bar">
   <div class="kerb"></div>
   <div class="barin">
-    <div class="brand">PitSide</div>
+    <div class="brand">Pitside</div>
     <div id="status">Choose a session to begin</div>
     <div id="flag"></div>
     <button id="dockToggle" class="tog" aria-pressed="false">Menu</button>
@@ -222,12 +222,12 @@ body:not(.board-open) #board{display:none}
       <summary>Watch your race stream in the headset</summary>
       <ol>
         <li>Enter mixed reality or VR here and place the table.</li>
-        <li>Press <b>Open a browser window</b> (the link below). It opens in its own window, so PitSide keeps running.</li>
+        <li>Press <b>Open a browser window</b> (the link below). It opens in its own window, so Pitside keeps running.</li>
         <li>Open the video you want to watch.</li>
         <li>Play it and make the player full screen.</li>
         <li>Move that window to the <b>left window slot</b>: grab the bar under the window and drag it left.</li>
-        <li>Minimize the PitSide browser window. The table, garage and friends stay around you.</li>
-        <li>Back in PitSide, raise <b>Broadcast delay</b> (Live tab) until the cars match the stream.</li>
+        <li>Minimize the Pitside browser window. The table, garage and friends stay around you.</li>
+        <li>Back in Pitside, raise <b>Broadcast delay</b> (Live tab) until the cars match the stream.</li>
       </ol>
       <p><a id="browserLink" href="https://www.google.com" target="_blank" rel="noopener">Open a browser window</a></p>
     </details>
@@ -3215,7 +3215,7 @@ function drawXRPanel() {
   for (let x = 0; x < UIW; x += 32) { c.fillStyle = (x / 32) % 2 ? '#E9E6DF' : '#D2342B'; c.fillRect(x, 0, 32, 12); }
   c.restore();
   c.textBaseline = 'alphabetic';
-  c.fillStyle = '#E9E6DF'; c.font = '700 44px "Barlow Condensed", sans-serif'; c.fillText('PitSide', 32, 68);
+  c.fillStyle = '#E9E6DF'; c.font = '700 44px "Barlow Condensed", sans-serif'; c.fillText('Pitside', 32, 68);
   c.font = '500 24px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
   const ml = App.buffering ? 'Loading positions…' : (App.modeLabel || App.statusText || '');
   c.fillText(ml.length > 46 ? ml.slice(0, 45) + '…' : ml, 200, 64);
@@ -3304,11 +3304,11 @@ function drawXRPanel() {
     } else btn(240, y5, 170, 'Casino', App.garageLook === 'casino', () => setLook(App.garageLook === 'casino' ? 'team' : 'casino'));
     c.font = '500 16px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
     c.fillText('Your stream: sign in, play live, full screen,', 428, y5 + 26);
-    c.fillText('left window slot, then minimize PitSide.', 428, y5 + 48);
+    c.fillText('left window slot, then minimize Pitside.', 428, y5 + 48);
   } else {
     c.font = '500 19px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
     c.fillText('Sign in, choose Watch live, make the player full screen,', 240, y5 + 26);
-    c.fillText('move it to the left window slot, then minimize PitSide.', 240, y5 + 50);
+    c.fillText('move it to the left window slot, then minimize Pitside.', 240, y5 + 50);
   }
   const y6 = 1012, room = window.KBHang && KBHang.active() && KBHang.code ? KBHang.code() : '';
   if (App.env !== 'garage') btn(32, y6, 250, window.KBHang && KBHang.active() && KBHang.others && KBHang.others() > 0 ? 'Race friends here' : 'Drive this circuit', false, driveFromHeadset); // in the garage you get in the car instead
@@ -3330,7 +3330,7 @@ function drawXRPanel() {
     // already paid but still locked: restore (tap twice, so a curious tap doesn't do it)
     const armed = window.restoreArmed && performance.now() - window.restoreArmed < 4000;
     btn(242, y7, 120, armed ? 'Tap: I paid' : 'Restore', armed, () => {
-      if (!armed) { window.restoreArmed = performance.now(); toast('Already bought PitSide Pass? Tap Restore again to unlock it on this headset.', 4000); setTimeout(() => { App.uiDirty = true; }, 4100); }
+      if (!armed) { window.restoreArmed = performance.now(); toast('Already bought Pitside Pass? Tap Restore again to unlock it on this headset.', 4000); setTimeout(() => { App.uiDirty = true; }, 4100); }
       else { window.restoreArmed = 0; UL.restore && UL.restore().then(() => { App.uiDirty = true; }); }
       App.uiDirty = true;
     });
@@ -3444,9 +3444,9 @@ function drawRoomsPage(c, hits) {
     if (f.room && f.room !== Hg.code()) sb(R + 330, y, 138, 'Join', true, () => So.joinRoom(f.room));
     y += 48;
   }
-  // privacy: delete everything PitSide holds about this headset (asks twice)
+  // privacy: delete everything Pitside holds about this headset (asks twice)
   const sure = App.delAsk && performance.now() - App.delAsk < 6000;
-  sb(L, 572, 470, sure ? 'Tap again to delete all your PitSide data' : 'Delete my data', sure, () => { if (sure) { App.delAsk = 0; So.deleteAll(); } else { App.delAsk = performance.now(); setTimeout(() => { App.uiDirty = true; }, 6100); } }, 44);
+  sb(L, 572, 470, sure ? 'Tap again to delete all your Pitside data' : 'Delete my data', sure, () => { if (sure) { App.delAsk = 0; So.deleteAll(); } else { App.delAsk = performance.now(); setTimeout(() => { App.uiDirty = true; }, 6100); } }, 44);
   c.fillStyle = '#6E7A80'; c.font = '500 19px Barlow'; c.fillText('Friends, rooms, chips, stats: on our server and this headset.', R, 600, 470);
 }
 
@@ -4149,7 +4149,7 @@ async function enterXR() {
       else placeInFront();
     };
     setTimeout(() => settle(0), 400);
-    toast('Welcome to PitSide. Press ☰ on your left controller for the menu (hand tracking: MENU on your left wrist). RESET on your right wrist brings the table back in front of you.', 7000);
+    toast('Welcome to Pitside. Press ☰ on your left controller for the menu (hand tracking: MENU on your left wrist). RESET on your right wrist brings the table back in front of you.', 7000);
   } catch (e) { toast('Could not start the headset view: ' + e.message, 7000); }
 }
 function xrTick(frame, dt) {
@@ -4358,7 +4358,7 @@ $('#shareBtn').onclick = async () => {
   const typed = $('#relayUrl').value.trim().replace(/\/+$/, '');
   const link = location.origin + location.pathname + '#key=' + encodeURIComponent(key) + (typed && typed !== location.origin ? '&relay=' + encodeURIComponent(typed) : '');
   try {
-    if (navigator.share) { await navigator.share({ title: 'PitSide', text: 'Follow the race with me in PitSide', url: link }); return; }
+    if (navigator.share) { await navigator.share({ title: 'Pitside', text: 'Follow the race with me in Pitside', url: link }); return; }
     await navigator.clipboard.writeText(link); toast('Link copied. Send it to friends.');
   } catch (e) { if (e && e.name !== 'AbortError') prompt('Copy this link:', link); }
 };
@@ -4474,10 +4474,10 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
 })();
-// PitSide Pass: set to true to make every race need the add-on (src: drive.js needRacePass). Off until Meta's store sells it.
+// Pitside Pass: set to true to make every race need the add-on (src: drive.js needRacePass). Off until Meta's store sells it.
 window.KB_RACE_PAID = true;
-// free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
-window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs PitSide Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
+// free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs Pitside Pass again
+window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs Pitside Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
 const DRIVE_VER = '82'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
@@ -4530,7 +4530,7 @@ $('#driveBtn').onclick = async () => {
 let installEvt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; });
 $('#installBtn').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#installBtn').hidden = true; };
-addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('PitSide installed.'); });
+addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('Pitside installed.'); });
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 </script>
 </body>

@@ -143,7 +143,7 @@ for i in range(len(prof)):
     if prof[i] is None: prof[i] = last
     last = prof[i]
 print('straight runs from', span[0], 'to', span[1], 'm; height', min(prof[lo:hi + 1]), 'to', max(prof[lo:hi + 1]))
-credit = dict(j['asset'].get('extras', {}), profile={'x0': -300, 'step': 5, 'y': prof}, span=span, changes='laid out around the PitSide garage; its own pit buildings cut away; textures recompressed')
+credit = dict(j['asset'].get('extras', {}), profile={'x0': -300, 'step': 5, 'y': prof}, span=span, changes='laid out around the Pitside garage; its own pit buildings cut away; textures recompressed')
 g = {'asset': {'version': '2.0', 'generator': 'kerbside tools/spa_model.py', 'extras': credit}, 'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}], 'nodes': nodes, 'meshes': meshes,
      'materials': materials, 'textures': [{'source': i, 'sampler': 0} for i in range(len(images))], 'samplers': [{'magFilter': 9729, 'minFilter': 9987, 'wrapS': 10497, 'wrapT': 10497}],
      'images': images, 'accessors': accs, 'bufferViews': views, 'buffers': [{'byteLength': len(bin_)}]}
