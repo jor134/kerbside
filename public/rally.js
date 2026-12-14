@@ -595,6 +595,7 @@ function camel(C, phase) {
 // the sand banked against it from the dunes up to its edge and no further, and under that a strip of rock down the
 // edge in case the bank falls short of the rim.
 const ROCK_ABOVE = 10; // the cuts' sides are sand up to this many metres over the basin floor, rock above
+const ROCK_SLOPE = 0.5; // and rock wherever steeper than this (rise over run across a triangle)
 async function addMountain(g, D, y0) {
   const M = D.mtn, meta = M.meta, base = M.y - y0, half = M.half, N = M.N, cell = M.cell;
   const mdl = matte(await loadGLB('mtn', VL)), o = propGroup(mdl);
@@ -624,8 +625,12 @@ async function addMountain(g, D, y0) {
   for (let k = 0; k < N - 1; k++) for (let i = 0; i < N - 1; i++) {
     if (!(wide[k * N + i] || wide[k * N + i + 1] || wide[(k + 1) * N + i] || wide[(k + 1) * N + i + 1])) continue;
     const hs = [M.cut[k * N + i], M.cut[k * N + i + 1], M.cut[(k + 1) * N + i], M.cut[(k + 1) * N + i + 1]];
-    if (Math.max(...hs) > ROCK_ABOVE) { const a = P(i, k), b = P(i + 1, k), c = P(i, k + 1), d = P(i + 1, k + 1); rockTri(a, c, b); rockTri(b, c, d); }
-    else { const a = vert(i, k), b = vert(i + 1, k), c = vert(i, k + 1), d = vert(i + 1, k + 1); ix.push(a, c, b, b, c, d); }
+    // a triangle is rock if it's high up the side or steeper than about 1 in 2: the cuts' walls are stone right down
+    // to the floor (sand up them met the model's rock in a row of teeth), and only the floor is sand
+    for (const [A, B, C, ha, hb, hc] of [[[i, k], [i, k + 1], [i + 1, k], hs[0], hs[2], hs[1]], [[i + 1, k], [i, k + 1], [i + 1, k + 1], hs[1], hs[2], hs[3]]]) {
+      if (Math.max(ha, hb, hc) > ROCK_ABOVE || Math.max(ha, hb, hc) - Math.min(ha, hb, hc) > cell * ROCK_SLOPE) rockTri(P(...A), P(...B), P(...C));
+      else ix.push(vert(...A), vert(...B), vert(...C));
+    }
   }
   // the mountain's face round the edge: every 5 m, from its ground at the edge leaning out and down into the sand
   // (steeper than the bank, so the bank covers it a few metres out and the rock goes into the sand, not the sand up it)

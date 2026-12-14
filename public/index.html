@@ -1873,11 +1873,17 @@ const CIRCUIT_MODELS = {
 };
 CIRCUIT_MODELS.desert2 = CIRCUIT_MODELS.desert3 = CIRCUIT_MODELS.desert; // the desert's other stages: the same dunes, their own route
 const CM = { gen: 0, model: null, real: null, fit: null, loading: false };
-function fillGround(G, color) { // a sheet in the model's own grass colour 0.35 m under the road grid's heights, within 55 m of the road, every 2 cells
-  const st = 2, nx = Math.floor((G.nx - 1) / st) + 1, nz = Math.floor((G.nz - 1) / st) + 1, pos = new Float32Array(nx * nz * 3), ok = new Uint8Array(nx * nz);
+// A sheet in the model's own grass colour under the road grid's heights, within 55 m of the road, every 2 cells, to
+// cover holes in the model's ground. Each corner sits 0.6 m under the lowest ground within 2 cells of it: set from one
+// point alone, the sheet cut straight across the tops of banks and hills between its corners and showed through them
+// (Imola, Le Mans).
+function fillGround(G, color) {
+  const st = 2, R = 2, nx = Math.floor((G.nx - 1) / st) + 1, nz = Math.floor((G.nz - 1) / st) + 1, pos = new Float32Array(nx * nz * 3), ok = new Uint8Array(nx * nz);
   for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
     const gi = Math.min(G.nx - 1, i * st), gk = Math.min(G.nz - 1, k * st), q = gk * G.nx + gi, v = k * nx + i;
-    pos[v * 3] = G.x0 + (gi + 0.5) * G.cell; pos[v * 3 + 2] = G.z0 + (gk + 0.5) * G.cell; pos[v * 3 + 1] = G.y0 + G.h[q] / 100 - 0.35;
+    let lo = G.h[q];
+    for (let dk = -R; dk <= R; dk++) for (let di = -R; di <= R; di++) { const ii = gi + di, kk = gk + dk; if (ii >= 0 && kk >= 0 && ii < G.nx && kk < G.nz) lo = Math.min(lo, G.h[kk * G.nx + ii]); }
+    pos[v * 3] = G.x0 + (gi + 0.5) * G.cell; pos[v * 3 + 2] = G.z0 + (gk + 0.5) * G.cell; pos[v * 3 + 1] = G.y0 + lo / 100 - 0.6;
     ok[v] = G.sd[q] <= 550;
   }
   const idx = [];
@@ -4406,7 +4412,7 @@ const DRIVER_VER = '7';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '7', SCREEN_VER = '27', RALLY_VER = '26';
+const TUT_VER = '7', SCREEN_VER = '27', RALLY_VER = '27';
 let rallyLoading = null;
 function loadRally() { // the desert rally (rally.js): loaded at start, it's small; the models come only when they're needed
   if (window.KBRally) return Promise.resolve();
