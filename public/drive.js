@@ -33,7 +33,12 @@ function makeSim(THREE) {
   // a car's height: the circuit model's road right under it when there is one (index.html), else the line's height
   function carY(tr, c, s) { // the model's ground right here; on a road passing under another (a crossover), the lap's own height
     if (tr.open && tr.hAt) return tr.hAt(c.x, c.z); // open country (the desert): always the ground under the car
-    const h = tr.hAt ? tr.hAt(c.x, c.z) : null, t = trackY(tr, s); return h != null && (h - t < 3 || Math.abs(c.lat || 0) > 9) ? h : t; // off the road (a bank beside it) the ground wins
+    const h = tr.hAt ? tr.hAt(c.x, c.z) : null, t = trackY(tr, s); if (h == null) return t;
+    // only on the stretch that runs under a bridge (index.html tr.under) does the lap's own height win, and there as
+    // soon as the ground reads a metre above it (the bridge's edge blends in gradually: the cars bounced under it);
+    // everywhere else, and off the road (a bank beside it), the ground under the car
+    const u = tr.under, i = u ? Math.floor((((s % tr.length) + tr.length) % tr.length) / tr.length * tr.N) % tr.N : 0;
+    return u && u[i] && h - t > 1 && Math.abs(c.lat || 0) <= 9 ? t : h;
   }
   function trackY(tr, s) {
     const seg = tr.length / tr.N, f = ((s % tr.length) + tr.length) % tr.length / seg;

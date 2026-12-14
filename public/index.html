@@ -1860,7 +1860,7 @@ const CIRCUIT_MODELS = {
   70: { file: 'yasmarina', v: 11, fill: 0x545938, parts: 2, follow: true, credit: 'Yas Marina Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   9: { file: 'austin', v: 8, fill: 0x38441d, parts: 2, credit: 'Circuit of the Americas model by Dave Love (Sketchfab), CC BY 4.0' },
   61: { file: 'singapore', v: 1, parts: 2, follow: true, fill: 0x494740, credit: 'Marina Bay Street Circuit model by Dave Bored (Tyler_Dave, Sketchfab), CC BY 4.0' }, // an older layout (the bay section before 2023): race its line
-  46: { file: 'suzuka', v: 1, parts: 2, fill: 0x6a7039, snap: true, credit: 'Suzuka Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  46: { file: 'suzuka', v: 2, parts: 2, fill: 0x6a7039, snap: true, credit: 'Suzuka Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   22: { file: 'monaco', v: 2, parts: 2, credit: 'Circuit de Monaco model by SidewalkNZ (Sketchfab), CC BY 4.0' }, // no fill ground (it stood up through the walls as grey slabs); buildings faced with windows (tools/glb_patch.py --facade)
   14: { file: 'interlagos', v: 5, parts: 2, credit: 'Interlagos circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // no fill ground: the road grid's heights caught the banks' tops, so it stood up through them as olive slabs
   23: { file: 'montreal', v: 7, fill: 0x535a2d, credit: 'Circuit Gilles Villeneuve model by Dave Love (Sketchfab), CC BY 4.0' },
@@ -2142,13 +2142,24 @@ async function loadCircuitModel(tr) {
     const raw = tr.pts.map((p, i) => hs[i] != null ? hs[i] + dy : p.y), N = tr.N;
     // where the lap passes under itself (Suzuka's crossover) the grid holds the bridge's height: a stretch that jumps
     // well above the line through its neighbours ~30 m either side is the underpass, so it takes that line instead
-    { const k = Math.max(2, Math.round(30 / (tr.length / N))), up = new Uint8Array(N);
-      for (let i = 0; i < N; i++) { const a = raw[(i - k + N) % N], b = raw[(i + k) % N]; if (raw[i] - (a + b) / 2 > 3.5) up[i] = 1; }
+    // Only where the lap really does pass over itself (another stretch of it within 14 m, far round the lap): a crest
+    // on its own (the end of a straight) was being taken for an underpass and flattened, and the cars sank into it.
+    const cross = new Uint8Array(N);
+    { const cellM = 14, B = new Map(), key = (x, z) => Math.floor(x / cellM) + ',' + Math.floor(z / cellM), far = Math.max(8, Math.round(N * 0.08));
+      tr.pts.forEach((p, i) => { const q = key(p.x, p.z); if (!B.has(q)) B.set(q, []); B.get(q).push(i); });
+      for (let i = 0; i < N; i++) { const p = tr.pts[i], gx = Math.floor(p.x / cellM), gz = Math.floor(p.z / cellM);
+        for (let dx = -1; dx <= 1 && !cross[i]; dx++) for (let dz = -1; dz <= 1 && !cross[i]; dz++) for (const j of B.get((gx + dx) + ',' + (gz + dz)) || []) {
+          const di = Math.abs(i - j), d = Math.min(di, N - di); if (d > far && Math.hypot(tr.pts[j].x - p.x, tr.pts[j].z - p.z) < 14) { cross[i] = 1; break; } } } }
+    tr.under = new Uint8Array(N); // the stretch that runs underneath (drive.js carY takes the lap's own height there)
+    { const k = Math.max(2, Math.round(30 / (tr.length / N))), up = tr.under;
+      for (let i = 0; i < N; i++) { if (!cross[i] && !cross[(i + 3) % N] && !cross[(i - 3 + N) % N]) continue; const a = raw[(i - k + N) % N], b = raw[(i + k) % N]; if (raw[i] - (a + b) / 2 > 3.5) up[i] = 1; }
       for (let i = 0; i < N; i++) if (up[i] && !up[(i - 1 + N) % N]) {
         let j = i; while (up[(j + 1) % N] && j - i < N) j++;
         const i0 = (i - 1 + N) % N, j1 = (j + 1) % N, n = j - i + 2;
         for (let t = 1; t < n; t++) raw[(i0 + t) % N] = raw[i0] + (raw[j1] - raw[i0]) * t / n;
       } }
+    { const u = tr.under, w = Float32Array.from(u); // the underpass flag spread ~30 m each way, over the bridge's edges
+      for (let i = 0; i < N; i++) if (w[i]) for (let d = -4; d <= 4; d++) u[(i + d + N) % N] = 1; }
     for (let i = 0; i < N; i++) tr.pts[i].y = raw[i];
     // cars take their height from the model's road right where they are (drive.js): following the line's points every
     // 8 m cut across crests like Raidillon and sank the cars into the road
@@ -4467,7 +4478,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs PitSide Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs PitSide Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '81'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '82'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
