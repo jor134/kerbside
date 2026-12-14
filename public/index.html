@@ -1860,7 +1860,7 @@ const CIRCUIT_MODELS = {
   70: { file: 'yasmarina', v: 11, fill: 0x545938, parts: 2, follow: true, credit: 'Yas Marina Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   9: { file: 'austin', v: 8, fill: 0x38441d, parts: 2, credit: 'Circuit of the Americas model by Dave Love (Sketchfab), CC BY 4.0' },
   61: { file: 'singapore', v: 1, parts: 2, follow: true, fill: 0x494740, credit: 'Marina Bay Street Circuit model by Dave Bored (Tyler_Dave, Sketchfab), CC BY 4.0' }, // an older layout (the bay section before 2023): race its line
-  46: { file: 'suzuka', v: 1, parts: 2, fill: 0x6a7039, credit: 'Suzuka Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  46: { file: 'suzuka', v: 1, parts: 2, fill: 0x6a7039, snap: true, credit: 'Suzuka Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   22: { file: 'monaco', v: 2, parts: 2, credit: 'Circuit de Monaco model by SidewalkNZ (Sketchfab), CC BY 4.0' }, // no fill ground (it stood up through the walls as grey slabs); buildings faced with windows (tools/glb_patch.py --facade)
   14: { file: 'interlagos', v: 5, parts: 2, credit: 'Interlagos circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // no fill ground: the road grid's heights caught the banks' tops, so it stood up through them as olive slabs
   23: { file: 'montreal', v: 7, fill: 0x535a2d, credit: 'Circuit Gilles Villeneuve model by Dave Love (Sketchfab), CC BY 4.0' },
@@ -1876,15 +1876,17 @@ const CM = { gen: 0, model: null, real: null, fit: null, loading: false };
 // A sheet in the model's own grass colour under the road grid's heights, within 55 m of the road, every 2 cells, to
 // cover holes in the model's ground. Each corner sits 0.6 m under the lowest ground within 2 cells of it: set from one
 // point alone, the sheet cut straight across the tops of banks and hills between its corners and showed through them
-// (Imola, Le Mans).
+// (Imola, Le Mans). And none at all where the heights jump (below).
 function fillGround(G, color) {
   const st = 2, R = 2, nx = Math.floor((G.nx - 1) / st) + 1, nz = Math.floor((G.nz - 1) / st) + 1, pos = new Float32Array(nx * nz * 3), ok = new Uint8Array(nx * nz);
   for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
     const gi = Math.min(G.nx - 1, i * st), gk = Math.min(G.nz - 1, k * st), q = gk * G.nx + gi, v = k * nx + i;
-    let lo = G.h[q];
-    for (let dk = -R; dk <= R; dk++) for (let di = -R; di <= R; di++) { const ii = gi + di, kk = gk + dk; if (ii >= 0 && kk >= 0 && ii < G.nx && kk < G.nz) lo = Math.min(lo, G.h[kk * G.nx + ii]); }
+    let lo = G.h[q], hi = lo;
+    for (let dk = -R; dk <= R; dk++) for (let di = -R; di <= R; di++) { const ii = gi + di, kk = gk + dk; if (ii >= 0 && kk >= 0 && ii < G.nx && kk < G.nz) { const hh = G.h[kk * G.nx + ii]; lo = Math.min(lo, hh); hi = Math.max(hi, hh); } }
     pos[v * 3] = G.x0 + (gi + 0.5) * G.cell; pos[v * 3 + 2] = G.z0 + (gk + 0.5) * G.cell; pos[v * 3 + 1] = G.y0 + lo / 100 - 0.6;
-    ok[v] = G.sd[q] <= 550;
+    // none where the ground jumps more than 3 m within those cells: a bridge over the road, a wall top, a cutting
+    // (the sheet drawn across at the upper level showed as green mounds under Suzuka's bridge)
+    ok[v] = G.sd[q] <= 550 && hi - lo <= 300;
   }
   const idx = [];
   for (let k = 0; k < nz - 1; k++) for (let i = 0; i < nx - 1; i++) {
@@ -2094,6 +2096,31 @@ async function loadCircuitModel(tr) {
       for (const key of Object.keys(nt)) tr[key] = nt[key];
       Object.assign(tr, keep, { followsModel: true });
       KBLog(`circuit model: racing the model's own line (${Math.round(tr.length)} m round, older layout than the timing data)`);
+    }
+    // snap: the timing line moved sideways onto the middle of the model's road, wherever it runs off to one side of
+    // it (Suzuka: the grid sat half in a wall, and cars drove beside the road). Each point looks up to 12 m either
+    // side for the stretch of road it's on (or the nearest), takes its middle, and the shifts are smoothed along the
+    // lap; stretches wider than 24 m (the road and pit lane together) are left where they are.
+    if (conf.snap && !conf.follow) {
+      const N = tr.N, off = new Float32Array(N), ok = new Uint8Array(N), st = 0.5, R = 12;
+      for (let i = 0; i < N; i++) {
+        const p = tr.pts[i], n = tr.nrm[i], on = [];
+        for (let o = -R; o <= R + 1e-6; o += st) { const [mx, mz] = F.toModel(p.x + n.x * o, p.z + n.z * o); on.push(G.sdAt(mx, mz) <= 0); }
+        const runs = []; let a = -1;
+        on.forEach((v, k) => { if (v && a < 0) a = k; if ((!v || k === on.length - 1) && a >= 0) { runs.push([a, v ? k : k - 1]); a = -1; } });
+        if (!runs.length) continue;
+        const z = Math.round(R / st), r = runs.find(q => q[0] <= z && q[1] >= z) || runs.reduce((b, q) => Math.min(Math.abs(q[0] - z), Math.abs(q[1] - z)) < Math.min(Math.abs(b[0] - z), Math.abs(b[1] - z)) ? q : b);
+        const w = (r[1] - r[0]) * st; if (w > 24 || w < 4) continue;
+        off[i] = ((r[0] + r[1]) / 2 - z) * st; ok[i] = 1;
+      }
+      let sm = Float32Array.from(off); // smoothed along the lap (a point with no answer keeps its neighbours' shift)
+      for (let pass = 0; pass < 6; pass++) { const nx = new Float32Array(N); for (let i = 0; i < N; i++) { let t = 0, c = 0; for (let d = -4; d <= 4; d++) { const j = (i + d + N) % N; if (ok[j] || pass) { t += sm[j]; c++; } } nx[i] = c ? t / c : 0; } sm = nx; }
+      let big = 0; for (let i = 0; i < N; i++) big = Math.max(big, Math.abs(sm[i]));
+      const raw = tr.pts.map((p, i) => ({ x: p.x + tr.nrm[i].x * sm[i] + tr.cx, y: -(p.z + tr.nrm[i].z * sm[i]) + tr.cy, z: tr.minz }));
+      const keep = { circuitKey: tr.circuitKey, keyLen: tr.keyLen }, nt = new Track(raw, tr.circuitKey, { cx: tr.cx, cy: tr.cy });
+      for (const key of Object.keys(nt)) tr[key] = nt[key];
+      Object.assign(tr, keep, { followsModel: true });
+      KBLog(`circuit model: the line moved onto the model's road (up to ${big.toFixed(1)} m)`);
     }
     // walls: how far out from the timing line the model's walls, guardrails and tyre walls stand on each side
     // (drive.js bounces cars off them; no wall within 60 m = the usual invisible barrier)
