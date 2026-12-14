@@ -540,7 +540,7 @@
       if (!AT.v) {
         const v = AT.v = document.createElement('video');
         v.muted = true; v.loop = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; v.style.display = 'none';
-        v.src = 'media/ych-trailer.mp4?v=1'; document.body.appendChild(v);
+        v.src = 'media/ych-trailer.mp4?v=2'; document.body.appendChild(v);
         AT.tex = new THREE.VideoTexture(v);
         v.addEventListener('playing', () => { if (!S.s && !S.err) { scrMat.map = AT.tex; scrMat.needsUpdate = true; } });
       }
