@@ -189,7 +189,9 @@ R.loadDunes = () => dunesP || (dunesP = Promise.all([fetchBin(`models/desert/dun
     if (L.sq && !MT) continue; // the mountain's model didn't load: no pad for it
     // how far a grid point is outside the flat part: a circle of radius r, or a square of half-side sq
     const far = (i, k2) => L.sq ? Math.hypot(Math.max(0, Math.abs(i - ci) * cell - L.sq), Math.max(0, Math.abs(k2 - ck) * cell - L.sq)) : Math.max(0, Math.hypot(i - ci, k2 - ck) * cell - L.r);
-    const cx = P2M(L.px[0]), cz = P2M(L.px[1]), ci = (cx + half) / cell, ck = (cz + half) / cell, rc = ((L.sq ? L.sq * 1.42 : L.r) + L.b) / cell;
+    // ahead: the flat patch's centre that far along FORT_DIR from the mark (the fort's yard runs on past its gateway)
+    const cx = P2M(L.px[0]), cz = P2M(L.px[1]), ax = cx + Math.cos(FORT_DIR) * (L.ahead || 0), az = cz + Math.sin(FORT_DIR) * (L.ahead || 0);
+    const ci = (ax + half) / cell, ck = (az + half) / cell, rc = ((L.sq ? L.sq * 1.42 : L.r) + L.b) / cell;
     let lo = Infinity, sum = 0, cnt = 0;
     for (let k2 = Math.floor(ck - rc); k2 <= Math.ceil(ck + rc); k2++) for (let i = Math.floor(ci - rc); i <= Math.ceil(ci + rc); i++) {
       if (i < 0 || k2 < 0 || i >= n || k2 >= n || far(i, k2) > 0) continue;
@@ -289,7 +291,7 @@ const P2M = p => p / 512 * 4000 - 2000;
 // r: levelled flat this far round; b: then blending back into the dunes over this far
 // mtn: the mountain pass (sq: its square's half-side, levelled at the average of the dunes it stands on; the mountain rises
 // from that, its passes at that level)
-const LANDMARKS = { oasis: { px: [340, 292], r: 72, b: 95, low: true }, fort: { px: [230, 80], r: 64, b: 60 }, mtn: { px: [110, 300], sq: 584, b: 150 } };
+const LANDMARKS = { oasis: { px: [340, 292], r: 72, b: 95, low: true }, fort: { px: [230, 80], r: 70, b: 60, ahead: 42 }, mtn: { px: [110, 300], sq: 584, b: 150 } };
 const FORT_DIR = Math.atan2(0.2, 1); // the fort's gateway faces along this heading (east, a little south): both stages through it run that way
 // gates: waypoints from `from` to the one before the finish are numbered gates, except points marked 'n' (they only steer
 // the route). 'MTN' is the mountain pass, north to south along its S ('MTN-REV': south to north): its points come from
@@ -405,9 +407,9 @@ function layout(tr, D) {
       blocks.push({ x, z, r: 0.5 });
     }
   }
-  // the old fort: an enclosure 84 m across and 30 m deep, its front wall across the route with the gateway in it,
-  // a second, wider gateway in the back wall (one stage leaves through it at an angle), towers at the corners,
-  // tents in the yard either side of the track, obelisks before and inside, broken ruins outside
+  // the old fort: an enclosure 84 m square, its front wall across the route with the gateway in it, a second, much
+  // wider gateway in the back wall (one stage leaves through it at an angle), towers at the corners, tents in the
+  // yard either side of the track, obelisks before and inside, broken ruins outside
   const F = D.marks.fort, cu = Math.cos(FORT_DIR), su = Math.sin(FORT_DIR); // along the route (u) and across it (v)
   const piece = (f, u, vv, yaw, hx, hz) => {
     const x = F.x + cu * u - su * vv, z = F.z + su * u + cu * vv, ry = -(FORT_DIR + Math.PI / 2) + yaw; // its own x across the route
@@ -423,20 +425,20 @@ function layout(tr, D) {
     piece(4, -16, 17 * sg, 0, 0.6, 1.8);
     piece(3, 16, 17 * sg, 0, 0.6, 1.8);
   }
-  const DEEP = 30, Q = Math.PI / 2;
+  const DEEP = 84, Q = Math.PI / 2;
   for (const sg of [-1, 1]) {
     piece(8, 0, 42 * sg, 0, 1.97, 1.97); piece(8, DEEP, 42 * sg, 0, 1.97, 1.97); // corner towers
-    piece(0, 8.5, 42 * sg, Q, 6, 1.27); piece(0, 21.5, 42 * sg, Q, 6, 1.27); // the side walls, the same pieces turned along the route
+    for (let j = 0; j < 5; j++) piece(5, 9.7 + j * 15.4, 42 * sg, Q, 7.7, 2.6); // the side walls, the same pieces turned along the route
+    piece(0, 76, 42 * sg, Q, 6, 1.27);
   }
-  // the back wall: its gateway from 18 m on one side to 10 m on the other, where both stages cross it
-  piece(8, DEEP, -20, 0, 1.97, 1.97); piece(8, DEEP, 12, 0, 1.97, 1.97);
-  piece(0, DEEP, -28.2, 0, 6, 1.27); piece(0, DEEP, -34.2, 0, 6, 1.27);
-  piece(5, DEEP, 21.9, 0, 7.7, 2.6); piece(0, DEEP, 34, 0, 6, 1.27);
+  // the back wall: its gateway from 36 m on one side to 16 m on the other, where both stages cross it
+  piece(8, DEEP, -38, 0, 1.97, 1.97); piece(8, DEEP, 18, 0, 1.97, 1.97);
+  piece(5, DEEP, 27.7, 0, 7.7, 2.6); piece(0, DEEP, 36.5, 0, 6, 1.27);
   // tents in the yard, clear of both stages' lines through it
-  for (const [u, vv, yaw] of [[10, 29, 0.1], [22, 31, -0.15], [11, -31, 0.2], [22, -32, -0.1]]) {
+  for (const [u, vv, yaw] of [[12, 29, 0.1], [31, 31, -0.15], [52, 30, 0.12], [72, 31, -0.08], [12, -31, 0.2], [31, -33, -0.1], [51, -35, 0.15], [71, -36, -0.12]]) {
     const x = F.x + cu * u - su * vv, z = F.z + su * u + cu * vv, ry = -(FORT_DIR + Math.PI / 2) + yaw;
     props.push({ m: 'tent', x, z, y: h(x, z) - 0.15, yaw: ry });
-    blocks.push({ x, z, c: Math.cos(ry), s: Math.sin(ry), hx: 3.2, hz: 2.2 });
+    blocks.push({ x, z, c: Math.cos(ry), s: Math.sin(ry), hx: 3.2, hz: 3.2 });
   }
   piece(7, 3, 49.5, 0.08, 7.7, 1.75); // ruins: broken wall outside, on one side
   piece(1, -6, 62, 0.6, 6, 2.6);
@@ -734,8 +736,8 @@ R.mini = (tr, base, hw, lift) => {
   const fortM = KBMat({ color: 0xb48a5e }, 'matte'), c = Math.cos(FORT_DIR), s2 = Math.sin(FORT_DIR);
   const fb = (u, v, lu, lv) => { const m = new THREE.Mesh(new THREE.BoxGeometry(lu, 22, lv), fortM); m.position.set(F.x + c * u - s2 * v, F.y - y0 + 11, F.z + s2 * u + c * v); m.rotation.y = -FORT_DIR; g.add(m); };
   for (const v of [-38, 38]) fb(0, v, 14, 56); // the front wall either side of the gateway
-  for (const v of [-66, 66]) fb(23.5, v, 47, 14); // the side walls (the table's fort is drawn about half again as big)
-  fb(47, -47, 14, 38); fb(47, 41, 14, 50); // the back wall either side of its gateway
+  for (const v of [-66, 66]) fb(66, v, 132, 14); // the side walls (the table's fort is drawn about half again as big)
+  fb(132, -63, 14, 6); fb(132, 47, 14, 38); // the back wall either side of its gateway
   return g;
 };
 R.hookCopies = root => root.traverse(o => { if (o.geometry && o.geometry.userData.anim) o.onBeforeRender = o.geometry.userData.anim; });
