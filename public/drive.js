@@ -973,7 +973,7 @@ const Net = {
   publishSetup() {
     if (!D.track || !this.isHost()) return;
     if (D.track.rally) { this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, rally: true, name: D.trackName || 'Desert rally', laps: 1, aiLevel: cfg.aiLevel, g: cfg.rallyG || 3 } }); return; }
-    this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, aiLevel: cfg.aiLevel, hc: cfg.carClass === 'hyper' || (window.KBGarage && KBGarage.look() === 'lemans'), outline: KB.packTrack(D.track) } }); // the host's bot level (and its rules) apply to everyone
+    this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, aiLevel: cfg.aiLevel, hc: !!(window.KBGarage && KBGarage.look() === 'lemans'), outline: KB.packTrack(D.track) } }); // the host's bot level (and its rules) apply to everyone
   },
   sendBots() {
     const now = performance.now(); if (now - (this.lastBots || 0) < 95) return; this.lastBots = now;
@@ -1051,8 +1051,8 @@ function startRace(kind) {
   D.lap = { n: 0, start: 0, best: D.kind === 'tt' ? D.ttBest : null, last: null, sectors: [], invalid: false, sectorStart: 0, lastSectors: [] };
   D.ghostRec = [];
   D.rally = !!(tr.rally && RL()); D.wp = 0; D.pen = 0;
-  // the Hypercar class on a circuit: your choice, or online the host's for everyone
-  D.hyper = !D.rally && !!(RL() && RL().HYPER) && (kind === 'online' && !Net.isHost() ? !!(Net.setup && Net.setup.hc) : cfg.carClass === 'hyper' || (window.KBGarage && KBGarage.look() === 'lemans'));
+  // hypercars on a circuit: only from the Le Mans garage (a dev preview), or online the host's choice for everyone
+  D.hyper = !D.rally && !!(RL() && RL().HYPER) && (kind === 'online' && !Net.isHost() ? !!(Net.setup && Net.setup.hc) : !!(window.KBGarage && KBGarage.look() === 'lemans'));
   setCabin(D.rally ? RL().veh() : D.hyper ? RL().hyperVeh() : null);
   if (D.rally) { const n = kind === 'online' && Net.setup && Net.setup.g ? Net.setup.g : cfg.rallyG || 3; tr.g = 9.81 * gravityK(n); } // online: the host's
   let slot = 0, field = 1;

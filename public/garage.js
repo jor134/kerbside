@@ -799,12 +799,13 @@ function drawCarPanel() {
       btn(392, 244, 352, n ? 'Friends only' : 'No bots (time trial)', false, () => { car.bots = false; }, !car.bots, 48);
       lab('BOTS', 312);
       [['beginner', 'Beginner'], ['amateur', 'Amateur'], ['pro', 'Pro']].forEach(([v, l], k) => btn(24 + k * 242, 320, 232, l, false, () => { if (S2) { S2.cfg.aiLevel = v; S2.save(); } }, lvl === v, 48));
-      // the whole field races one class: formula cars, or hypercars (yours picked here; online, the host's class counts)
-      const R = window.KBRally, cls = R && R.HYPER && (look_ === 'lemans' || (S2 && S2.cfg.carClass === 'hyper')) ? 'hyper' : 'formula'; // the Le Mans garage races hypercars
-      lab('CAR CLASS', 388);
-      btn(24, 396, 172, 'Formula', false, () => { if (S2) { S2.cfg.carClass = 'formula'; S2.save(); } }, cls === 'formula', 48);
-      btn(206, 396, 172, 'Hypercar', false, () => { if (S2 && R && R.HYPER) { S2.cfg.carClass = 'hyper'; S2.save(); R.preloadHyper(); } }, cls === 'hyper', 48);
-      if (cls === 'hyper') { const hv = R.hyperVeh(); R.HYPER.forEach((k, i) => btn(398 + i * 118, 396, 110, R.spec(k).name.split(' ')[0], false, () => R.setHyperVeh(k), hv === k, 48)); }
+      // hypercars only in the Le Mans garage (a dev preview for now): there the whole field races them, and you pick
+      // yours here; every other garage races the formula cars
+      const R = window.KBRally;
+      if (look_ === 'lemans' && R && R.HYPER) {
+        lab('YOUR HYPERCAR', 388); const hv = R.hyperVeh();
+        R.HYPER.forEach((k, i) => btn(24 + i * 242, 396, 232, R.spec(k).name, false, () => R.setHyperVeh(k), hv === k, 48));
+      }
       btn(24, 458, 330, 'Start race', true, startCarRace, false, 60);
       c.font = '500 17px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
       if (lvl === 'pro' && car.bots) { c.fillText('Pro: manual gears, no assists,', 372, 482); c.fillText('wheelspin and lock-ups on.', 372, 504); }
@@ -945,9 +946,9 @@ function showVehicle() { // the rally vehicle you'll race, where the race car us
 }
 const desertShown = () => look_ === 'desert' && !!desert.show;
 // The hypercar garage: the team garage with the hypercar you'll race standing on the jacks in place of the formula car,
-// whenever Car class is set to Hypercar (drive.js cfg.carClass)
+// in the Le Mans garage look (a dev preview: hypercars appear nowhere else)
 const hyper = { kind: null, g: null };
-const hyperOn = () => !!window.KBRally && !!KBRally.HYPER && (look_ === 'lemans' || (look_ === 'team' && !!(window.KBDrive && KBDrive.setup && KBDrive.setup.cfg.carClass === 'hyper')));
+const hyperOn = () => !!window.KBRally && !!KBRally.HYPER && look_ === 'lemans';
 // the Le Mans garage's banner, high on the back wall
 let lmBanner = null;
 function lemansBanner() {
