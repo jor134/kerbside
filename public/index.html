@@ -1599,6 +1599,9 @@ function placeSat() {
   App.deskMini = !!(CM.mini && CM.mini.visible); // read by applyTrackVis (which can run before CM exists)
   if (App.deskMini) { if (slab) slab.visible = false; if (modelTrack) modelTrack.visible = false; } // the desert's own block and route instead
   realGround.position.y = CM.real ? CM.groundY : -0.4; // set even with no satellite ground (it failed to line up): the flat green must still drop below the model
+  // the race's own flat green (full-size driving draws the circuit in the table's world at full scale, drive.js applyViewMode):
+  // under the circuit model's lowest point too. It sat 0.4 m under the track's zero and covered every road lower than that (Singapore)
+  modelGround.position.y = circuitModelShown() && CM.groundY != null ? CM.groundY : -0.4;
   if (!SAT.mesh || !App.track) return;
   const tr = App.track, real = modelTrackMode === 'real';
   const off = real ? 0 : -tr.extent * TABLE_GAP.ground; // satellite ground sits just under the drawn track
