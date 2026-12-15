@@ -11,6 +11,10 @@
 #                        source that rise into the sky as long lines (light poles and towers are wider or shorter)
 #   --bleed REGEX        those materials' see-through texture pixels take the colour of the nearest solid one: they were black,
 #                        and as the texture is shrunk for distance the black bled into fence wire as black dots between it
+#   --thin 'REGEX=H:W'   like --dropthin for those materials only, with their own limits: triangles over H m tall and under
+#                        W m wide (Interlagos' banner and post strips stood 20-70 m into the sky but were under 40 m or wider)
+#   --keyblack REGEX     those materials' near-black texture pixels become see-through and the material a cut-out: fence mesh,
+#                        gate frames and railings whose see-through parts were saved as solid black (Interlagos)
 #   --greywhite G        plain white materials (no texture) become grey G, and mostly-white textures are toned down to it:
 #                        white roofs and steelwork glared in the sun (the other circuits' grey is 0.68). --whitefrom L: what
 #                        counts as mostly white (the texture's average brightness, 0..255; 200 unless set)
@@ -24,7 +28,7 @@ from PIL import Image
 
 ap = argparse.ArgumentParser()
 ap.add_argument('base'); ap.add_argument('--cutout', default=''); ap.add_argument('--retex', default=''); ap.add_argument('--dropflat', default='')
-ap.add_argument('--facade', default=''); ap.add_argument('--dropthin', action='store_true'); ap.add_argument('--bleed', default=''); ap.add_argument('--greywhite', type=float, default=0); ap.add_argument('--whitefrom', type=float, default=200)
+ap.add_argument('--facade', default=''); ap.add_argument('--dropthin', action='store_true'); ap.add_argument('--bleed', default=''); ap.add_argument('--keyblack', default=''); ap.add_argument('--thin', default=''); ap.add_argument('--greywhite', type=float, default=0); ap.add_argument('--whitefrom', type=float, default=200)
 a = ap.parse_args()
 paths = [a.base + '.glb'] + [a.base + '.%d.glb' % k for k in range(2, 20) if os.path.exists(a.base + '.%d.glb' % k)]
 CT = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5122: np.int16, 5121: np.uint8, 5120: np.int8}; NC = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3}
@@ -84,7 +88,7 @@ for p, (j, b) in files.items():
     for m in j['materials']:
         if a.cutout and re.search(a.cutout, m['name']) and (m.get('extras') or {}).get('draw') == 'overlay':
             m['extras']['draw'] = 'cutout'; m['alphaMode'] = 'MASK'; m['alphaCutoff'] = 0.5; changed = True; print('%s: %s now a cut-out' % (os.path.basename(p), m['name']))
-    if a.dropthin:
+    if a.dropthin or a.thin:
         for me in j['meshes']:
             for pr in me['primitives']:
                 nm = j['materials'][pr['material']]['name']
@@ -95,6 +99,10 @@ for p, (j, b) in files.items():
                 tall = T[:, :, 1].max(1) - T[:, :, 1].min(1)
                 L = np.max(np.linalg.norm(T - np.roll(T, 1, axis=1), axis=2), axis=1); area = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1) / 2
                 kill = (tall > 40) & (area / np.maximum(L, 1e-9) < 0.3)
+                if not a.dropthin: kill[:] = False
+                for spec in filter(None, a.thin.split(',')):
+                    rx, lim = spec.rsplit('=', 1); H, W = map(float, lim.split(':'))
+                    if re.search(rx, nm): kill |= (tall > H) & (area / np.maximum(L, 1e-9) < W)
                 if kill.any():
                     I[kill] = I[kill][:, :1]; b[off:off + I.nbytes] = I.astype(t).tobytes(); changed = True
                     print('%s: %d thin strips into the sky of %s gone' % (os.path.basename(p), int(kill.sum()), nm))
@@ -121,7 +129,16 @@ for p, (j, b) in files.items():
             if have.all(): break
         if not have.all(): acc[~have] = rgb[solid].mean(0)
         A[..., :3] = np.where(solid[..., None], A[..., :3], np.clip(acc, 0, 255).astype(np.uint8)); return A
+    def keyblack(A):
+        lum = A[..., :3].astype(np.int32).sum(2) / 3
+        see = lum < 14
+        if not see.any(): return None
+        A[..., 3] = np.where(see, 0, A[..., 3]); return bleed(A)
     for m in j['materials']:
+        if a.keyblack and re.search(a.keyblack, m['name']):
+            if retexture(m, keyblack):
+                m.setdefault('extras', {})['draw'] = 'cutout'; m['alphaMode'] = 'MASK'; m['alphaCutoff'] = 0.5; changed = True
+                print('%s: %s black parts now see-through (cut-out)' % (os.path.basename(p), m['name']))
         if a.bleed and re.search(a.bleed, m['name']) and (m.get('extras') or {}).get('draw') in ('cutout', 'overlay'):
             if retexture(m, bleed): changed = True; print('%s: %s see-through pixels coloured from the wire' % (os.path.basename(p), m['name']))
         if a.greywhite:
