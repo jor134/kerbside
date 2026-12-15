@@ -835,7 +835,29 @@ async function readCarModel(url) {
     return { x0: b.x0 - 0.02, x1: b.x1 + 0.02, cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, cz: (b.z0 + b.z1) / 2, r: (b.y1 - b.y0) / 2 + 0.02 };
   };
   const W = tyre ? [box(1, 1), box(-1, 1), box(1, -1), box(-1, -1)] : null;
-  if (W && W.every(w => isFinite(w.cx))) groups.c = Object.fromEntries(['l', 'r', 'rl', 'rr'].map((k, i) => [k, [W[i].cx, W[i].cz, W[i].cy, W[i].r - 0.02]]));
+  // each wheel's own axle: the front tyres lean 3.9 degrees (camber), so rolling them about a level axle made them wobble
+  // (Dec 15). The axle is the direction the tyre is thinnest in (smallest spread of its triangles, area weighted), and
+  // the centre is the tyre's own middle.
+  const axle = (sx, sz) => {
+    let A = 0; const m = [0, 0, 0], C = [0, 0, 0, 0, 0, 0], pts = [];
+    for (let k = 0; k < tyre.out.length; k += 9) {
+      const o = tyre.out, cx = (o[k] + o[k + 3] + o[k + 6]) / 3, cy = (o[k + 1] + o[k + 4] + o[k + 7]) / 3, cz = (o[k + 2] + o[k + 5] + o[k + 8]) / 3;
+      if (cz * sz <= 0 || cx * sx <= 0) continue;
+      const ux = o[k + 3] - o[k], uy = o[k + 4] - o[k + 1], uz = o[k + 5] - o[k + 2], vx = o[k + 6] - o[k], vy = o[k + 7] - o[k + 1], vz = o[k + 8] - o[k + 2];
+      const a = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2; A += a; m[0] += cx * a; m[1] += cy * a; m[2] += cz * a; pts.push(cx, cy, cz, a);
+    }
+    if (!A) return null; m[0] /= A; m[1] /= A; m[2] /= A;
+    for (let k = 0; k < pts.length; k += 4) { const x = pts[k] - m[0], y = pts[k + 1] - m[1], z = pts[k + 2] - m[2], a = pts[k + 3] / A; C[0] += x * x * a; C[1] += x * y * a; C[2] += x * z * a; C[3] += y * y * a; C[4] += y * z * a; C[5] += z * z * a; }
+    // smallest spread = largest of (trace - C): power steps from the plain sideways axle
+    const t = C[0] + C[3] + C[5]; let v = [1, 0, 0];
+    for (let it = 0; it < 60; it++) { const n = [(t - C[0]) * v[0] - C[1] * v[1] - C[2] * v[2], -C[1] * v[0] + (t - C[3]) * v[1] - C[4] * v[2], -C[2] * v[0] - C[4] * v[1] + (t - C[5]) * v[2]], l = Math.hypot(...n); v = n.map(q => q / l); }
+    if (v[0] < 0) v = v.map(q => -q);
+    return { m, v };
+  };
+  if (W && W.every(w => isFinite(w.cx))) groups.c = Object.fromEntries(['l', 'r', 'rl', 'rr'].map((k, i) => {
+    const ax = axle(i % 2 ? -1 : 1, i < 2 ? 1 : -1), m = ax ? ax.m : [W[i].cx, W[i].cy, W[i].cz], v = ax ? ax.v : [1, 0, 0];
+    return [k, [m[0], m[2], m[1], W[i].r - 0.02, v[0], v[1], v[2]]];
+  }));
   const inside = (w, x, y, z) => x >= w.x0 && x <= w.x1 && (y - w.cy) ** 2 + (z - w.cz) ** 2 <= w.r * w.r;
   for (const m of meshes) {
     if (m.name === 'paint') { groups.paint.push(geo(m.out, m.nrm)); continue; }
@@ -867,7 +889,7 @@ CarGeo.darkNF = CarGeo.dark.clone(); CarGeo.miniDarkNF = CarGeo.dark.clone();
 // the four rolling wheels, then the two front wheels' steer-only carbon (brake ducts)
 const WK = ['wheelL', 'wheelR', 'wheelRL', 'wheelRR', 'wheelLFix', 'wheelRFix'], MWK = ['miniWheelL', 'miniWheelR', 'miniWheelRL', 'miniWheelRR', 'miniWheelLFix', 'miniWheelRFix'];
 for (const k of WK.concat(MWK)) CarGeo[k] = emptyGeo();
-CarGeo.wheelC = { l: [0.83, 1.44, 0.35, 0.35], r: [-0.83, 1.44, 0.35, 0.35], rl: [0.8, -1.55, 0.36, 0.36], rr: [-0.8, -1.55, 0.36, 0.36] }; // x, z, centre height, radius
+CarGeo.wheelC = { l: [0.83, 1.44, 0.35, 0.35, 1, 0, 0], r: [-0.83, 1.44, 0.35, 0.35, 1, 0, 0], rl: [0.8, -1.55, 0.36, 0.36, 1, 0, 0], rr: [-0.8, -1.55, 0.36, 0.36, 1, 0, 0] }; // x, z, centre height, radius, axle direction
 // the wheels' spokes in gunmetal (everything else on the wheel stays dark): with all-black wheels you couldn't see them turn
 // (rimM: since Dec 15 the race cars pass their own body paint, so the wheel faces match the car)
 const rimMat = KBMat({ color: 0x6e737a, side: THREE.DoubleSide }, 'satin');
@@ -877,14 +899,14 @@ function addSteerWheels(g, mat, mini, rimM) { // adds the wheels to a car group 
 }
 // Turn the front wheels a radians (positive: to the left) and roll all four as if the car had covered dist metres
 // (forward positive; each wheel by dist / its own radius), each about its own centre: turn about the upright, then roll
-// about the axle; the mesh is moved so the wheel's centre stays put.
+// about the wheel's own (cambered) axle; the mesh is moved so the wheel's centre stays put.
 const wQ = new THREE.Quaternion(), wQs = new THREE.Quaternion(), wC = new THREE.Vector3(), wV = new THREE.Vector3(), UPY = new THREE.Vector3(0, 1, 0), AXX = new THREE.Vector3(1, 0, 0);
 function steerWheels(g, a, dist = 0) {
   const w = g.userData.wheels; if (!w) return;
   const C = CarGeo.wheelC, cs = [C.l, C.r, C.rl, C.rr];
   for (let i = 0; i < w.length && i < 6; i++) {
-    const [x, z, y, r] = cs[i % 4], front = i < 2 || i > 3;
-    wQ.setFromAxisAngle(UPY, front ? a : 0); wQs.setFromAxisAngle(AXX, i > 3 ? 0 : dist / Math.max(0.2, r)); wQ.multiply(wQs);
+    const [x, z, y, r, ax = 1, ay = 0, az = 0] = cs[i % 4], front = i < 2 || i > 3;
+    wQ.setFromAxisAngle(UPY, front ? a : 0); wQs.setFromAxisAngle(AXX.set(ax, ay, az), i > 3 ? 0 : dist / Math.max(0.2, r)); wQ.multiply(wQs);
     wC.set(x, y, z); wV.copy(wC).applyQuaternion(wQ);
     w[i].quaternion.copy(wQ); w[i].position.copy(wC).sub(wV);
   }
@@ -4509,7 +4531,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs Pitside Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs Pitside Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '87'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '88'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
