@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-# Monaco's buildings faced with several window tiles instead of one, so the town doesn't read as one building.
-# Each tile keeps the original's layout (tools/monaco_facade.png: one window bay, the grey stone band along the
-# bottom at each floor's foot), so the texture coordinates glb_patch --facade gave the walls still fit. They differ
-# in wall colour, shutters and window: the pastel stucco, ochre and terracotta of the town. Each building gets
-# one, chosen per building (found from its roof), touching buildings different: see below. Writes the tiles to tools/monaco_facades/ too.
+# Monaco's buildings, each one plain shade (no windows), so the town doesn't read as one building.
+# Each building is found from its roof and gets one shade; buildings that touch get different ones (see below). The old
+# window tiles (tile(), tools/monaco_facades/) are no longer used.
 # usage: python3 tools/monaco_facades.py public/models/circuits/monaco.glb public/models/circuits/monaco.road.bin
 import sys, os, io, json, struct, zlib
 import numpy as np
@@ -67,11 +65,14 @@ for ti, t in enumerate(j['textures']):
 mi = [i for i, m in enumerate(j['materials']) if m['pbrMetallicRoughness'].get('baseColorTexture', {}).get('index') in ftex]
 if len(mi) != 1: sys.exit('facade material not found: %s' % mi)
 mi = mi[0]; base = j['materials'][mi]
-K = len(WALLS); os.makedirs(os.path.join(os.path.dirname(__file__), 'monaco_facades'), exist_ok=True)
-mats = []
+# Plain shades, no texture (Dec 14: the window tiles looked wrong in the headset): the off-whites, creams, beiges and
+# warm greys of Monaco's apartment blocks, picked from a photo of the town (k-means of its pale, unsaturated pixels),
+# at 85% because the app adds part of each surface's own colour back as glow.
+SHADES = [(251, 249, 244), (240, 232, 224), (227, 215, 206), (206, 202, 201), (214, 196, 180), (194, 186, 182), (196, 175, 159), (178, 169, 166), (169, 155, 149), (158, 140, 132)]
+K = len(SHADES); mats = []
 for k in range(K):
-    im = tile(k); im.save(os.path.join(os.path.dirname(__file__), 'monaco_facades', 'facade_%d.png' % k))
-    m = json.loads(json.dumps(base)); m['name'] = base['name'] + '_facade%d' % k; m['pbrMetallicRoughness']['baseColorTexture'] = {'index': add_png(im)}
+    m = json.loads(json.dumps(base)); m['name'] = base['name'] + '_shade%d' % k
+    m['pbrMetallicRoughness'].pop('baseColorTexture', None); m['pbrMetallicRoughness']['baseColorFactor'] = [round(c / 255 * 0.85, 4) for c in SHADES[k]] + [1]
     j['materials'].append(m); mats.append(len(j['materials']) - 1)
 
 def h32(*v): return zlib.crc32(np.array(v, np.int64).tobytes())
@@ -169,10 +170,9 @@ for mei, me in enumerate(j['meshes']):
             pa = put(np.ascontiguousarray(Praw[used]).tobytes(), j['accessors'][pr['attributes']['POSITION']]['componentType'], 'VEC3', len(used))
             Pk = P[used]; j['accessors'][pa]['min'] = (Praw[used].min(0)).tolist(); j['accessors'][pa]['max'] = (Praw[used].max(0)).tolist()
             na = put(np.ascontiguousarray(Nraw[used]).tobytes(), Nacc['componentType'], 'VEC3', len(used), {'normalized': True} if Nacc.get('normalized') else None)
-            ua = put(np.ascontiguousarray(Uraw[used]).tobytes(), Uacc['componentType'], 'VEC2', len(used), {'normalized': True} if Uacc.get('normalized') else None)
             it = 5123 if len(used) < 65536 else 5125
             ia = put(Ik2.astype(CT[it]).tobytes(), it, 'SCALAR', Ik2.size)
-            new.append({'attributes': {'POSITION': pa, 'NORMAL': na, 'TEXCOORD_0': ua}, 'indices': ia, 'material': mats[k], 'extras': json.loads(json.dumps(ex))})
+            exk = {k_: v_ for k_, v_ in ex.items() if k_ not in ('uvq', 'uvNorm', 'uvHalf')}; new.append({'attributes': {'POSITION': pa, 'NORMAL': na}, 'indices': ia, 'material': mats[k], 'extras': exk})
             counts[k] += sel.sum()
     me['primitives'] = new
 # drop the accessors and data nothing points at any more (the original facade pieces), then the unused materials' textures
