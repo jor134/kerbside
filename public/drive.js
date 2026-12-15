@@ -1624,7 +1624,8 @@ function updateGripLock() {
   for (const side of ['l', 'r']) {
     if (!on) { gripLock[side] = false; continue; }
     const d = gripWorld(side, _gw).distanceTo(xrPos[side]);
-    if (!gripLock[side] && d < 0.15) gripLock[side] = true; else if (gripLock[side] && d > 0.32) gripLock[side] = false;
+    // grab within 13 cm of a grip, let go past 15 cm (was 32 cm until Dec 15); the 2 cm between stops a hand at the edge flickering on and off
+    if (!gripLock[side] && d < 0.13) gripLock[side] = true; else if (gripLock[side] && d > 0.15) gripLock[side] = false;
   }
 }
 function gripPose(handedness) {
