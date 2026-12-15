@@ -2,6 +2,8 @@
    python3 tools/glb_flatsplit.py file.glb 'MATERIAL_REGEX' NEW_NAME '#rrggbb' road.bin
 Only triangles lying within 1.5 m of the road map's height and 30 m of the road move (pit lanes, paved run-offs; not
 flat bits up in the trees or on roofs).
+The new pieces keep every attribute and the extras of the piece they came from (texture coordinates included: the app's
+loader needs them, and the first Suzuka split left them out, so the whole model failed to load).
 Suzuka: its pit lane and some ground were merged into the trees' material ("Merged_materials"), whose texture is
 one tree with see-through gaps, so the pit lane was cut away and the green fill showed through as a lime strip."""
 import json, re, struct, sys
@@ -39,7 +41,7 @@ for mi, mesh in enumerate(j['meshes']):
             j['bufferViews'].append({'buffer': 0, 'byteOffset': len(BIN), 'byteLength': len(data), 'target': 34963}); BIN += data
             j['accessors'].append({'bufferView': len(j['bufferViews']) - 1, 'componentType': 5125, 'count': int(sel.sum()) * 3, 'type': 'SCALAR'})
             if target is p: p['indices'] = len(j['accessors']) - 1
-            else: add.append({'attributes': {'POSITION': p['attributes']['POSITION'], **({'NORMAL': p['attributes']['NORMAL']} if 'NORMAL' in p['attributes'] else {})}, 'indices': len(j['accessors']) - 1, 'material': mid})
+            else: add.append({'attributes': dict(p['attributes']), 'extras': dict(p.get('extras') or {}), 'indices': len(j['accessors']) - 1, 'material': mid})
     mesh['primitives'] += add
 while len(BIN) % 4: BIN.append(0)
 j['buffers'][0]['byteLength'] = len(BIN)

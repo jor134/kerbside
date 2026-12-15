@@ -2019,10 +2019,12 @@ async function readCircuitGLB(buf) {
     const geo = new THREE.BufferGeometry(), ex = p.extras || {}, q = ex.q;
     geo.setAttribute('position', new THREE.BufferAttribute(read(p.attributes.POSITION), 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(read(p.attributes.NORMAL), 3, true));
-    let uv = read(p.attributes.TEXCOORD_0);
-    if (ex.uvq) { const [u0, v0, su, sv] = ex.uvq, o = new Float32Array(uv.length); for (let i = 0; i < uv.length; i += 2) { o[i] = u0 + uv[i] * su; o[i + 1] = v0 + uv[i + 1] * sv; } uv = o; } // 16-bit steps over the piece's range
-    else if (ex.uvHalf) uv = halfToFloat(uv);
-    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2, !!ex.uvNorm)); // uvNorm: 16-bit fractions of 0..1
+    // a part with no texture coordinates (a plain coloured one: Suzuka's pit lane, split out by tools/glb_flatsplit.py)
+    // has none to read: reading them anyway threw and the whole circuit model failed to load (Suzuka, Dec 14)
+    let uv = p.attributes.TEXCOORD_0 != null ? read(p.attributes.TEXCOORD_0) : null;
+    if (uv && ex.uvq) { const [u0, v0, su, sv] = ex.uvq, o = new Float32Array(uv.length); for (let i = 0; i < uv.length; i += 2) { o[i] = u0 + uv[i] * su; o[i + 1] = v0 + uv[i + 1] * sv; } uv = o; } // 16-bit steps over the piece's range
+    else if (uv && ex.uvHalf) uv = halfToFloat(uv);
+    if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2, !!ex.uvNorm)); // uvNorm: 16-bit fractions of 0..1
     geo.setIndex(new THREE.BufferAttribute(read(p.indices), 1));
     const m = new THREE.Mesh(geo, mats[p.material]);
     if (q) { m.position.set(q[0], q[1], q[2]); m.scale.setScalar(q[3]); } // 16-bit positions: steps from the piece's corner
@@ -2200,7 +2202,12 @@ async function loadCircuitModel(tr) {
     if (window.KBDriveTrackChanged) window.KBDriveTrackChanged(tr.followsModel); // cars waiting on the grid were placed at the old heights (and shape)
     if (SAT.attrib && !SAT.attrib.includes(conf.credit)) setAttrib(SAT.attrib + '. ' + conf.credit);
     KBLog('circuit model: ' + conf.file + ' in place');
-  } catch (e) { KBLog('circuit model: ' + (e.message || e)); }
+  } catch (e) {
+    KBLog('circuit model: ' + (e.message || e));
+    // the lap may already have been moved onto the model's road (snap, follow) before the model failed: the drawn road and
+    // the cars' speed plans follow it, or the cars raced a line the road no longer matched (Suzuka, Dec 14)
+    if (gen === CM.gen && tr.followsModel) { try { computeViewpoints(tr); modelTrackMode = null; rebuildModelTrack(); if (realTrack) realWorld.remove(realTrack); realTrack = onLayer(buildTrackMeshes(tr, 7, 0.03), REAL); realWorld.add(realTrack); applyTrackVis(); if (window.KBDriveTrackChanged) window.KBDriveTrackChanged(true); } catch (e2) {} }
+  }
   finally { if (gen === CM.gen) { CM.loading = false; if (window.KBDriveTrackChanged) window.KBDriveTrackChanged(); } }
 }
 
