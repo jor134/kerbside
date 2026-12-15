@@ -525,7 +525,8 @@ function carPitch(ent, x, z, h) {
   const pr = tr.project(pitchV.set(x, 0, z), ent._ph == null ? -1 : ent._ph); ent._ph = pr.i;
   const a = tr.pts[(pr.i - 3 + tr.N) % tr.N], b = tr.pts[(pr.i + 3) % tr.N], run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
   const along = (Math.sin(h) * (b.x - a.x) + Math.cos(h) * (b.z - a.z)) / run; // +1 driving with the track, -1 against it
-  const want = -Math.atan((b.y - a.y) / run * along); // rotation.x: negative lifts the nose
+  // no real circuit climbs steeper than ~18% (0.18 rad): a bad height (a lap that lost its model) can't stand the world on end
+  const want = clamp(-Math.atan((b.y - a.y) / run * along), -0.3, 0.3); // rotation.x: negative lifts the nose
   ent._pitch = ent._pitch == null ? want : ent._pitch + (want - ent._pitch) * 0.2;
   return ent._pitch;
 }
