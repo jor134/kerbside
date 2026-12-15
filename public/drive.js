@@ -456,7 +456,7 @@ function carGroup(color, opacity) {
   const darkM = t ? KBMat({ color: 0x1c1f22, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }, 'matte') : KB.darkMat;
   g.add(new THREE.Mesh(KB.CarGeo.darkNF, darkM)); // the wheels are separate, so they can steer and roll
   const post = new THREE.Mesh(KB.CarGeo.post, darkM); g.add(post); g.userData.post = post;
-  return KB.addSteerWheels(g, darkM);
+  return KB.addSteerWheels(g, darkM, false, g.children[0].material); // spokes and hubs in the car's own paint
 }
 const RL = () => window.KBRally;
 const isHyper = k => typeof k === 'string' && k.startsWith('hyper_'); // a hypercar (rally.js's Hypercar class), on a circuit

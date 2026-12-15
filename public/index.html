@@ -843,7 +843,7 @@ async function readCarModel(url) {
     if (!groups.c) { groups.darkNF.push(geo(m.out, m.nrm)); continue; }
     // only the round parts roll (tyre, spokes, hub); the carbon in a wheel's drum (brake ducts, covers) isn't round, so
     // rolling it made the wheels look like they shook (Dec 15): at the front it only steers, at the back it stays put
-    const keep = [[], []], wl = [[], []], wr = [[], []], rl = [[], []], rr = [[], []], rim = m.name === 'rim', fix = m.name === 'carbon';
+    const keep = [[], []], wl = [[], []], wr = [[], []], rl = [[], []], rr = [[], []], rim = m.name === 'rim' || m.name === 'metal', fix = m.name === 'carbon'; // rim: spokes and centre hub, drawn in the car's colour
     for (let t = 0; t < m.out.length; t += 9) {
       let dst = keep;
       for (const [w, list] of (fix ? [[W[0], wl], [W[1], wr]] : [[W[0], wl], [W[1], wr], [W[2], rl], [W[3], rr]])) {
@@ -869,9 +869,10 @@ const WK = ['wheelL', 'wheelR', 'wheelRL', 'wheelRR', 'wheelLFix', 'wheelRFix'],
 for (const k of WK.concat(MWK)) CarGeo[k] = emptyGeo();
 CarGeo.wheelC = { l: [0.83, 1.44, 0.35, 0.35], r: [-0.83, 1.44, 0.35, 0.35], rl: [0.8, -1.55, 0.36, 0.36], rr: [-0.8, -1.55, 0.36, 0.36] }; // x, z, centre height, radius
 // the wheels' spokes in gunmetal (everything else on the wheel stays dark): with all-black wheels you couldn't see them turn
+// (rimM: since Dec 15 the race cars pass their own body paint, so the wheel faces match the car)
 const rimMat = KBMat({ color: 0x6e737a, side: THREE.DoubleSide }, 'satin');
-function addSteerWheels(g, mat, mini) { // adds the wheels to a car group (children 3 to 8): front left, front right, rear left, rear right, then the front brake ducts
-  const w = (mini ? MWK : WK).map(k => new THREE.Mesh(CarGeo[k], [mat, rimMat]));
+function addSteerWheels(g, mat, mini, rimM) { // adds the wheels to a car group (children 3 to 8): front left, front right, rear left, rear right, then the front brake ducts
+  const w = (mini ? MWK : WK).map(k => new THREE.Mesh(CarGeo[k], [mat, rimM || rimMat]));
   g.add(...w); g.userData.wheels = w; return g;
 }
 // Turn the front wheels a radians (positive: to the left) and roll all four as if the car had covered dist metres
@@ -894,7 +895,7 @@ function steerWheels(g, a, dist = 0) {
     const full = await readCarModel('models/f1/car.glb?v=3');
     swap(CarGeo.body, full.paint); swap(CarGeo.bodyOpen, full.paint); swap(CarGeo.dark, full.dark);
     const four = m => m.c && m.wl.length && m.wr.length && m.rl.length && m.rr.length;
-    // each wheel: its dark parts, then its spokes (a second group, drawn in rimMat)
+    // each wheel: its dark parts, then its spokes and hub (a second group, drawn in the rim material)
     const putW = (m, keys, nf) => { swap(nf, m.darkNF); ['wl', 'wr', 'rl', 'rr'].forEach((k, i) => {
       const geo = CarGeo[keys[i]], rims = m[k + 'Rim'] || [], nDark = m[k].reduce((n, g) => n + g.attributes.position.count, 0);
       swap(geo, m[k].concat(rims)); geo.clearGroups(); geo.addGroup(0, nDark, 0); geo.addGroup(nDark, Infinity, 1); });
@@ -4508,7 +4509,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs Pitside Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs Pitside Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '86'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '87'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
