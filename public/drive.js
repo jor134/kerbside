@@ -454,7 +454,7 @@ function carGroup(color, opacity) {
   const g = KB.carLOD(new THREE.Group()), t = opacity < 1; // drawn lighter when far away (index.html updateCarLODs)
   g.add(new THREE.Mesh(KB.CarGeo.body, KBMat({ color, transparent: t, opacity, depthWrite: !t, side: THREE.DoubleSide }, t ? 'matte' : 'paint')));
   const darkM = t ? KBMat({ color: 0x1c1f22, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }, 'matte') : KB.darkMat;
-  g.add(new THREE.Mesh(KB.CarGeo.darkNF, darkM)); // the front wheels are separate, so they can steer
+  g.add(new THREE.Mesh(KB.CarGeo.darkNF, darkM)); // the wheels are separate, so they can steer and roll
   const post = new THREE.Mesh(KB.CarGeo.post, darkM); g.add(post); g.userData.post = post;
   return KB.addSteerWheels(g, darkM);
 }
@@ -544,10 +544,11 @@ function placeMesh(ent, x, y, z, h, visible) {
   ent.real.position.set(x, y, z); ent.real.rotation.set(p, h, roll, 'YXZ');
   if (ent.model.userData.rider) ent.model.userData.rider.visible = !(ent === D.player && D.view === 'cockpit'); // on the bike, you are the rider
   if (ent.real.userData.rider) ent.real.userData.rider.visible = !(ent === D.player && D.view === 'cockpit');
-  const wa = visible ? ent.wheelA || 0 : 0; KB.steerWheels(ent.model, wa); KB.steerWheels(ent.real, wa);
-  if ((D.rally || isHyper(ent.veh)) && RL() && visible) { // the rally vehicles' and hypercars' wheels turn with the ground covered, and their bodies ride the suspension
-    if (ent._lx != null) { const d = Math.hypot(x - ent._lx, z - ent._lz); if (d < 15) ent._wd = (ent._wd || 0) + d * (ent.v < 0 ? -1 : 1); }
-    ent._lx = x; ent._lz = z;
+  // every vehicle's wheels turn with the ground covered (the F1 cars too, since Dec 14); a jump of 15 m or more is a reset, not driving
+  if (visible) { if (ent._lx != null) { const d = Math.hypot(x - ent._lx, z - ent._lz); if (d < 15) ent._wd = (ent._wd || 0) + d * (ent.v < 0 ? -1 : 1); } ent._lx = x; ent._lz = z; }
+  const own = (D.rally || isHyper(ent.veh)) && RL();
+  const wa = visible ? ent.wheelA || 0 : 0, wd = own ? 0 : ent._wd || 0; KB.steerWheels(ent.model, wa, wd); KB.steerWheels(ent.real, wa, wd);
+  if (own && visible) { // the rally vehicles' and hypercars' wheels turn their own way (rally.js), and their bodies ride the suspension
     const steer = clamp(wa, -0.6, 0.6);
     RL().animate(ent.model, ent._wd || 0, steer, ent.sus || 0); RL().animate(ent.real, ent._wd || 0, steer, ent.sus || 0);
   }
