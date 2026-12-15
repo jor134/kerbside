@@ -5,7 +5,9 @@ flat bits up in the trees or on roofs).
 The new pieces keep every attribute and the extras of the piece they came from (texture coordinates included: the app's
 loader needs them, and the first Suzuka split left them out, so the whole model failed to load).
 Suzuka: its pit lane and some ground were merged into the trees' material ("Merged_materials"), whose texture is
-one tree with see-through gaps, so the pit lane was cut away and the green fill showed through as a lime strip."""
+one tree with see-through gaps, so the pit lane was cut away and the green fill showed through as a lime strip.
+Pieces stored as 16-bit steps (extras.q = corner x, y, z and step size) are read through q (until Dec 14 they weren't, so
+such a piece was measured in raw steps and none of its flat triangles moved)."""
 import json, re, struct, sys
 import numpy as np
 
@@ -30,7 +32,7 @@ for mi, mesh in enumerate(j['meshes']):
         if not rx.search(j['materials'][p.get('material', 0)].get('name', '')): continue
         P = acc(p['attributes']['POSITION']).astype(np.float64); I = acc(p['indices']).reshape(-1, 3).astype(np.uint32)
         nrm = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]); ln = np.linalg.norm(nrm, axis=1) + 1e-12
-        W = P * S + T; cen = W[I].mean(1); gi = ((cen[:, 0] - gx0) / GC).astype(int); gk = ((cen[:, 2] - gz0) / GC).astype(int)
+        q = (p.get('extras') or {}).get('q'); W = P * q[3] + np.array(q[:3]) if q else P * S + T; cen = W[I].mean(1); gi = ((cen[:, 0] - gx0) / GC).astype(int); gk = ((cen[:, 2] - gz0) / GC).astype(int)
         inside = (gi >= 0) & (gk >= 0) & (gi < gnx) & (gk < gnz); gi = np.clip(gi, 0, gnx - 1); gk = np.clip(gk, 0, gnz - 1)
         flat = (np.abs(nrm[:, 1] / ln) >= up) & inside & (np.abs(cen[:, 1] - GH[gk, gi]) < 1.5) & (GSD[gk, gi] < 30)
         if not flat.any(): continue
