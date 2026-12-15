@@ -841,10 +841,12 @@ async function readCarModel(url) {
     if (m.name === 'paint') { groups.paint.push(geo(m.out, m.nrm)); continue; }
     groups.dark.push(geo(m.out, m.nrm));
     if (!groups.c) { groups.darkNF.push(geo(m.out, m.nrm)); continue; }
-    const keep = [[], []], wl = [[], []], wr = [[], []], rl = [[], []], rr = [[], []], rim = m.name === 'rim';
+    // only the round parts roll (tyre, spokes, hub); the carbon in a wheel's drum (brake ducts, covers) isn't round, so
+    // rolling it made the wheels look like they shook (Dec 15): at the front it only steers, at the back it stays put
+    const keep = [[], []], wl = [[], []], wr = [[], []], rl = [[], []], rr = [[], []], rim = m.name === 'rim', fix = m.name === 'carbon';
     for (let t = 0; t < m.out.length; t += 9) {
       let dst = keep;
-      for (const [w, list] of [[W[0], wl], [W[1], wr], [W[2], rl], [W[3], rr]]) {
+      for (const [w, list] of (fix ? [[W[0], wl], [W[1], wr]] : [[W[0], wl], [W[1], wr], [W[2], rl], [W[3], rr]])) {
         let all = true; for (let q = 0; q < 9 && all; q += 3) all = inside(w, m.out[t + q], m.out[t + q + 1], m.out[t + q + 2]);
         if (all) { dst = list; break; }
       }
@@ -852,7 +854,8 @@ async function readCarModel(url) {
     }
     groups.darkNF.push(geo(new Float32Array(keep[0]), new Float32Array(keep[1])));
     // a wheel's spokes (the 'rim' part) go in their own list, drawn lighter so you can see the wheels turn
-    for (const [k, l] of [['wl', wl], ['wr', wr], ['rl', rl], ['rr', rr]]) if (l[0].length) (groups[rim ? k + 'Rim' : k] = groups[rim ? k + 'Rim' : k] || []).push(geo(new Float32Array(l[0]), new Float32Array(l[1])));
+    for (const [k, l] of [['wl', wl], ['wr', wr], ['rl', rl], ['rr', rr]]) { const to = k + (rim ? 'Rim' : fix ? 'Fix' : '');
+      if (l[0].length) (groups[to] = groups[to] || []).push(geo(new Float32Array(l[0]), new Float32Array(l[1]))); }
   }
   return groups;
 }
@@ -861,12 +864,13 @@ async function readCarModel(url) {
 // parts (wheels included) stand in, so nothing goes missing.
 const emptyGeo = () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3)); return g; };
 CarGeo.darkNF = CarGeo.dark.clone(); CarGeo.miniDarkNF = CarGeo.dark.clone();
-const WK = ['wheelL', 'wheelR', 'wheelRL', 'wheelRR'], MWK = ['miniWheelL', 'miniWheelR', 'miniWheelRL', 'miniWheelRR'];
+// the four rolling wheels, then the two front wheels' steer-only carbon (brake ducts)
+const WK = ['wheelL', 'wheelR', 'wheelRL', 'wheelRR', 'wheelLFix', 'wheelRFix'], MWK = ['miniWheelL', 'miniWheelR', 'miniWheelRL', 'miniWheelRR', 'miniWheelLFix', 'miniWheelRFix'];
 for (const k of WK.concat(MWK)) CarGeo[k] = emptyGeo();
 CarGeo.wheelC = { l: [0.83, 1.44, 0.35, 0.35], r: [-0.83, 1.44, 0.35, 0.35], rl: [0.8, -1.55, 0.36, 0.36], rr: [-0.8, -1.55, 0.36, 0.36] }; // x, z, centre height, radius
 // the wheels' spokes in gunmetal (everything else on the wheel stays dark): with all-black wheels you couldn't see them turn
 const rimMat = KBMat({ color: 0x6e737a, side: THREE.DoubleSide }, 'satin');
-function addSteerWheels(g, mat, mini) { // adds the four wheels to a car group (children 3 to 6): front left, front right, rear left, rear right
+function addSteerWheels(g, mat, mini) { // adds the wheels to a car group (children 3 to 8): front left, front right, rear left, rear right, then the front brake ducts
   const w = (mini ? MWK : WK).map(k => new THREE.Mesh(CarGeo[k], [mat, rimMat]));
   g.add(...w); g.userData.wheels = w; return g;
 }
@@ -877,9 +881,9 @@ const wQ = new THREE.Quaternion(), wQs = new THREE.Quaternion(), wC = new THREE.
 function steerWheels(g, a, dist = 0) {
   const w = g.userData.wheels; if (!w) return;
   const C = CarGeo.wheelC, cs = [C.l, C.r, C.rl, C.rr];
-  for (let i = 0; i < w.length && i < 4; i++) {
-    const [x, z, y, r] = cs[i];
-    wQ.setFromAxisAngle(UPY, i < 2 ? a : 0); wQs.setFromAxisAngle(AXX, dist / Math.max(0.2, r)); wQ.multiply(wQs);
+  for (let i = 0; i < w.length && i < 6; i++) {
+    const [x, z, y, r] = cs[i % 4], front = i < 2 || i > 3;
+    wQ.setFromAxisAngle(UPY, front ? a : 0); wQs.setFromAxisAngle(AXX, i > 3 ? 0 : dist / Math.max(0.2, r)); wQ.multiply(wQs);
     wC.set(x, y, z); wV.copy(wC).applyQuaternion(wQ);
     w[i].quaternion.copy(wQ); w[i].position.copy(wC).sub(wV);
   }
@@ -887,19 +891,20 @@ function steerWheels(g, a, dist = 0) {
 (async function loadCarModel() {
   const swap = (geo, list) => { const m = mergeGeos(list); geo.dispose(); geo.setAttribute('position', m.attributes.position); geo.setAttribute('normal', m.attributes.normal); geo.computeBoundingSphere(); geo.computeBoundingBox(); };
   try {
-    const full = await readCarModel('models/f1/car.glb?v=2');
+    const full = await readCarModel('models/f1/car.glb?v=3');
     swap(CarGeo.body, full.paint); swap(CarGeo.bodyOpen, full.paint); swap(CarGeo.dark, full.dark);
     const four = m => m.c && m.wl.length && m.wr.length && m.rl.length && m.rr.length;
     // each wheel: its dark parts, then its spokes (a second group, drawn in rimMat)
     const putW = (m, keys, nf) => { swap(nf, m.darkNF); ['wl', 'wr', 'rl', 'rr'].forEach((k, i) => {
       const geo = CarGeo[keys[i]], rims = m[k + 'Rim'] || [], nDark = m[k].reduce((n, g) => n + g.attributes.position.count, 0);
-      swap(geo, m[k].concat(rims)); geo.clearGroups(); geo.addGroup(0, nDark, 0); geo.addGroup(nDark, Infinity, 1); }); };
+      swap(geo, m[k].concat(rims)); geo.clearGroups(); geo.addGroup(0, nDark, 0); geo.addGroup(nDark, Infinity, 1); });
+      ['wlFix', 'wrFix'].forEach((k, i) => { const geo = CarGeo[keys[4 + i]]; swap(geo, m[k] && m[k].length ? m[k] : [emptyGeo()]); geo.clearGroups(); geo.addGroup(0, Infinity, 0); }); };
     if (four(full)) { putW(full, WK, CarGeo.darkNF); CarGeo.wheelC = full.c; }
     else swap(CarGeo.darkNF, full.dark);
     const none = new THREE.BufferGeometry(); none.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); none.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
     swap(CarGeo.post, [none]);   // the model has its own halo; the separate centre post is no longer needed
     CarGeo.model = true;
-    const mini = await readCarModel('models/f1/car_mini.glb?v=2').catch(() => full);
+    const mini = await readCarModel('models/f1/car_mini.glb?v=3').catch(() => full);
     swap(CarGeo.miniBody, mini.paint); swap(CarGeo.miniDark, mini.dark);
     if (four(full) && four(mini)) putW(mini, MWK, CarGeo.miniDarkNF);
     else if (four(full)) putW(full, MWK, CarGeo.miniDarkNF);
@@ -921,7 +926,7 @@ function updateCarLODs(cam) {
     if (d && (d.geometry === CarGeo.dark || d.geometry === CarGeo.miniDark)) d.geometry = far ? CarGeo.miniDark : CarGeo.dark;
     else if (d && (d.geometry === CarGeo.darkNF || d.geometry === CarGeo.miniDarkNF)) d.geometry = far ? CarGeo.miniDarkNF : CarGeo.darkNF;
     const w = g.userData.wheels;
-    if (w) for (let i = 0; i < w.length && i < 4; i++) w[i].geometry = CarGeo[(far ? MWK : WK)[i]];
+    if (w) for (let i = 0; i < w.length && i < 6; i++) w[i].geometry = CarGeo[(far ? MWK : WK)[i]];
   }
 }
 function carMesh(color, mini) { // mini: the lighter model, for the small cars on the table
@@ -4503,7 +4508,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs Pitside Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs Pitside Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '84'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '85'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
