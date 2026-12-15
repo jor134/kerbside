@@ -26,9 +26,9 @@ as PITSIDE boards, textures resized and recompressed, geometry stored more compa
 - lemans.glb, lemans.2.glb, lemans.3.glb, lemans.road.bin: "(READ DESCRIPTION) Circuit de la Sarthe Le Mans"
   (https://sketchfab.com/3d-models/read-description-circuit-de-la-sarthe-le-mans-99a77cc2d7d44c1ab35982e4ac3d8974), its full
   version from the author's own download link; the 2017 layout kept (the sim's collision copy, the no-chicane Mulsanne,
-  crowds, marshals and parked vehicles left out), sponsor and logo boards made plain, roadside detail simplified,
+  crowds, marshals and parked vehicles left out), sponsor and logo boards made flat colours (tools/glb_flatsigns.py), roadside detail simplified,
   textures cut to 256-1024 px (tools/circuit_model.py --texcap)
 - nurburgring.glb, nurburgring.2.glb to .4.glb, nurburgring.road.bin.gz, nurburgring.line.json: "Nürburgring Gesamtstrecke
   1967 layout" (https://sketchfab.com/3d-models/nurburgring-gesamtstrecke-1967-layout-1e7f84b822bb447ea189023853c8ad35);
-  half of the hedge cards and wooden posts left out (tools/glb_thinpieces.py), textures cut to 2048 px; test track, its
-  period sponsor signs not yet made plain
+  half of the hedge cards and wooden posts left out (tools/glb_thinpieces.py), textures cut to 2048 px; test track; its
+  period sponsor boards painted over in their own colours (tools/glb_paintrects.py, tools/nurburgring_signs.json)

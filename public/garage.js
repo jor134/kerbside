@@ -708,9 +708,15 @@ const isGuest = () => { const H = window.KBHang; return !!(H && H.active && H.ac
 function carShown() { return !!built && App.env === 'garage' && renderer.xr.isPresenting && !(window.KBDrive && KBDrive.active) && !(spot && spot.seat != null) && !App.placing; }
 function carCircuits() {
   const m = new Map();
-  for (const x of (KB.getSessions && KB.getSessions()) || []) if (x.circuit_key != null && !m.has(x.circuit_key)) m.set(x.circuit_key, x);
+  // (the timing data's 2026 "Kuala Lumpur", circuit 12, is filed under Bahrain in place of the cancelled round: not a real
+  // second Bahrain circuit, so it's left out; Sakhir is the one)
+  const bogus = x => String(x.circuit_key) === '12' && /bahrain/i.test(x.country_name || '');
+  for (const x of (KB.getSessions && KB.getSessions()) || []) if (x.circuit_key != null && !m.has(x.circuit_key) && !bogus(x)) m.set(x.circuit_key, x);
   for (const x of (KB.getModelSessions && KB.getModelSessions()) || []) if (!m.has(x.circuit_key)) m.set(x.circuit_key, x); // circuits with a 3D model from other seasons (Imola)
-  const list = [...m.values()];
+  // in calendar order (Dec 15 2026; was newest race first, so Yas Marina led): by each race's date within its year, so
+  // Melbourne comes first and Abu Dhabi last, and a circuit from another season (Imola) sits where its race falls
+  const md = x => { const d = new Date(x.date_start || 0); return isNaN(d) ? 9999 : d.getUTCMonth() * 100 + d.getUTCDate(); };
+  const list = [...m.values()].sort((a, b) => md(a) - md(b));
   if (window.KBRally && KBRally.on()) { const S = KBRally.SESSIONS || [KBRally.SESSION]; if (look_ === 'desert') list.unshift(...S); else list.push(...S); } // the desert's stages, and a random one
   if (window.KBLeMans && KBLeMans.on()) list.push(KBLeMans.SESSION); // Le Mans, in the making
   if (window.KBNring && KBNring.on()) list.push(KBNring.SESSION); // the Nürburgring, test track

@@ -246,13 +246,13 @@ PLAIN_SRC = set()
 for m_ in j['materials']:
     t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
     if t_ and a.plain and re.search(a.plain, m_.get('name', '')): PLAIN_SRC.add(j['textures'][t_['index']]['source'])
-def plain(im): # the most common colour of the visible pixels everywhere, with the texture's own light and shade kept faintly
+def plain(im): # the most common colour of the visible pixels everywhere, flat
     rgba = np.asarray(im.convert('RGBA')).astype(np.float32); vis = rgba[..., 3] > 128
     px = rgba[vis][:, :3] if vis.any() else rgba[..., :3].reshape(-1, 3)
     q = (px // 32).astype(int); keys, cnt = np.unique(q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2], return_counts=True)
     top = keys[cnt.argmax()]; base = px[(q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2]) == top].mean(0)
-    lum = rgba[..., :3].mean(2, keepdims=True); shade = 0.85 + 0.15 * np.clip(lum / max(float(px.mean()), 1), 0, 1.5)
-    rgba[..., :3] = np.clip(base * shade, 0, 255); return Image.fromarray(rgba.astype(np.uint8), 'RGBA')
+    # flat: no light and shade kept (until Dec 15 2026 a faint 85-108% of it was, and the logos still showed, faded)
+    rgba[..., :3] = np.clip(base, 0, 255); return Image.fromarray(rgba.astype(np.uint8), 'RGBA')
 STEEL_SRC = set()
 for m_ in j['materials']:
     t_ = m_.get('pbrMetallicRoughness', {}).get('baseColorTexture')
