@@ -1023,6 +1023,9 @@ async function loadCircuitFor(sess) {
     await KB.loadRally(); RL().preload();
     const tr = await RL().makeTrack(sess.stage != null ? sess.stage : sess.circuit_key); KB.setTrack(tr); setDriveTrack(tr, 'Desert: ' + tr.stageName); return;
   }
+  if (sess && window.KBNring && (sess.ownline || KBNring.isKey(sess.circuit_key))) { // the Nürburgring (test track): its model's own line
+    const tr = await KBNring.track(); KB.setTrack(tr); setDriveTrack(tr, 'Nürburgring'); return;
+  }
   if (sess && window.KBLeMans && (sess.lemans || KBLeMans.isKey(sess.circuit_key))) { // Le Mans: its model's own line, no timing data
     const tr = await KBLeMans.track(); KB.setTrack(tr); setDriveTrack(tr, 'Le Mans'); return;
   }
