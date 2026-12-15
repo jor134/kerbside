@@ -66,6 +66,24 @@ R.HYPER = ['hyper_ferrari', 'hyper_peugeot', 'hyper_alpine'];
 R.hyperVeh = () => R.HYPER.includes(get('ps_hyperVeh')) ? get('ps_hyperVeh') : R.HYPER[0];
 R.setHyperVeh = k => { if (R.HYPER.includes(k)) put('ps_hyperVeh', k); };
 R.preloadHyper = () => R.preload(R.HYPER);
+// The GT class (dev preview, the GT garage look): GT3 cars, raced on the circuits like the hypercars (the same race-car
+// wheel in place of each one's own, models from tools/gtcar.py). Less downforce and a lower top speed than a hypercar.
+// The BMW and Porsche are left-hand drive (eye x +), the Supra right-hand (eye x -). Eyes about 8 cm under the windscreen's top.
+const GT_PH = { top: 79, wb: 2.75, hyper: true, eng: v => Math.min(8.5, 600 / Math.max(v, 4)), drag: v => 0.00115 * v * v + 0.12,
+  brk: v => 12.5 + 0.0014 * v * v, lat: v => 12 + 0.0016 * v * v, steerMax: v => 0.4 / (1 + v / 18) };
+Object.assign(VEH, {
+  gt_bmw: { name: 'BMW M4 GT3', file: 'gt/bmw', lod: 'gt/bmw.lod', len: 4.94, w: 2.06, h: 1.36, hyper: true, gt: true,
+    eye: { x: 0.30, y: 1.12, z: -0.40 }, wheel: { y: 0.75, z: 0.09, tilt: 0.45 }, ph: GT_PH },
+  gt_porsche: { name: 'Porsche 911 GT3 R', file: 'gt/porsche', lod: 'gt/porsche.lod', len: 4.62, w: 1.98, h: 1.21, hyper: true, gt: true,
+    eye: { x: 0.29, y: 1.02, z: -0.26 }, wheel: { y: 0.69, z: 0.25, tilt: 0.45 }, ph: GT_PH },
+  gt_supra: { name: 'Toyota GR Supra GT300', file: 'gt/supra', lod: 'gt/supra.lod', len: 4.53, w: 2.06, h: 1.39, hyper: true, gt: true,
+    eye: { x: -0.40, y: 1.05, z: -0.30 }, wheel: { y: 0.78, z: 0.21, tilt: 0.25 }, ph: GT_PH }
+});
+R.GT = ['gt_bmw', 'gt_porsche', 'gt_supra'];
+R.gtVeh = () => R.GT.includes(get('ps_gtVeh')) ? get('ps_gtVeh') : R.GT[0];
+R.setGtVeh = k => { if (R.GT.includes(k)) put('ps_gtVeh', k); };
+// the circuit-car class a garage look races: the Le Mans look's hypercars, the GT look's GT cars
+R.cls = gt => gt ? { list: R.GT, veh: R.gtVeh, set: R.setGtVeh, label: 'YOUR GT CAR' } : { list: R.HYPER, veh: R.hyperVeh, set: R.setHyperVeh, label: 'YOUR HYPERCAR' };
 R.KINDS = ['car', 'truck', 'buggy', 'bike'];
 R.veh = () => VEH[get('ps_rallyVeh')] ? get('ps_rallyVeh') : 'car';
 R.setVeh = k => { if (VEH[k]) put('ps_rallyVeh', k); };
@@ -73,7 +91,7 @@ R.spec = k => VEH[k] || VEH.car;
 
 const cache = {}, loaded = {};
 const VL = '7'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
-const HV = '5'; // the hypercars' models
+const HV = '5'; // the hypercars' and GT cars' models
 function loadGLB(name, ver = V) {
   // a name with a folder (hyper/…) is under models/ itself, with its own version
   if (!cache[name]) cache[name] = fetch(`models/${name.includes('/') ? name : 'desert/' + name}.glb?v=${name.includes('/') ? HV : ver}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(buf => parseVehicle(buf, name)).then(m => (loaded[name] = m))
@@ -101,13 +119,13 @@ async function parseVehicle(buf, name = '') {
     const pbr = md.pbrMetallicRoughness || {}, f = pbr.baseColorFactor || [1, 1, 1, 1], ti = pbr.baseColorTexture;
     // windows see-through whatever the source says; anything else with see-through bits is cut out, not blended (blended
     // parts drawn in the wrong order left holes in the bodywork)
-    const glass = /glass|vidrio|windscreen|window|optic/i.test(md.name) || (md.alphaMode === 'BLEND' && f[3] < 0.5 && !/water/i.test(md.name));
+    const glass = /glass|vidrio|windscreen|windshield|window|optic/i.test(md.name) || (md.alphaMode === 'BLEND' && f[3] < 0.5 && !/water/i.test(md.name));
     const water = /water/i.test(md.name);
     const film = !glass && !water && /translucent|decal|dirt|dust/i.test(md.name); // a thin see-through layer (dust on the truck): blended, never cut out
     const m = KBMat({ color: new THREE.Color(f[0], f[1], f[2]), map: ti ? texs[j.textures[ti.index].source] : null, side: THREE.DoubleSide }, glass ? 'glass' : /body|livery|Material\.00[12]/i.test(md.name) ? 'paint' : 'satin');
     if (water) { m.transparent = true; m.depthWrite = false; m.opacity = 0.82; m.color.setRGB(0.55, 0.78, 0.82); }
     // a hypercar's windscreen: clear, barely tinted. The Peugeot's is one sheet, the others' two, so the same tint through each
-    else if (glass && name.startsWith('hyper/')) { m.transparent = true; m.depthWrite = false; m.opacity = /peugeot/.test(name) ? 0.23 : 0.12; m.alphaMap = null; m.map = null; m.color.setRGB(0.78, 0.8, 0.82); }
+    else if (glass && /^(hyper|gt)\//.test(name)) { m.transparent = true; m.depthWrite = false; m.opacity = /peugeot/.test(name) ? 0.23 : 0.12; m.alphaMap = null; m.map = null; m.color.setRGB(0.78, 0.8, 0.82); }
     else if (glass) { m.transparent = true; m.depthWrite = false; m.opacity = Math.min(0.35, Math.max(0.22, f[3])); m.alphaMap = null; if (m.map) { m.map = null; m.color.setRGB(0.55, 0.62, 0.66); } } // the truck's glass texture was a dark, solid tint: plain light glass instead
     else if (film) { m.transparent = true; m.depthWrite = false; m.opacity = f[3]; }
     else if (md.alphaMode === 'BLEND' || md.alphaMode === 'MASK') m.alphaTest = md.alphaCutoff || 0.5;

@@ -459,7 +459,7 @@ function carGroup(color, opacity) {
   return KB.addSteerWheels(g, darkM, false, g.children[0].material); // spokes and hubs in the car's own paint
 }
 const RL = () => window.KBRally;
-const isHyper = k => typeof k === 'string' && k.startsWith('hyper_'); // a hypercar (rally.js's Hypercar class), on a circuit
+const isHyper = k => typeof k === 'string' && /^(hyper|gt)_/.test(k); // a hypercar or GT car (rally.js's Hypercar and GT classes), on a circuit
 function addMeshes(ent, color, tla, opacity) {
   if ((D.rally || isHyper(ent.veh)) && RL()) { // the desert rally, or a hypercar: the vehicle's own model (the lighter copy for everyone but you)
     const k = ent.veh || 'car', lod = !ent.isPlayer;
@@ -984,7 +984,7 @@ const Net = {
   publishSetup() {
     if (!D.track || !this.isHost()) return;
     if (D.track.rally) { this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, rally: true, name: D.trackName || 'Desert rally', laps: 1, aiLevel: cfg.aiLevel, g: cfg.rallyG || 3 } }); return; }
-    this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, aiLevel: cfg.aiLevel, hc: !!(window.KBGarage && KBGarage.look() === 'lemans'), outline: KB.packTrack(D.track) } }); // the host's bot level (and its rules) apply to everyone
+    this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, aiLevel: cfg.aiLevel, hc: window.KBGarage && KBGarage.look() === 'gt' ? 'gt' : !!(window.KBGarage && KBGarage.look() === 'lemans'), outline: KB.packTrack(D.track) } }); // the host's bot level (and its rules) apply to everyone
   },
   sendBots() {
     const now = performance.now(); if (now - (this.lastBots || 0) < 95) return; this.lastBots = now;
@@ -1066,8 +1066,12 @@ function startRace(kind) {
   D.ghostRec = [];
   D.rally = !!(tr.rally && RL()); D.wp = 0; D.pen = 0;
   // hypercars on a circuit: only from the Le Mans garage (a dev preview), or online the host's choice for everyone
-  D.hyper = !D.rally && !!(RL() && RL().HYPER) && (kind === 'online' && !Net.isHost() ? !!(Net.setup && Net.setup.hc) : !!(window.KBGarage && KBGarage.look() === 'lemans'));
-  setCabin(D.rally ? RL().veh() : D.hyper ? RL().hyperVeh() : null);
+  // and GT cars only from the GT garage (also a dev preview): D.cls is the class the field races
+  const gtOn = kind === 'online' && !Net.isHost() ? !!(Net.setup && Net.setup.hc === 'gt') : !!(window.KBGarage && KBGarage.look() === 'gt');
+  D.hyper = !D.rally && !!(RL() && RL().HYPER) && (kind === 'online' && !Net.isHost() ? !!(Net.setup && Net.setup.hc) : !!(window.KBGarage && /^(lemans|gt)$/.test(KBGarage.look())));
+  if (D.hyper && gtOn && !RL().GT) D.hyper = false;
+  D.cls = D.hyper ? RL().cls(gtOn) : null;
+  setCabin(D.rally ? RL().veh() : D.hyper ? D.cls.veh() : null);
   if (D.rally) { const n = kind === 'online' && Net.setup && Net.setup.g ? Net.setup.g : cfg.rallyG || 3; tr.g = 9.81 * gravityK(n); } // online: the host's
   let slot = 0, field = 1;
   if (D.kind === 'ai') {
@@ -1083,7 +1087,7 @@ function startRace(kind) {
   else { const g = D.rally && D.kind === 'tt' ? { s: -6, lat: 0 } : gridSlot(slot); D.player = Sim.newCar(tr, g.s, g.lat, 0); }
   D.player.isPlayer = true;
   if (D.hyper) { // a hypercar keeps its own best lap (and ghost) on each circuit, apart from the formula car's
-    setVehicle(D.player, RL().hyperVeh()); D.prof = D.player.prof;
+    setVehicle(D.player, D.cls.veh()); D.prof = D.player.prof;
     if (D.kind === 'tt') { const b = store.get(bestKey(tr), null); D.ttBest = b ? b.time : null; D.ownGhost = b && b.ghost ? b : null; D.lap.best = D.ttBest; }
   }
   if (D.rally) {
@@ -1099,7 +1103,7 @@ function startRace(kind) {
       const ai = Object.assign(Sim.newCar(tr, g.s, g.lat, 0), { wait: 0.15 + Math.random() * 0.35,
         lv: Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur, skill: (Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur).pace * (0.975 + Math.random() * 0.025) * (1 - n * 0.002), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 });
       if (D.rally) setVehicle(ai, RL().KINDS[(i + 1) % 4]); // a mixed field: cars, trucks, buggies and bikes
-      else if (D.hyper) setVehicle(ai, RL().HYPER[(i + 1) % RL().HYPER.length]);
+      else if (D.hyper) setVehicle(ai, D.cls.list[(i + 1) % D.cls.list.length]);
       addMeshes(ai, AI_COLORS[i % AI_COLORS.length], ai.tla, 1);
       D.ais.push(ai);
     }
@@ -1111,7 +1115,7 @@ function startRace(kind) {
       const g = gridSlot(n), i = k++;
       const ai = Object.assign(Sim.newCar(tr, g.s, g.lat, 0), { botId: bid, wait: 0.15 + Math.random() * 0.35,
         lv: Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur, skill: (Sim.AI_LV[cfg.aiLevel] || Sim.AI_LV.amateur).pace * (0.975 + Math.random() * 0.025) * (1 - n * 0.002), tla: AI_NAMES[i % AI_NAMES.length], nx: 0, nz: 0 });
-      if (D.rally) setVehicle(ai, RL().KINDS[(i + 1) % 4]); else if (D.hyper) setVehicle(ai, RL().HYPER[(i + 1) % RL().HYPER.length]);
+      if (D.rally) setVehicle(ai, RL().KINDS[(i + 1) % 4]); else if (D.hyper) setVehicle(ai, D.cls.list[(i + 1) % D.cls.list.length]);
       addMeshes(ai, AI_COLORS[i % AI_COLORS.length], ai.tla, 1); D.ais.push(ai);
     });
   }

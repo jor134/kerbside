@@ -6,7 +6,7 @@
 <title>Pitside</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
-<script src="boot.js?v=6"></script><script src="unlock.js?v=23" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
+<script src="boot.js?v=6"></script><script src="unlock.js?v=24" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -1550,7 +1550,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) { scenery.model.visible = App.scenery && !circuitModelShown(); scenery.real.visible = App.scenery && !CM.real; } placeSat(); } // placeSat shows or hides the trees
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '81';
+const GARAGE_VER = '82';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -1577,7 +1577,7 @@ function setPtWindow(on) {
 function setLook(look, opts) { // pit garage dressing: team garage or casino (host's choice in a hangout)
   opts = opts || {};
   if (!opts.fromHost && window.KBHang && KBHang.active() && !KBHang.isHost()) { toast('In a hangout, the host chooses the surroundings.'); refreshEnvUI(); return; }
-  App.garageLook = look === 'casino' || look === 'desert' || look === 'lemans' ? look : 'team'; // desert: the rally bivouac; lemans: the Le Mans garage (both dev only for now)
+  App.garageLook = look === 'casino' || look === 'desert' || look === 'lemans' || look === 'gt' ? look : 'team'; // desert: the rally bivouac; lemans: the Le Mans garage (both dev only for now)
   if (!opts.fromHost) store.set('garageLook', App.garageLook);
   if (window.KBGarage) KBGarage.setLook(App.garageLook);
   if (!opts.fromHost && window.KBHang && KBHang.active()) KBHang.publishEnv(App.env);
@@ -2106,6 +2106,12 @@ async function loadDesertStage(tr, conf) {
 // Le Mans (dev only for now: dev:lemans on the room keyboard, or the switch in the debug menu): the endurance circuit, raced
 // on its model's own line (models/circuits/lemans.line.json, the lap from the start line by the scoring tower, in the
 // model's metres), so the model sits where it was made and needs no lining up with timing data
+// The GT garage (dev only for now: dev:gt on the room keyboard, or the GT switch in the debug menu): a garage look in the
+// Le Mans garage's style where the whole field races GT cars (rally.js's GT class) on the circuits
+const GTDev = window.KBGT = {
+  on: () => { try { return localStorage.getItem('ps_gt') === '1'; } catch (e) { return false; } },
+  toggle() { const on = !GTDev.on(); try { localStorage.setItem('ps_gt', on ? '1' : ''); } catch (e) {} if (!on && App.garageLook === 'gt') setLook('team'); return on; }
+};
 const LeMans = window.KBLeMans = {
   on: () => { try { return localStorage.getItem('ps_lemans') === '1'; } catch (e) { return false; } },
   toggle() { const on = !LeMans.on(); try { localStorage.setItem('ps_lemans', on ? '1' : ''); } catch (e) {} return on; },
@@ -3371,9 +3377,9 @@ function drawXRPanel() {
   const inGarage = App.env === 'garage' && window.KBGarage && KBGarage.setAway;
   if (inGarage) {
     const aw = KBGarage.atPitwall(); btn(UIW - 232, y5, 200, aw ? '‹ Back to garage' : 'Pitwall ›', aw, () => setSpot(!aw));
-    if (window.KBRally && (KBRally.on() || LeMans.on())) { // with the desert rally or Le Mans switched on, this button goes round the looks
-      const looks = ['team', 'casino'].concat(KBRally.on() ? ['desert'] : [], LeMans.on() ? ['lemans'] : []), L = App.garageLook, next = looks[(looks.indexOf(L) + 1) % looks.length];
-      btn(240, y5, 170, { team: 'Look: Team', casino: 'Look: Casino', desert: 'Look: Desert', lemans: 'Look: Le Mans' }[L] || 'Look: Team', L !== 'team', () => setLook(next));
+    if (window.KBRally && (KBRally.on() || LeMans.on() || GTDev.on())) { // with the desert rally, Le Mans or the GT garage switched on, this button goes round the looks
+      const looks = ['team', 'casino'].concat(KBRally.on() ? ['desert'] : [], LeMans.on() ? ['lemans'] : [], GTDev.on() && KBRally.GT ? ['gt'] : []), L = App.garageLook, next = looks[(looks.indexOf(L) + 1) % looks.length];
+      btn(240, y5, 170, { team: 'Look: Team', casino: 'Look: Casino', desert: 'Look: Desert', lemans: 'Look: Le Mans', gt: 'Look: GT' }[L] || 'Look: Team', L !== 'team', () => setLook(next));
     } else btn(240, y5, 170, 'Casino', App.garageLook === 'casino', () => setLook(App.garageLook === 'casino' ? 'team' : 'casino'));
     c.font = '500 16px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
     c.fillText('Your stream: sign in, play live, full screen,', 428, y5 + 26);
@@ -3422,9 +3428,10 @@ function drawXRPanel() {
   btn(32, y8, 300, App.xrPage === 'races' ? 'Back to timing' : 'Load a race', App.xrPage === 'races', () => { App.xrPage = App.xrPage === 'races' ? 'main' : 'races'; if (App.xrPage === 'races' && !sessions.length) loadSessionList(App.xrYear || new Date().getFullYear()).then(() => { App.uiDirty = true; }); });
   btn(342, y8, 250, App.source === 'live' ? 'Live: on' : 'Go live', App.source === 'live', () => { App.xrPage = 'main'; showSource('live'); Live.connect(); });
   if (App.debug && window.KBUnlock && KBUnlock.dev && window.KBRally) { // creator unlock + debug on: the dev switches (desert rally, Le Mans), in the tutorial's place (the headset keyboard can't be relied on to type dev:desert)
-    btn(602, y8, 58, 'Desert', KBRally.on(), () => { const on = KBRally.toggle(); KBLog('desert rally ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'Desert rally on: tap the Look button until it says Desert.' : 'Desert rally off.', 5000); });
-    btn(664, y8, 58, 'Le Mans', LeMans.on(), () => { const on = LeMans.toggle(); KBLog('Le Mans ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'Le Mans on: it’s in the car’s circuit list.' : 'Le Mans off.', 5000); });
-    btn(726, y8, 56, 'Nring', Nring.on(), () => { const on = Nring.toggle(); KBLog('Nürburgring ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'Nürburgring on: it’s in the car’s circuit list.' : 'Nürburgring off.', 5000); });
+    btn(602, y8, 48, 'Desert', KBRally.on(), () => { const on = KBRally.toggle(); KBLog('desert rally ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'Desert rally on: tap the Look button until it says Desert.' : 'Desert rally off.', 5000); });
+    btn(654, y8, 50, 'Le Mans', LeMans.on(), () => { const on = LeMans.toggle(); KBLog('Le Mans ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'Le Mans on: it’s in the car’s circuit list.' : 'Le Mans off.', 5000); });
+    btn(708, y8, 44, 'Nring', Nring.on(), () => { const on = Nring.toggle(); KBLog('Nürburgring ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'Nürburgring on: it’s in the car’s circuit list.' : 'Nürburgring off.', 5000); });
+    btn(756, y8, 32, 'GT', GTDev.on(), () => { const on = GTDev.toggle(); KBLog('GT garage ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'GT garage on: tap the Look button for Look: GT.' : 'GT garage off.', 5000); });
   }
   else btn(602, y8, 180, window.KBTut && KBTut.active() ? 'Tutorial: on' : 'Tutorial', !!(window.KBTut && KBTut.active()), () => { if (!window.KBTut) return; if (KBTut.active()) KBTut.finish(false); else KBTut.start(); });
   btn(792, y8, 200, App.debug ? 'Debug: on' : 'Debug info', !!App.debug, () => { App.debug = !App.debug; App.debugDirty = true; });
@@ -3739,6 +3746,7 @@ function debugLines() {
   L.push(`Hangout: ${H ? (H.joined ? 'joined ' + H.code : 'not joined') + ' · socket ' + (H.ws ? ['connecting', 'open', 'closing', 'closed'][H.ws.readyState] : 'none') + ' · people ' + (H.peers || []).length : 'not loaded'} · builds g${G ? G.build : '-'} p${window.KBPoker ? KBPoker.build : '-'} h${window.KBHang ? KBHang.hangBuild : '-'}`);
   L.push('Le Mans: ' + (LeMans.on() ? 'on' : 'off (type dev:lemans)'));
   L.push('Nürburgring: ' + (Nring.on() ? 'on' : 'off (type dev:nring)'));
+  L.push('GT garage: ' + (GTDev.on() ? 'on' : 'off (type dev:gt)'));
   L.push('Desert rally: ' + (window.KBRally ? (KBRally.on() ? 'on' : 'off (type dev:desert)') : 'not loaded' + (rallyErr ? ' (' + rallyErr + ')' : '')) + ' · look ' + App.garageLook);
   if (App.garageLook === 'desert' && window.KBGarage && KBGarage.skyInfo) L.push('Desert garage: ' + KBGarage.skyInfo());
   L.push('Test cubes: pink = on the poker table, blue = on the casino, yellow = in the room at the table');
@@ -4525,7 +4533,7 @@ const DRIVER_VER = '7';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '7', SCREEN_VER = '29', RALLY_VER = '28';
+const TUT_VER = '7', SCREEN_VER = '29', RALLY_VER = '29';
 let rallyLoading = null;
 function loadRally() { // the desert rally (rally.js): loaded at start, it's small; the models come only when they're needed
   if (window.KBRally) return Promise.resolve();
@@ -4553,7 +4561,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs Pitside Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs Pitside Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '90'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '91'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

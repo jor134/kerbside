@@ -24,6 +24,7 @@ ap.add_argument('--full', default='', help='materials kept at full detail (the b
 ap.add_argument('--scale', type=float, default=0, help='fixed scale instead of --len (props and scenery)')
 ap.add_argument('--keep', default='', help='keep only materials matching this')
 ap.add_argument('--maxtex', type=int, default=1024)
+ap.add_argument('--minpart', type=int, default=1500, help='each part keeps at least this many triangles (lower for light copies of cars made of many parts)')
 ap.add_argument('--drop', default='')
 ap.add_argument('--driver', default='')
 ap.add_argument('--paint', default='')
@@ -124,7 +125,7 @@ if A.tris and total + kept_ > A.tris:
     ratio = max(0.05, (A.tris - kept_) / max(total, 1))
     for mi, g in groups.items():
         if full_(mi): continue
-        n = len(g["I"]); want = max(min(n, 1500), int(n * ratio)) # small parts (a trunk, a pond) kept whole
+        n = len(g["I"]); want = max(min(n, A.minpart), int(n * ratio)) # small parts (a trunk, a pond) kept whole
         if n <= want + 8: continue
         # drop unused vertices first
         used = np.unique(g['I']); remap = -np.ones(len(g['P']), np.int64); remap[used] = np.arange(len(used))

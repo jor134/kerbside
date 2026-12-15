@@ -32,7 +32,7 @@ function outsideWindow(mat) { // don't draw this where the window is
   return mat;
 }
 let teamHex = '#D2342B';
-function setTeamColor(hex) { teamHex = hex || '#D2342B'; if (look_ !== 'casino' && look_ !== 'lemans') teamMat.color.set(teamHex); }
+function setTeamColor(hex) { teamHex = hex || '#D2342B'; if (look_ !== 'casino' && look_ !== 'lemans' && look_ !== 'gt') teamMat.color.set(teamHex); }
 
 /* ---------------- Building it ---------------- */
 // Local frame: floor at y = 0, the table at the origin, +z towards where you stood when you placed the table,
@@ -809,9 +809,9 @@ function drawCarPanel() {
       // hypercars only in the Le Mans garage (a dev preview for now): there the whole field races them, and you pick
       // yours here; every other garage races the formula cars
       const R = window.KBRally;
-      if (look_ === 'lemans' && R && R.HYPER) {
-        lab('YOUR HYPERCAR', 388); const hv = R.hyperVeh();
-        R.HYPER.forEach((k, i) => btn(24 + i * 242, 396, 232, R.spec(k).name, false, () => R.setHyperVeh(k), hv === k, 48));
+      if ((look_ === 'lemans' || look_ === 'gt') && R && R.HYPER && (look_ !== 'gt' || R.GT)) { // the GT garage: the GT cars, picked the same way
+        const K = R.cls(look_ === 'gt'); lab(K.label, 388); const hv = K.veh();
+        K.list.forEach((k, i) => btn(24 + i * 242, 396, 232, R.spec(k).name, false, () => K.set(k), hv === k, 48));
       }
       btn(24, 458, 330, 'Start race', true, startCarRace, false, 60);
       c.font = '500 17px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
@@ -914,11 +914,11 @@ function updateCar(dt) {
 }
 function setLook(l) {
   const was = look_;
-  look_ = l === 'casino' || (l === 'desert' && window.KBRally) || (l === 'lemans' && window.KBLeMans && KBLeMans.on() && window.KBRally) ? l : 'team';
-  const C = look_ === 'casino' ? CASINO : look_ === 'lemans' ? LEMANS : SAVED;
+  look_ = l === 'casino' || (l === 'desert' && window.KBRally) || (l === 'lemans' && window.KBLeMans && KBLeMans.on() && window.KBRally) || (l === 'gt' && window.KBGT && KBGT.on() && window.KBRally && KBRally.GT) ? l : 'team';
+  const C = look_ === 'casino' ? CASINO : look_ === 'lemans' || look_ === 'gt' ? LEMANS : SAVED; // the GT garage: the Le Mans garage's style
   M.inWall.color.setHex(C.inWall); M.inBack.color.setHex(C.inBack); M.ceil.color.setHex(C.ceil); M.glow.color.setHex(C.glow);
   teamMat.color.set(C.team != null ? C.team : teamHex);
-  if (built) lemansBanner().visible = look_ === 'lemans';
+  if (built) { const b = lemansBanner(); b.visible = look_ === 'lemans' || look_ === 'gt'; b.material.map = look_ === 'gt' ? bannerTex('PITSIDE  ·  GT  ·  SPRINT') : bannerTex('PITSIDE  ·  ENDURANCE  ·  24 HOURS'); }
   if (built) built.casino.group.visible = look_ === 'casino';
   if (look_ !== 'casino' && spot && spot.seat != null) setSpot(null);
   applyDesert();
@@ -955,22 +955,22 @@ const desertShown = () => look_ === 'desert' && !!desert.show;
 // The hypercar garage: the team garage with the hypercar you'll race standing on the jacks in place of the formula car,
 // in the Le Mans garage look (a dev preview: hypercars appear nowhere else)
 const hyper = { kind: null, g: null };
-const hyperOn = () => !!window.KBRally && !!KBRally.HYPER && look_ === 'lemans';
+const hyperOn = () => !!window.KBRally && !!KBRally.HYPER && (look_ === 'lemans' || (look_ === 'gt' && !!KBRally.GT)); // and the GT cars in the GT garage
 // the Le Mans garage's banner, high on the back wall
-let lmBanner = null;
+let lmBanner = null; const bannerTexs = {};
+const bannerTex = text => bannerTexs[text] || (bannerTexs[text] = canvasTex(1024, 128, (c, w, h) => { // the Le Mans banner, or the GT garage's
+  c.fillStyle = '#1b3d8f'; c.fillRect(0, 0, w, h); c.fillStyle = '#f2c200'; c.fillRect(0, h - 14, w, 14); c.fillRect(0, 0, w, 6);
+  c.fillStyle = '#ffffff'; c.font = '700 78px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, w / 2, h / 2 + 2);
+}));
 function lemansBanner() {
   if (lmBanner) return lmBanner;
-  const t = canvasTex(1024, 128, (c, w, h) => {
-    c.fillStyle = '#1b3d8f'; c.fillRect(0, 0, w, h); c.fillStyle = '#f2c200'; c.fillRect(0, h - 14, w, 14); c.fillRect(0, 0, w, 6);
-    c.fillStyle = '#ffffff'; c.font = '700 78px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('PITSIDE  ·  ENDURANCE  ·  24 HOURS', w / 2, h / 2 + 2);
-  });
-  lmBanner = new THREE.Mesh(new THREE.PlaneGeometry(7, 0.875), new THREE.MeshBasicMaterial({ map: t }));
+  lmBanner = new THREE.Mesh(new THREE.PlaneGeometry(7, 0.875), new THREE.MeshBasicMaterial({ map: bannerTex('PITSIDE  ·  ENDURANCE  ·  24 HOURS') }));
   lmBanner.position.set(0, Ht - 0.55, Dback - 0.06); lmBanner.rotation.y = Math.PI; lmBanner.visible = false; built.G.add(lmBanner);
   return lmBanner;
 }
 function syncHyper() {
   if (!built) return;
-  const want = hyperOn() ? KBRally.hyperVeh() : null;
+  const want = hyperOn() ? KBRally.cls(look_ === 'gt').veh() : null;
   if (want !== hyper.kind) {
     if (hyper.g) built.car.remove(hyper.g);
     hyper.kind = want; hyper.g = want ? KBRally.vehicle(want, false, carHex()) : null;
