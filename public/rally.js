@@ -14,7 +14,11 @@ const R = {};
 /* ---------------- Switch and choices ---------------- */
 const get = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
 const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
-R.on = () => get('ps_desert') === '1';
+// Released to everyone Dec 18 2026, 1 p.m. Toronto time (racing it needs Pitside Pass like every circuit but Montreal);
+// before that only a headset with the dev switch (dev:desert) sees it
+R.RELEASE = Date.parse('2026-12-18T13:00:00-05:00');
+R.released = () => Date.now() >= R.RELEASE;
+R.on = () => R.released() || get('ps_desert') === '1';
 R.toggle = () => { const on = !R.on(); put('ps_desert', on ? '1' : ''); return on; };
 R.KEY = 'desert';
 R.isKey = k => /^desert(\d|-random)?$/.test(String(k));

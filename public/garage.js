@@ -563,7 +563,8 @@ function updateRaceBar() {
    which forwards it to the studio's Discord channel (src/worker.js). */
 const NT = s => Date.parse(s);
 const NEWS = [
-  { to: NT('2027-03-31T00:00:00-04:00'), art: 'desert', ribbon: 'COMING SOON', head: 'DESERT RALLY: COMING SOON', text: 'Car, truck, buggy or bike over the dunes, through an oasis and an old fort. With its own garage.' },
+  { from: NT('2026-12-18T13:00:00-05:00'), to: NT('2027-03-31T00:00:00-04:00'), art: 'desert', ribbon: 'OUT NOW', head: 'DESERT RALLY IS HERE', text: 'Car, truck, buggy or bike over the dunes, through an old fort, a canyon and an oasis. Tap Look in the menu for the desert garage.' },
+  { to: NT('2026-12-18T13:00:00-05:00'), art: 'desert', ribbon: 'COMING SOON', head: 'DESERT RALLY: COMING SOON', text: 'Car, truck, buggy or bike over the dunes, through an oasis and an old fort. With its own garage.' },
   { to: NT('2027-01-15T00:00:00-05:00'), head: 'PITSIDE IS OUT NOW', text: 'Thanks for playing! It’s launch week: fixes and improvements are already on the way.' },
   { to: NT('2027-06-30T00:00:00-04:00'), head: 'MONTREAL IS FREE TO RACE', text: 'Race Circuit Gilles Villeneuve on your own any time, against bots or the clock. Every other circuit comes with Pitside Pass.' },
   { to: NT('2027-02-28T00:00:00-05:00'), head: 'TRY THE SCREEN BROWSER FREE', text: 'The room screen’s web browser is free to try for 15 minutes. The full paid unlock is coming soon.' },
@@ -783,7 +784,7 @@ function drawCarPanel() {
       c.fillStyle = '#E9E6DF'; c.font = '700 34px "Barlow Condensed"'; c.textAlign = 'center'; c.fillText(name, CPW / 2, 188, CPW - 260);
       if (cur) { // the country, and whether the circuit has its full 3D model yet or is still the outline from the timing data
         const full = !cur.desert && KB.hasCircuitModel && KB.hasCircuitModel(cur.circuit_key), country = cur.country_name || '';
-        c.font = '600 20px Barlow, sans-serif'; const tag = cur.desert || cur.lemans || cur.ownline ? 'Dev preview' : full ? 'Fully modelled' : 'In progress', sep = country ? '  ·  ' : '';
+        c.font = '600 20px Barlow, sans-serif'; const tag = cur.desert && window.KBRally && KBRally.released && KBRally.released() ? 'Desert rally' : cur.desert || cur.lemans || cur.ownline ? 'Dev preview' : full ? 'Fully modelled' : 'In progress', sep = country ? '  ·  ' : '';
         const wC = c.measureText(country + sep).width, wT = c.measureText(tag).width, x0 = CPW / 2 - (wC + wT) / 2;
         c.textAlign = 'left'; c.fillStyle = '#94A1A8'; c.fillText(country + sep, x0, 220); c.fillStyle = full ? '#6FCF7A' : '#E8B04A'; c.fillText(tag, x0 + wC, 220);
       }
