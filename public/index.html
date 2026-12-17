@@ -3631,9 +3631,13 @@ function placementTick(frame) {
 }
 function xrHead() { const cam = renderer.xr.getCamera(camera); return new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld); }
 function xrForward() { const cam = renderer.xr.getCamera(camera); const f = new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion().setFromRotationMatrix(cam.matrixWorld)); f.y = 0; return f.lengthSq() ? f.normalize() : new THREE.Vector3(0, 0, -1); }
-function placeInFront() { // the circuit table at a comfortable standing height, a step in front of you
+// The circuit table's height for how you are now: standing (eyes over 1.35 m), at about hip height, 0.75 to 1.05 m;
+// sitting, a coffee table under your eyes, 0.5 to 0.75 m
+const tableHeight = head => head.y < 1.35 ? Math.max(0.5, Math.min(0.75, head.y - 0.5)) : Math.max(0.75, Math.min(1.05, head.y - 0.6));
+function placeInFront() { // the circuit table a step in front of you, at a height for standing or sitting, whichever you are
   const head = xrHead(), f = xrForward();
-  placeTabletop(head.clone().addScaledVector(f, 0.7).setY(Math.max(0.75, Math.min(1.05, head.y - 0.6))));
+  placeTabletop(head.clone().addScaledVector(f, 0.7).setY(tableHeight(head)));
+  KBLog(`table placed for ${head.y < 1.35 ? 'sitting' : 'standing'} (eyes ${head.y.toFixed(2)} m): ${App.anchor.y.toFixed(2)} m high`);
 }
 function placeTabletop(p) {
   App.anchor.copy(p); App.placed = true; App.placing = false; reticle.visible = false;
@@ -3927,8 +3931,8 @@ function resetView() {
   if (window.KBGarage && KBGarage.inCar && KBGarage.inCar()) { KBGarage.recenterCar(); toast('Back in the cockpit.', 2500); return; } // in the garage car: re-seat you, don't leave it
   if (window.KBGarage && KBGarage.atPitwall && KBGarage.atPitwall()) { KBGarage.setAway(false); setTimeout(() => KBGarage.setAway(true), 120); toast('View reset.', 2500); return; } // step back onto the same spot
   if (window.KBGarage && KBGarage.roaming && KBGarage.roaming()) { KBGarage.setAway(false); toast('Back at the table.', 2500); return; } // walked off: go back to the circuit table
-  if (App.view !== 'trackside') { // the table (and the garage around it) moves in front of you, at the height it was
-    const head = xrHead(), f = xrForward(), y = App.placed ? App.anchor.y : Math.max(0.3, head.y - 0.55);
+  if (App.view !== 'trackside') { // the table (and the garage around it) moves in front of you, at the height for how you are now (sat down or stood up since)
+    const head = xrHead(), f = xrForward(), y = tableHeight(head);
     placeTabletop(head.clone().addScaledVector(f, 0.7).setY(y));
   } else { App.tsBase.set(xrHead().x, 0, xrHead().z); layoutModel(); positionPanels(); }
   if (!App.menuHidden) uiMesh.visible = true;
