@@ -1581,7 +1581,8 @@ function updateCockpit() {
 const gripLock = { l: false, r: false }, _gq = new THREE.Quaternion(), _gw = new THREE.Vector3(), _gB = new THREE.Matrix4(), _gwq = new THREE.Quaternion();
 _gB.makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0.552, -0.834), new THREE.Vector3(0, -0.834, -0.552)); // turned 90 degrees down from upright: forearm back towards you, fingers round the grip
 const _gBq = new THREE.Quaternion().setFromRotationMatrix(_gB);
-const _barQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.35, Math.PI, 0, 'YXZ')); // a grip pose's -z is forward out of the fist: turned to the bike's nose, tipped a little down
+const _bAx = new THREE.Vector3(), _bSt = new THREE.Quaternion(), _bTilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.3),
+  _bRollL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2), _bRollR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2);
 // puts the wheel where your hands are now: hold them as if on the grips and press the button (the menu waits 2 s first)
 // The wheel goes where your hands are: by itself during the start lights (if you hold your hands up like on a wheel),
 // or 2 s after you press Fit to my hands. Moving it with the buttons turns the automatic fit off; Reset turns it back on.
@@ -1638,7 +1639,10 @@ function updateGripLock() {
 }
 function gripPose(handedness) {
   const side = handedness === 'left' ? 'l' : 'r'; if (!gripLock[side]) return null;
-  if (D.bars) { cockpit.rig.getWorldQuaternion(_gwq); _gq.copy(_gwq).multiply(_barQ); } // on the bars: fists pointing forward along the bike, knuckles up
+  if (D.bars) { // on the bars: the wheel's hand pose rolled a quarter turn (palm down over the grip, thumb in), turned with the bars
+    const S = RL() && D.player && RL().spec(D.player.veh), ax = S && S.steer ? _bAx.fromArray(S.steer.a).normalize() : _bAx.set(0, 1, 0);
+    cockpit.rig.getWorldQuaternion(_gwq); _gq.copy(_gwq).multiply(_bSt.setFromAxisAngle(ax, D.wheelAngle || 0)).multiply(_bTilt).multiply(side === 'l' ? _bRollL : _bRollR).multiply(_gBq);
+  }
   else { wheel.getWorldQuaternion(_gwq); _gq.copy(_gwq).multiply(_gBq); }
   return { pos: gripWorld(side, new THREE.Vector3()), quat: _gq.clone() };
 }

@@ -45,9 +45,10 @@ const VEH = {
     ph: phys({ top: 42, acc: 4.2, lat: 6.5, brk: 6.5, steer: 0.45, wb: 4.2 }) },
   buggy: { name: 'Buggy', file: 'buggy', lod: 'buggy.lod', len: 3.6, w: 1.6, h: 1.4, eye: { x: 0.32, y: 1.1, z: -0.35 }, wheel: { y: 0.8, z: 0.1, tilt: 0.6 },
     ph: phys({ top: 45, acc: 7, lat: 9, brk: 9, steer: 0.6, wb: 2.6 }) },
-  // the bike: seat top about 0.98 m up at z -0.15, grips at +-0.40 m, 1.31 m up, z 0.3; footpegs +-0.27 m, 0.44 m up, z -0.2.
-  // The rider sits on the seat leaning forward to the grips; eye is where that puts his eyes (your view when you ride)
-  bike: { name: 'Rally bike', file: 'bike', lod: 'bike', len: 2.2, w: 0.9, h: 1.4, eye: { x: 0, y: 1.71, z: 0.13 }, bars: { y: 1.31, z: 0.3, w: 0.38 }, seat: 0.98, rider: true,
+  // the bike: seat top about 0.98 m up at z -0.15, grips (the black bar inside the hand guards) at +-0.39 m, 1.22 m up, z 0.25; footpegs +-0.27 m, 0.44 m up, z -0.2.
+  // The rider sits on the seat leaning forward to the grips; eye is where you sit when you ride (moved 36 cm back Dec 17:
+  // with the seat at its default you were almost over the front of the bike)
+  bike: { name: 'Rally bike', file: 'bike', lod: 'bike', len: 2.2, w: 0.9, h: 1.4, eye: { x: 0, y: 1.71, z: -0.23 }, bars: { y: 1.22, z: 0.25, w: 0.39 }, seat: 0.98, rider: true,
     // the front end that steers (bars, number board, fork, front mudguard), turned about the fork's own raked axis
     steer: { p: [0, 0.97, 0.40], a: [0, 0.894, -0.447] },
     ride: { pelvis: [0, 1.10, -0.24], lean: 0.5, pegs: [0.25, 0.47, -0.18] },
