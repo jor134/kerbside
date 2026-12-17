@@ -181,8 +181,10 @@ function makeSim(THREE) {
     const delta = c.steer * PH.steerMax(Math.abs(c.v)) * (1 - 0.75 * (c.lock || 0)); // locked fronts barely steer
     c.wheelA = -delta; // shown on the car: the front wheels turn by this much (the car's heading turns the same way: h -= r)
     let r = c.v * Math.tan(delta) / WHEELBASE;
-    if (c.spin > 0.05) r += (Math.sign(c.steer) || 0) * c.spin * 0.5 * Math.min(1, av / 15); // power oversteer: the rear steps out the way you're turning
-    const rMax = PH.lat(Math.abs(c.v)) * c.surf / Math.max(Math.abs(c.v), 1) * (1 + (c.spin || 0) * 0.6); // a spinning rear lets the car rotate past the grip
+    // power oversteer: the rear steps out the way you're turning, in step with how far you're turning. Wheel held straight
+    // (under about 4% lock, a hand's natural wobble) a spinning rear only costs drive: the car keeps going straight
+    if (c.spin > 0.05) r += Math.sign(c.steer) * clamp((Math.abs(c.steer) - 0.04) / 0.3, 0, 1) * c.spin * 0.5 * Math.min(1, av / 15);
+    const rMax = PH.lat(Math.abs(c.v)) * c.surf / Math.max(Math.abs(c.v), 1) * (1 + (c.spin || 0) * 0.6 * clamp(Math.abs(c.steer) / 0.3, 0, 1)); // a spinning rear lets the car rotate past the grip (when you're turning)
     if (Math.abs(r) > rMax) {
       c.v -= Math.sign(c.v) * Math.min(Math.abs(c.v), (Math.abs(r) - rMax) * Math.abs(c.v) * 0.35 * dt);
       r = Math.sign(r) * rMax; c.slide = Math.min(1, c.slide + dt * 4);
