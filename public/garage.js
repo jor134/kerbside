@@ -950,7 +950,7 @@ function showVehicle() { // the rally vehicle you'll race, where the race car us
   if (!desert.g || !window.KBRally) return;
   const k = KBRally.veh(); if (desert.kind === k && desert.show) return;
   if (desert.show) desert.g.show.remove(desert.show);
-  desert.kind = k; desert.show = KBRally.vehicle(k, false, teamHex); desert.g.show.add(desert.show);
+  desert.kind = k; desert.show = KBRally.vehicle(k, false, teamHex, undefined, true); /* the bike parked without its rider: you can see its bars and set your seat */ desert.g.show.add(desert.show);
 }
 const desertShown = () => look_ === 'desert' && !!desert.show;
 // The hypercar garage: the team garage with the hypercar you'll race standing on the jacks in place of the formula car,

@@ -1581,7 +1581,7 @@ function updateCockpit() {
 const gripLock = { l: false, r: false }, _gq = new THREE.Quaternion(), _gw = new THREE.Vector3(), _gB = new THREE.Matrix4(), _gwq = new THREE.Quaternion();
 _gB.makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0.552, -0.834), new THREE.Vector3(0, -0.834, -0.552)); // turned 90 degrees down from upright: forearm back towards you, fingers round the grip
 const _gBq = new THREE.Quaternion().setFromRotationMatrix(_gB);
-const _bAx = new THREE.Vector3(), _bSt = new THREE.Quaternion(), _bTilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.3),
+const _bUp = new THREE.Vector3(), _bAx = new THREE.Vector3(), _bSt = new THREE.Quaternion(), _bTilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.3),
   _bRollL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2), _bRollR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2);
 // puts the wheel where your hands are now: hold them as if on the grips and press the button (the menu waits 2 s first)
 // The wheel goes where your hands are: by itself during the start lights (if you hold your hands up like on a wheel),
@@ -1644,7 +1644,9 @@ function gripPose(handedness) {
     cockpit.rig.getWorldQuaternion(_gwq); _gq.copy(_gwq).multiply(_bSt.setFromAxisAngle(ax, D.wheelAngle || 0)).multiply(_bTilt).multiply(side === 'l' ? _bRollL : _bRollR).multiply(_gBq);
   }
   else { wheel.getWorldQuaternion(_gwq); _gq.copy(_gwq).multiply(_gBq); }
-  return { pos: gripWorld(side, new THREE.Vector3()), quat: _gq.clone() };
+  const pos = gripWorld(side, new THREE.Vector3());
+  if (D.bars) { cockpit.rig.getWorldQuaternion(_gwq); pos.add(_bUp.set(0, 0.045, 0).applyQuaternion(_gwq)); } // the hand sits 4.5 cm up, round the grip (it sank through the bar)
+  return { pos, quat: _gq.clone() };
 }
 function drawDash() { // the screen on the wheel: shift lights, gear, speed
   const c = dash.cv.getContext('2d'), p = D.player; c.fillStyle = '#05070a'; c.fillRect(0, 0, 256, 164);

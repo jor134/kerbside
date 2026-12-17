@@ -153,7 +153,7 @@ const standInGeo = new THREE.BoxGeometry(1, 1, 1);
 const standInMat = new THREE.MeshLambertMaterial({ color: 0x8a8f94 });
 function setLayer(o, layer) { if (layer == null) return; o.traverse(c => c.layers.set(layer)); }
 // A vehicle: a stand-in box straight away, the model as soon as it has loaded. lod: the lighter copy (other people's).
-R.vehicle = (kind, lod, color, layer) => {
+R.vehicle = (kind, lod, color, layer, noRider) => { // noRider: the bike without its rider (the garage's, so you see the bars)
   const S = R.spec(kind), g = new THREE.Group(); if (S.hyper) g.userData.hyper = kind; else g.userData.rally = kind in VEH ? kind : 'car';
   // the body (and rider) in one group that rides on its suspension; each road wheel in its own, at its hub, to spin and steer
   const fill = m => {
@@ -167,7 +167,7 @@ R.vehicle = (kind, lod, color, layer) => {
       if (p.wheel) { const w = new THREE.Group(); w.position.fromArray(p.wheel.c); w.add(o); g.add(w); w.userData = p.wheel; w.rotation.order = 'YXZ'; g.userData.rwheels.push(w); }
       else body.add(o);
     }
-    if (S.rider) addRider(body, S, color, g);
+    if (S.rider && !noRider) addRider(body, S, color, g);
     setLayer(g, layer); g.userData.ready = true;
   };
   const name = lod ? S.lod : S.file;
@@ -700,7 +700,15 @@ async function addMountain(g, D, y0) {
   const B = M.band, lines = (a0, a1, e0, e1) => { const L = new Set(); for (let v = a0; v <= a1 + 1e-6; v += 4) L.add(+v.toFixed(3)); for (const v of [a1, e0, e1]) L.add(+v.toFixed(3)); return [...L].sort((p, q) => p - q); };
   const XS = lines(B.x0, B.x1, M.x - half, M.x + half), ZS = lines(B.z0, B.z1, M.z - half, M.z + half), nx = XS.length;
   const bp = [], buv = [], bix = [];
-  for (const z of ZS) for (const x of XS) { const yb = M.bankAt(x, z) - y0; bp.push(x, yb, z); buv.push(x / SOFT_M, z / SOFT_M); }
+  // where a cut reaches the square's edge, the bank's edge row starts at the cut's own floor (it started 3 m under the rim
+  // all round, which left a step and a see-through slot at each way in and out of the canyon)
+  const onEdge = (x, z) => (Math.abs(Math.abs(x - M.x) - half) < 1e-3 && Math.abs(z - M.z) <= half + 1e-3) || (Math.abs(Math.abs(z - M.z) - half) < 1e-3 && Math.abs(x - M.x) <= half + 1e-3);
+  const cutAt = (x, z) => { const i = Math.round((x - M.x + half) / cell), k = Math.round((z - M.z + half) / cell); for (let dk = -1; dk <= 1; dk++) for (let di = -1; di <= 1; di++) { const ii = i + di, kk = k + dk; if (ii >= 0 && kk >= 0 && ii < N && kk < N && cut[kk * N + ii]) return true; } return false; };
+  for (const z of ZS) for (const x of XS) {
+    let yb = M.bankAt(x, z) - y0;
+    if (onEdge(x, z) && cutAt(x, z)) yb = base + M.hCut(Math.max(-half, Math.min(half, x - M.x)) * 0.999 + M.x, Math.max(-half, Math.min(half, z - M.z)) * 0.999 + M.z) - 0.05;
+    bp.push(x, yb, z); buv.push(x / SOFT_M, z / SOFT_M);
+  }
   for (let k = 0; k < ZS.length - 1; k++) for (let i = 0; i < nx - 1; i++) {
     if (M.inside((XS[i] + XS[i + 1]) / 2, (ZS[k] + ZS[k + 1]) / 2)) continue;
     const a = k * nx + i, b2 = a + 1, c = a + nx, d = c + 1; bix.push(a, c, b2, b2, c, d);
