@@ -73,11 +73,11 @@ const GT_PH = { top: 79, wb: 2.75, hyper: true, eng: v => Math.min(8.5, 600 / Ma
   brk: v => 12.5 + 0.0014 * v * v, lat: v => 12 + 0.0016 * v * v, steerMax: v => 0.4 / (1 + v / 18) };
 Object.assign(VEH, {
   gt_bmw: { name: 'BMW M4 GT3', file: 'gt/bmw', lod: 'gt/bmw.lod', len: 4.94, w: 2.06, h: 1.36, hyper: true, gt: true,
-    eye: { x: 0.30, y: 1.12, z: -0.40 }, wheel: { y: 0.75, z: 0.09, tilt: 0.45 }, ph: GT_PH },
+    eye: { x: 0.30, y: 1.05, z: -0.40 }, wheel: { y: 0.75, z: 0.09, tilt: 0.45 }, ph: GT_PH },
   gt_porsche: { name: 'Porsche 911 GT3 R', file: 'gt/porsche', lod: 'gt/porsche.lod', len: 4.62, w: 1.98, h: 1.21, hyper: true, gt: true,
     eye: { x: 0.29, y: 1.02, z: -0.26 }, wheel: { y: 0.69, z: 0.25, tilt: 0.45 }, ph: GT_PH },
   gt_supra: { name: 'Toyota GR Supra GT300', file: 'gt/supra', lod: 'gt/supra.lod', len: 4.53, w: 2.06, h: 1.39, hyper: true, gt: true,
-    eye: { x: -0.40, y: 1.05, z: -0.30 }, wheel: { y: 0.78, z: 0.21, tilt: 0.25 }, ph: GT_PH }
+    eye: { x: -0.40, y: 0.98, z: -0.40 }, wheel: { y: 0.69, z: -0.05, tilt: 0.15 }, ph: GT_PH }
 });
 R.GT = ['gt_bmw', 'gt_porsche', 'gt_supra'];
 R.gtVeh = () => R.GT.includes(get('ps_gtVeh')) ? get('ps_gtVeh') : R.GT[0];
@@ -91,7 +91,7 @@ R.spec = k => VEH[k] || VEH.car;
 
 const cache = {}, loaded = {};
 const VL = '7'; // the landmarks' models (oasis, palm, fort pieces, camel, mountain)
-const HV = '5'; // the hypercars' and GT cars' models
+const HV = '6'; // the hypercars' and GT cars' models
 function loadGLB(name, ver = V) {
   // a name with a folder (hyper/…) is under models/ itself, with its own version
   if (!cache[name]) cache[name] = fetch(`models/${name.includes('/') ? name : 'desert/' + name}.glb?v=${name.includes('/') ? HV : ver}`).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(buf => parseVehicle(buf, name)).then(m => (loaded[name] = m))

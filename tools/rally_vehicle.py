@@ -26,6 +26,7 @@ ap.add_argument('--keep', default='', help='keep only materials matching this')
 ap.add_argument('--maxtex', type=int, default=1024)
 ap.add_argument('--minpart', type=int, default=1500, help='each part keeps at least this many triangles (lower for light copies of cars made of many parts)')
 ap.add_argument('--drop', default='')
+ap.add_argument('--cut', default='', help="'REGEX:x0,y0,z0,x1,y1,z1;…' those materials' triangles with their middle in the box (metres, the finished car's frame) left out: a steering column inside a shared material")
 ap.add_argument('--driver', default='')
 ap.add_argument('--paint', default='')
 ap.add_argument('--decal', default='')
@@ -106,6 +107,12 @@ lo, hi = allP.min(0), allP.max(0); k = A.scale or A.len / (hi[2] - lo[2]); ctr =
 for g in groups.values():
     g['P'] = (g['P'] @ R.T - ctr) * k; g['N'] = g['N'] @ R.T
 allP = (allP - ctr) * k
+for op in [x for x in A.cut.split(';') if x.strip()]:
+    rx, bx = op.rsplit(':', 1); bx = np.array([float(v) for v in bx.split(',')]).reshape(2, 3); rr = re.compile(rx)
+    for mi, g in groups.items():
+        if not rr.search(j['materials'][mi].get('name', '') if mi >= 0 else ''): continue
+        C = g['P'][g['I']].mean(1); out = np.all((C >= bx[0]) & (C <= bx[1]), 1)
+        if out.any(): print('cut', j['materials'][mi].get('name', ''), int(out.sum()), 'triangles'); g['I'] = g['I'][~out]
 print('size (w, h, l):', np.round(allP.max(0) - allP.min(0), 2), 'triangles:', sum(len(g['I']) for g in groups.values()))
 
 # simplify
