@@ -55,6 +55,18 @@ function tyre(g, x, y, z, band) {
   const t = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.018, 6, 24), bandMat[band] || (bandMat[band] = toon(band))); t.rotation.x = Math.PI / 2; t.position.set(x, y + 0.181, z); g.add(t);
   cyl(g, 0.17, 0.37, x, y, z, M.steel);
 }
+// A three-seat couch, facing +x (the room screen): base, seat and back cushions, arms and feet
+function buildCouch() {
+  const g = new THREE.Group(), fab = toon(0x3d4650), cush = toon(0x4b5662), foot = M.dark, L = COUCH.len, Dp = COUCH.d;
+  box(g, Dp, 0.22, L, 0, 0.2, 0, fab); // base
+  for (const sz of [-1, 0, 1]) box(g, Dp - 0.3, 0.14, L / 3 - 0.04, 0.08, 0.38, sz * L / 3, cush); // seat cushions, 45 cm up
+  box(g, 0.22, 0.5, L, -Dp / 2 + 0.11, 0.56, 0, fab); // back
+  for (const sz of [-1, 0, 1]) box(g, 0.14, 0.4, L / 3 - 0.06, -Dp / 2 + 0.28, 0.62, sz * L / 3, cush).rotation.z = -0.12; // back cushions, leaning back
+  for (const sz of [-1, 1]) box(g, Dp, 0.36, 0.18, 0, 0.42, sz * (L / 2 + 0.09), fab); // arms
+  for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(g, 0.06, 0.09, 0.06, fx * (Dp / 2 - 0.08), 0.045, fz * (L / 2 + 0.1), foot);
+  g.position.set(COUCH.x, 0, COUCH.z); g.name = 'couch';
+  return g;
+}
 function build() {
   const G = new THREE.Group(); G.name = 'garage';
   // floor with painted bay markings
@@ -199,12 +211,13 @@ function build() {
   const traffic = new THREE.Group(); G.add(traffic); keep.add(traffic);
   bake(G, keep);
   const casino = buildCasino(); G.add(casino.group); // added after baking: it's switched on and off
+  const couch = buildCouch(); G.add(couch); // the lounge's couch: shown in every look but the casino
   const carUI = buildCarUI(); G.add(carUI.group);
   const raceBar = buildRaceBar(); G.add(raceBar.mesh);
   const newsBoard = buildNewsBoard(); G.add(newsBoard.mesh);
   G.traverse(o => { if (o.material) [].concat(o.material).forEach(outsideWindow); });
   loadSpa(G, plain);
-  return { G, plinth, top, edge, traffic, casino, carUI, raceBar, newsBoard, car, sky, plain, pitwall };
+  return { G, plinth, top, edge, traffic, casino, carUI, raceBar, newsBoard, car, sky, plain, pitwall, couch };
 }
 
 // Merge the garage's ~130 fixed pieces into one mesh per material: a handful of draw calls per eye
@@ -281,6 +294,10 @@ const KEEP_X = 290;
 /* ---------------- Casino look ---------------- */
 // Same garage, dressed for a night in Vegas: patterned carpet, burgundy walls, gold trim, neon, chandeliers,
 // slot machines and a poker table at the back. The host's choice applies to everyone in a hangout.
+// The lounge (every look but the casino): a couch against the left wall facing the room screen (screen.js: right wall,
+// z 2.85), and the circuit table moved in front of it as its coffee table. In the casino the table stays in the middle.
+const COUCH = { x: -2.9, z: 2.85, len: 2.3, d: 0.95 }, LOUNGE_T = { x: -1.5, z: 2.85 }, MID_T = { x: 0, z: 0 };
+const tableAt = () => look_ === 'casino' ? MID_T : LOUNGE_T; // where the circuit table stands in the room
 const POKER = { x: -1.2, z: 3.1, top: 0.78, rx: 0.6, rz: 1.2 }; // poker table centre, felt height and size: the long way runs front to back, so more chairs see the room screen
 const CHAIR_R = 0.5; // chairs sit this far beyond the felt's edge
 const CASINO = { inWall: 0x4a1420, inBack: 0x3a0f19, ceil: 0x1a0d10, glow: 0xffd27a, team: 0xc9a13b };
@@ -920,7 +937,7 @@ function setLook(l) {
   M.inWall.color.setHex(C.inWall); M.inBack.color.setHex(C.inBack); M.ceil.color.setHex(C.ceil); M.glow.color.setHex(C.glow);
   teamMat.color.set(C.team != null ? C.team : teamHex);
   if (built) { const b = lemansBanner(); b.visible = look_ === 'lemans' || look_ === 'gt'; b.material.map = look_ === 'gt' ? bannerTex('PITSIDE  ·  GT  ·  SPRINT') : bannerTex('PITSIDE  ·  ENDURANCE  ·  24 HOURS'); }
-  if (built) built.casino.group.visible = look_ === 'casino';
+  if (built) { built.casino.group.visible = look_ === 'casino'; built.couch.visible = look_ !== 'casino'; }
   if (look_ !== 'casino' && spot && spot.seat != null) setSpot(null);
   applyDesert();
   if (was !== look_ && inCar()) getOutOfCar(); // the show vehicle changed under you
@@ -1227,14 +1244,15 @@ const tp = { src: null, t0: 0, ok: false, stick: false, pt: new THREE.Vector3() 
 const tpMark = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.27, 40), new THREE.MeshBasicMaterial({ color: 0x3ff4ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthTest: false }));
 tpMark.rotation.x = -Math.PI / 2; tpMark.visible = false; tpMark.renderOrder = 25;
 const tpDot = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20), tpMark.material); tpDot.position.z = 0.001; tpMark.add(tpDot);
-const tpV = new THREE.Vector3();
+const tpV = new THREE.Vector3(), _tOff = new THREE.Vector3(), _yAx = new THREE.Vector3(0, 1, 0);
 function canTeleport() {
   return !!built && built.G.visible && App.env === 'garage' && renderer.xr.isPresenting && !App.placing && !App.placingWindow
     && !(window.KBDrive && KBDrive.active) && !(spot && spot.seat != null) && !App.dragging;
 }
 function onMenu(c) { KB.rayFrom(c); return KB.raycaster.intersectObjects([KB.uiMesh, KB.chaseMesh, window.KBTut && KBTut._mesh, ...(window.KBScreen && KBScreen.meshes ? KBScreen.meshes() : []), window.KBPoker && KBPoker.barDrag && KBPoker.barDrag() && KBPoker.barDrag().mesh].filter(m => m && m.visible), false).length > 0; }
 function allowedFloor(x, z) {
-  if (Math.hypot(x, z) < 1.0) return false; // not onto the circuit table
+  { const T = tableAt(); if (Math.hypot(x - T.x, z - T.z) < 1.0) return false; } // not onto the circuit table
+  if (look_ !== 'casino' && Math.abs(x - COUCH.x) < COUCH.d / 2 + 0.25 && Math.abs(z - COUCH.z) < COUCH.len / 2 + 0.35) return false; // nor the couch
   if (look_ === 'casino' && Math.hypot((x - POKER.x) / (POKER.rx + 0.45), (z - POKER.z) / (POKER.rz + 0.45)) < 1) return false; // nor the poker table
   if (Math.abs(x) < W / 2 - 0.35 && z > Dfront && z < Dback - 0.35) return true; // inside your garage
   return z <= Dfront && z > Z.wall + 0.6 && Math.abs(x) < 40; // the pit lane, 40 m either way
@@ -1243,7 +1261,7 @@ function allowedFloor(x, z) {
 // the room is placed from where you stood last time. After a moment there you're moved to the nearest clear floor. Only in
 // the first few seconds after the garage appears, so leaning over a table later never moves you.
 function insideTable(x, z) {
-  if (Math.hypot(x, z) < 0.55) return true;
+  { const T = tableAt(); if (Math.hypot(x - T.x, z - T.z) < 0.55) return true; }
   return look_ === 'casino' && Math.hypot((x - POKER.x) / POKER.rx, (z - POKER.z) / POKER.rz) < 1;
 }
 let insideT = 0, sinceShown = 0, wasShown = false;
@@ -1469,10 +1487,12 @@ function frame(dt) {
     if (show) {
       if (xr) {
         if (!lastAnchor.equals(App.anchor)) { lastAnchor.copy(App.anchor); frozenYaw = App.tableYaw; } // turning the table doesn't turn the room
-        built.G.position.set(App.anchor.x, 0, App.anchor.z);
-        built.G.rotation.y = (frozenYaw ?? App.tableYaw) + (App.garageTurn || 0);
+        const ry = (frozenYaw ?? App.tableYaw) + (App.garageTurn || 0), T = tableAt(), off = _tOff.set(T.x, 0, T.z).applyAxisAngle(_yAx, ry);
+        built.G.position.set(App.anchor.x - off.x, 0, App.anchor.z - off.z); // the room placed so its circuit table is your table
+        built.G.rotation.y = ry;
       } else {
-        built.G.position.set(0, -0.78, 0); built.G.rotation.y = App.garageTurn || 0;
+        const ry = App.garageTurn || 0, T = tableAt(), off = _tOff.set(T.x, 0, T.z).applyAxisAngle(_yAx, ry);
+        built.G.position.set(-off.x, -0.78, -off.z); built.G.rotation.y = ry;
         if (!spot && KB.orbit.dist > 3.6) KB.orbit.dist = 3.6; // keep the camera inside the garage
       }
       // stand under the circuit model, sized to it
@@ -1481,6 +1501,7 @@ function frame(dt) {
       built.top.scale.set(wx, 0.05, wz); built.top.position.y = topY - 0.003 - 0.025;
       built.edge.scale.set(wx * 0.92, Math.max(0.05, topY - 0.05), wz * 0.92); built.edge.position.y = (topY - 0.05) / 2;
       built.plinth.rotation.y = App.tableYaw - built.G.rotation.y; // follows the table when you turn it
+      { const T = tableAt(); built.plinth.position.set(T.x, 0, T.z); }
       drawScreens(dt);
       updateTraffic(dt);
       renderCams(dt, atPitwall());
