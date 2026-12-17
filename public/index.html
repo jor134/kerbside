@@ -4533,7 +4533,7 @@ const DRIVER_VER = '7';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '7', SCREEN_VER = '29', RALLY_VER = '30';
+const TUT_VER = '7', SCREEN_VER = '29', RALLY_VER = '31';
 let rallyLoading = null;
 function loadRally() { // the desert rally (rally.js): loaded at start, it's small; the models come only when they're needed
   if (window.KBRally) return Promise.resolve();
@@ -4561,7 +4561,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs Pitside Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs Pitside Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '93'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '94'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

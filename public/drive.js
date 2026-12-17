@@ -551,7 +551,7 @@ function placeMesh(ent, x, y, z, h, visible) {
   const own = (D.rally || isHyper(ent.veh)) && RL();
   const wa = visible ? ent.wheelA || 0 : 0, wd = own ? 0 : ent._wd || 0; KB.steerWheels(ent.model, wa, wd); KB.steerWheels(ent.real, wa, wd);
   if (own && visible) { // the rally vehicles' and hypercars' wheels turn their own way (rally.js), and their bodies ride the suspension
-    const steer = clamp(wa, -0.6, 0.6);
+    const steer = clamp(ent === D.player && D.bars && D.wheelAngle != null ? D.wheelAngle : wa, -0.6, 0.6); // your bike's bars go where your hands put them
     RL().animate(ent.model, ent._wd || 0, steer, ent.sus || 0); RL().animate(ent.real, ent._wd || 0, steer, ent.sus || 0);
   }
   const showLabel = visible && D.view === 'rc' && !fullSizeXR();
@@ -1057,10 +1057,10 @@ const gravityK = n => Math.pow(3, (3 - clamp(Math.round(n) || 3, 1, 5)) / 2);
 const EYE0 = { x: 0, y: 0.84, z: -0.15 }, WHEEL0 = { y: 0.64, z: 0.30, tilt: 0.3, gw: 0.14, lock: 1.15 };
 function setCabin(k) { // where you sit and where the wheel is: the race car's cockpit, or the rally vehicle's cab
   const S = k && RL() ? RL().spec(k) : null;
-  // the bike's bars work like a wheel laid flat (tilt 90 degrees): your hands lock onto its grips and steer it by turning it
+  // the bike's bars work like a wheel laid flat, square to the fork's raked axis (rally.js steer): your hands lock onto its grips and steer it by turning it
   // about its middle, which needs far less turn than a wheel (lock: the hands' turn for full steering)
   Object.assign(EYE, S ? S.eye : EYE0);
-  Object.assign(WHEEL, WHEEL0, S && S.wheel ? S.wheel : S && S.bars ? { y: S.bars.y, z: S.bars.z, tilt: Math.PI / 2, gw: S.bars.w, lock: 0.5 } : {});
+  Object.assign(WHEEL, WHEEL0, S && S.wheel ? S.wheel : S && S.bars ? { y: S.bars.y, z: S.bars.z, tilt: S.steer ? Math.atan2(S.steer.a[1], -S.steer.a[2]) : Math.PI / 2, gw: S.bars.w, lock: 0.5 } : {});
   D.noWheel = !!(S && S.bars); D.bars = !!(S && S.bars); // no race wheel drawn on the bike: its own bars are there
 }
 function startRace(kind) {

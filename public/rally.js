@@ -44,6 +44,8 @@ const VEH = {
   // the bike: seat top about 0.98 m up at z -0.15, grips at +-0.40 m, 1.31 m up, z 0.3; footpegs +-0.27 m, 0.44 m up, z -0.2.
   // The rider sits on the seat leaning forward to the grips; eye is where that puts his eyes (your view when you ride)
   bike: { name: 'Rally bike', file: 'bike', lod: 'bike', len: 2.2, w: 0.9, h: 1.4, eye: { x: 0, y: 1.71, z: 0.13 }, bars: { y: 1.31, z: 0.3, w: 0.38 }, seat: 0.98, rider: true,
+    // the front end that steers (bars, number board, fork, front mudguard), turned about the fork's own raked axis
+    steer: { p: [0, 0.97, 0.40], a: [0, 0.894, -0.447] },
     ride: { pelvis: [0, 1.10, -0.24], lean: 0.5, pegs: [0.25, 0.47, -0.18] },
     ph: phys({ top: 46, acc: 7.5, lat: 8, brk: 8, steer: 0.6, wb: 1.5 }) }
 };
@@ -102,6 +104,7 @@ function loadGLB(name, ver = V) {
 R.animate = (g, dist, steer, sus) => {
   const W = g.userData.rwheels; if (!W) return;
   for (const w of W) { w.rotation.x = dist / Math.max(0.2, w.userData.r); w.rotation.y = w.userData.front ? steer : 0; }
+  const sg = g.userData.steerG; if (sg) sg.quaternion.setFromAxisAngle(sg.userData.axis, steer); // the bike's bars and fork
   g.userData.body.position.y = sus || 0;
 };
 R.preload = kinds => Promise.all([].concat(kinds || R.KINDS).flatMap(k => [loadGLB(R.spec(k).file), loadGLB(R.spec(k).lod)]).map(p => p.catch(() => null)));
@@ -150,8 +153,12 @@ R.vehicle = (kind, lod, color, layer) => {
   // the body (and rider) in one group that rides on its suspension; each road wheel in its own, at its hub, to spin and steer
   const fill = m => {
     const body = new THREE.Group(); g.add(body); g.userData.body = body; g.userData.rwheels = [];
+    let sg = null; // the bike's steering front end: its own group, pivoting on the steering axis
+    if (S.steer) { const P = new THREE.Vector3().fromArray(S.steer.p); sg = new THREE.Group(); sg.position.copy(P); const inner = new THREE.Group(); inner.position.copy(P).negate(); sg.add(inner); body.add(sg); g.userData.steerG = sg; sg.userData.axis = new THREE.Vector3().fromArray(S.steer.a).normalize(); sg.userData.inner = inner; }
     for (const p of m.parts) {
-      const o = new THREE.Mesh(p.geo, p.mat); if (p.transparent) o.renderOrder = 2;
+      let geo = p.geo;
+      if (sg && !p.wheel) { const [a, b] = p.split || (p.split = splitSteer(p.geo, S.steer)); if (b) sg.userData.inner.add(new THREE.Mesh(b, p.mat)); if (!a) continue; geo = a; } // split once, kept for every copy
+      const o = new THREE.Mesh(geo, p.mat); if (p.transparent) o.renderOrder = 2;
       if (p.wheel) { const w = new THREE.Group(); w.position.fromArray(p.wheel.c); w.add(o); g.add(w); w.userData = p.wheel; w.rotation.order = 'YXZ'; g.userData.rwheels.push(w); }
       else body.add(o);
     }
@@ -165,6 +172,20 @@ R.vehicle = (kind, lod, color, layer) => {
   loadGLB(name).then(m => { g.remove(box); fill(m); }).catch(() => {});
   return g;
 };
+// Splits a body part of the bike into what stays with the frame and what steers (the triangles round the fork's axis, the
+// mudguard under it, the bars and the number board above). Done once per model (fill keeps it on the part).
+function splitSteer(geo, st) {
+  const P = geo.attributes.position.array, I = geo.index.array, keep = [], turn = [], p0 = st.p, a = new THREE.Vector3().fromArray(st.a).normalize();
+  for (let k = 0; k < I.length; k += 3) {
+    let x = 0, y = 0, z = 0; for (let q = 0; q < 3; q++) { const v = I[k + q] * 3; x += P[v] / 3; y += P[v + 1] / 3; z += P[v + 2] / 3; }
+    const dx = x - p0[0], dy = y - p0[1], dz = z - p0[2], t = dx * a.x + dy * a.y + dz * a.z, r = Math.hypot(dx - t * a.x, dy - t * a.y, dz - t * a.z), ax = Math.abs(x);
+    const axZ = p0[2] - 0.5 * (y - p0[1]);
+    const steers = (t > -0.86 && t < 0.05 && r < 0.17 && ax < 0.2) || (y > 0.75 && y < 1.02 && z > 0.47 && ax < 0.2) || (y > 1.18 && z > 0.12 && z < 0.5) || (y > 0.95 && y < 1.3 && z > axZ - 0.03 && ax < 0.2);
+    (steers ? turn : keep).push(I[k], I[k + 1], I[k + 2]);
+  }
+  const mk = ix => { if (!ix.length) return null; const g2 = new THREE.BufferGeometry(); for (const n in geo.attributes) g2.setAttribute(n, geo.attributes[n]); g2.setIndex(ix); g2.computeBoundingSphere(); return g2; };
+  return [mk(keep), mk(turn)];
+}
 // The bike's rider: the racing-driver avatar (driver.js) sat on it, hands on the bars
 function addRider(g, S, color, root) {
   const go = () => {
