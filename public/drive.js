@@ -841,8 +841,8 @@ function xrInput(frame) {
   }
   D.handsDriving = res.hands; // hand tracking has no grip buttons: gears stay automatic
   const wantWheel = cfg.quest === 'wheel' || res.hands;
-  if (wantWheel && cockpit.rig.visible && !D.noWheel && D.view === 'cockpit') { // the wheel is there: only hands locked on its grips turn it
-    const a = wheelHands(); D.wheelAngle = a; res.steer = clamp(-a / 1.15, -1, 1); res.wheel = true;
+  if (wantWheel && cockpit.rig.visible && (!D.noWheel || D.bars) && D.view === 'cockpit') { // the wheel (or the bike's bars) is there: only hands locked on its grips turn it
+    const a = wheelHands(); D.wheelAngle = a; res.steer = clamp(-a / WHEEL.lock, -1, 1); res.wheel = true;
   } else if (wantWheel && gotL && gotR) { // other views: hold both hands up like on a wheel
     const f = KB.xrForward(), right = new THREE.Vector3(-f.z, 0, f.x);
     const d = xrPos.r.clone().sub(xrPos.l);
@@ -1054,11 +1054,14 @@ const bestKey = tr => 'drive:best:' + tr.circuitKey + ':' + Math.round(tr.keyLen
 function setVehicle(ent, k) { ent.veh = k; ent.vk = RL().spec(k).ph; ent.prof = profFor(k); return ent; }
 // Gravity on the desert stage: 3 is real, 1 is three times as strong, 5 a third as strong (2 and 4 in between)
 const gravityK = n => Math.pow(3, (3 - clamp(Math.round(n) || 3, 1, 5)) / 2);
-const EYE0 = { x: 0, y: 0.84, z: -0.15 }, WHEEL0 = { y: 0.64, z: 0.30, tilt: 0.3 };
+const EYE0 = { x: 0, y: 0.84, z: -0.15 }, WHEEL0 = { y: 0.64, z: 0.30, tilt: 0.3, gw: 0.14, lock: 1.15 };
 function setCabin(k) { // where you sit and where the wheel is: the race car's cockpit, or the rally vehicle's cab
   const S = k && RL() ? RL().spec(k) : null;
-  Object.assign(EYE, S ? S.eye : EYE0); Object.assign(WHEEL, S && S.wheel ? S.wheel : WHEEL0);
-  D.noWheel = !!(S && S.bars); // the bike has bars, not a wheel: steer with your hands held up, or the thumbstick
+  // the bike's bars work like a wheel laid flat (tilt 90 degrees): your hands lock onto its grips and steer it by turning it
+  // about its middle, which needs far less turn than a wheel (lock: the hands' turn for full steering)
+  Object.assign(EYE, S ? S.eye : EYE0);
+  Object.assign(WHEEL, WHEEL0, S && S.wheel ? S.wheel : S && S.bars ? { y: S.bars.y, z: S.bars.z, tilt: Math.PI / 2, gw: S.bars.w, lock: 0.5 } : {});
+  D.noWheel = !!(S && S.bars); D.bars = !!(S && S.bars); // no race wheel drawn on the bike: its own bars are there
 }
 function startRace(kind) {
   const tr = D.track; if (!tr) { toast('Load a circuit first.'); return; }
@@ -1461,7 +1464,7 @@ function updateVignette(dt) {
    front of you tops out at 0.89 m. Your eyes sit low in the cockpit, just under the halo bar (as in a real car); the wheel
    sits on the end of the car's own steering column, where it comes out under the front of the cockpit (z 0.33 m, 0.62 m up), leaning back about 25 degrees like a real
    one. The Wheel row of the driving menu moves it, or fits it to wherever your hands are. */
-const EYE = { y: 0.84, z: -0.15 }, WHEEL = { y: 0.64, z: 0.30, tilt: 0.3 };
+const EYE = { y: 0.84, z: -0.15 }, WHEEL = { y: 0.64, z: 0.30, tilt: 0.3, gw: 0.14, lock: 1.15 };
 const dash = { cv: document.createElement('canvas') }; dash.cv.width = 256; dash.cv.height = 164; dash.tex = new THREE.CanvasTexture(dash.cv);
 const cockpit = (() => {
   const rig = new THREE.Group(); rig.visible = false;
@@ -1561,7 +1564,7 @@ function updateCockpit() {
   cockpit.rig.position.y = seat && host.userData.body ? host.userData.body.position.y : 0; // the wheel rides the springs with the cab
   if (!cockpit.body && !seat) { cockpit.body = host.children[0]; cockpit.body.geometry = KB.CarGeo.bodyOpen; }
   const a = D.wheelAngle != null ? D.wheelAngle : -p.steer * 1.15; // as seen by you: positive is anticlockwise
-  wheel.position.set(0, WHEEL.y + cfg.wheelDy, WHEEL.z + cfg.wheelDz); wheel.rotation.set(WHEEL.tilt, 0, -a, 'XYZ');
+  wheel.position.set(0, WHEEL.y + (D.bars ? 0 : cfg.wheelDy), WHEEL.z + (D.bars ? 0 : cfg.wheelDz)); wheel.rotation.set(WHEEL.tilt, 0, -a, 'XYZ');
   const own = renderer.xr.isPresenting; // in the headset your own hands (the driver's gloves) show instead of the stand-ins
   for (const g of cockpit.gloves) g.visible = !own; for (const a2 of cockpit.arms) a2.visible = !own && !D.noWheel;
   const ct = Math.cos(WHEEL.tilt), st = Math.sin(WHEEL.tilt);
@@ -1578,6 +1581,7 @@ function updateCockpit() {
 const gripLock = { l: false, r: false }, _gq = new THREE.Quaternion(), _gw = new THREE.Vector3(), _gB = new THREE.Matrix4(), _gwq = new THREE.Quaternion();
 _gB.makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0.552, -0.834), new THREE.Vector3(0, -0.834, -0.552)); // turned 90 degrees down from upright: forearm back towards you, fingers round the grip
 const _gBq = new THREE.Quaternion().setFromRotationMatrix(_gB);
+const _barQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.35, Math.PI, 0, 'YXZ')); // a grip pose's -z is forward out of the fist: turned to the bike's nose, tipped a little down
 // puts the wheel where your hands are now: hold them as if on the grips and press the button (the menu waits 2 s first)
 // The wheel goes where your hands are: by itself during the start lights (if you hold your hands up like on a wheel),
 // or 2 s after you press Fit to my hands. Moving it with the buttons turns the automatic fit off; Reset turns it back on.
@@ -1597,10 +1601,10 @@ function fitWheel() {
   setTimeout(() => { if (fitNow(false)) { cfg.wheelAuto = false; saveCfg(); toast('Wheel moved to your hands.'); } }, 2000);
 }
 function autoFitWheel() {
-  if (D.wheelFitted || cfg.wheelAuto === false || !renderer.xr.isPresenting || D.view !== 'cockpit' || !cockpit.rig.visible) return;
+  if (D.wheelFitted || D.bars || cfg.wheelAuto === false || !renderer.xr.isPresenting || D.view !== 'cockpit' || !cockpit.rig.visible) return;
   if (D.state === 'lights' && (D.lightsT || 0) > 0.8 && fitNow(true)) { D.wheelFitted = true; toast('Wheel set to your hands.', 2000); }
 }
-function gripWorld(side, out) { const sx = side === 'l' ? 1 : -1; /* facing the nose (+z), your left is +x */ return out.set(sx * 0.14, 0, -0.03).applyMatrix4(wheel.matrixWorld); }
+function gripWorld(side, out) { const sx = side === 'l' ? 1 : -1; /* facing the nose (+z), your left is +x */ return out.set(sx * (WHEEL.gw || 0.14), 0, D.bars ? 0 : -0.03).applyMatrix4(wheel.matrixWorld); }
 /* Steering with the wheel: it turns only with hands locked on its grips. Grabbing doesn't jerk it: from the moment the
    set of locked hands changes, the wheel follows how far they turn round its centre (both hands: the line between them;
    one hand: that hand round the centre). Let go and it stays where you left it. */
@@ -1634,7 +1638,8 @@ function updateGripLock() {
 }
 function gripPose(handedness) {
   const side = handedness === 'left' ? 'l' : 'r'; if (!gripLock[side]) return null;
-  wheel.getWorldQuaternion(_gwq); _gq.copy(_gwq).multiply(_gBq);
+  if (D.bars) { cockpit.rig.getWorldQuaternion(_gwq); _gq.copy(_gwq).multiply(_barQ); } // on the bars: fists pointing forward along the bike, knuckles up
+  else { wheel.getWorldQuaternion(_gwq); _gq.copy(_gwq).multiply(_gBq); }
   return { pos: gripWorld(side, new THREE.Vector3()), quat: _gq.clone() };
 }
 function drawDash() { // the screen on the wheel: shift lights, gear, speed
