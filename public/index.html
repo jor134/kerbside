@@ -6,7 +6,7 @@
 <title>Pitside</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
-<script src="boot.js?v=6"></script><script src="unlock.js?v=24" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
+<script src="boot.js?v=6"></script><script src="unlock.js?v=25" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -3304,7 +3304,7 @@ function drawXRPanel() {
     c.fillStyle = App.flag.color === '#E9E6DF' || App.flag.color === '#F2B233' ? '#20262B' : '#E9E6DF'; c.fillText(App.flag.text, UIW - 18 - w, 63);
     if (App.lapText) { c.fillStyle = '#E9E6DF'; c.textAlign = 'right'; c.fillText(App.lapText, UIW - 44 - w, 63); c.textAlign = 'left'; }
   }
-  if (!['races', 'rooms'].includes(App.xrPage)) App.board.slice(0, 22).forEach((r, i) => {
+  if (!['races', 'rooms', 'store'].includes(App.xrPage)) App.board.slice(0, 22).forEach((r, i) => {
     const col = i < 11 ? 0 : 1, x = 32 + col * 490, y = 92 + (i % 11) * 38;
     const hovered = App.hoverPx && App.hoverPx.x >= x - 6 && App.hoverPx.x <= x + 470 && App.hoverPx.y >= y && App.hoverPx.y <= y + 36;
     if (r.num === App.chaseNum || hovered) { rr(c, x - 6, y, 476, 36, 6); c.fillStyle = r.num === App.chaseNum ? '#3A454C' : '#2C353B'; c.fill(); }
@@ -3319,7 +3319,7 @@ function drawXRPanel() {
     c.globalAlpha = 1;
     hits.push({ x: x - 6, y, w: 476, h: 36, fn: () => setChase(r.num) });
   });
-  if (!App.board.length && !['races', 'rooms'].includes(App.xrPage)) { c.font = '500 26px Barlow'; c.fillStyle = '#94A1A8'; c.fillText(App.track ? 'Waiting for timing data…' : 'Choose Load a race at the bottom to pick a session.', 32, 140); }
+  if (!App.board.length && !['races', 'rooms', 'store'].includes(App.xrPage)) { c.font = '500 26px Barlow'; c.fillStyle = '#94A1A8'; c.fillText(App.track ? 'Waiting for timing data…' : 'Choose Load a race at the bottom to pick a session.', 32, 140); }
   const btn = (x, y, w, label, on, fn) => {
     const hv = App.hoverPx && App.hoverPx.x >= x && App.hoverPx.x <= x + w && App.hoverPx.y >= y && App.hoverPx.y <= y + 62;
     rr(c, x, y, w, 62, 12); c.fillStyle = on ? '#D2342B' : (hv ? '#46525A' : '#2F383E'); c.fill();
@@ -3433,8 +3433,12 @@ function drawXRPanel() {
     btn(708, y8, 44, 'Nring', Nring.on(), () => { const on = Nring.toggle(); KBLog('Nürburgring ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'Nürburgring on: it’s in the car’s circuit list.' : 'Nürburgring off.', 5000); });
     btn(756, y8, 32, 'GT', GTDev.on(), () => { const on = GTDev.toggle(); KBLog('GT garage ' + (on ? 'on' : 'off') + ' (menu)'); KB.desertChanged(); toast(on ? 'GT garage on: tap the Look button for Look: GT.' : 'GT garage off.', 5000); });
   }
-  else btn(602, y8, 180, window.KBTut && KBTut.active() ? 'Tutorial: on' : 'Tutorial', !!(window.KBTut && KBTut.active()), () => { if (!window.KBTut) return; if (KBTut.active()) KBTut.finish(false); else KBTut.start(); });
-  btn(792, y8, 200, App.debug ? 'Debug: on' : 'Debug info', !!App.debug, () => { App.debug = !App.debug; App.debugDirty = true; });
+  else btn(602, y8, 120, window.KBTut && KBTut.active() ? 'Tutorial: on' : 'Tutorial', !!(window.KBTut && KBTut.active()), () => { if (!window.KBTut) return; if (KBTut.active()) KBTut.finish(false); else KBTut.start(); });
+  // Store check: what Meta's store answers on this headset, for a player whose Pitside Pass won't unlock (a page in the board's place)
+  const scX = App.debug && window.KBUnlock && KBUnlock.dev && window.KBRally ? 792 : 732, scW = scX === 792 ? 96 : 130;
+  if (window.KBUnlock && KBUnlock.storeCheck) btn(scX, y8, scW, App.xrPage === 'store' ? '‹ Back' : 'Store check', App.xrPage === 'store', () => { if (App.xrPage === 'store') { App.xrPage = 'main'; return; } App.xrPage = 'store'; runStoreCheck(); });
+  btn(scX + scW + 10, y8, 992 - scX - scW - 10, App.debug ? 'Debug: on' : 'Debug', !!App.debug, () => { App.debug = !App.debug; App.debugDirty = true; });
+  if (App.xrPage === 'store') drawStorePage(c, hits, btn);
   if (App.xrPage === 'rooms') drawRoomsPage(c, hits);
   if (App.xrPage === 'races') { // the session picker, in place of the timing board
     App.xrYear = App.xrYear || new Date().getFullYear();
@@ -3457,6 +3461,27 @@ function drawXRPanel() {
   }
   if (SAT.attrib) { c.font = '400 18px Barlow, sans-serif'; c.fillStyle = '#94A1A8'; c.fillText(SAT.attrib, 32, UIH - 12); }
   App.uiHits = hits; uiTex.needsUpdate = true;
+}
+
+/* The Store check page (in place of the timing board): KBUnlock.storeCheck's answers, wrapped to the board */
+function runStoreCheck() {
+  App.storeChk = { sub: 'Asking the Meta store…', lines: ['One moment.'] }; App.uiDirty = true;
+  KBUnlock.storeCheck().then(L => { App.storeChk = { sub: 'Checked ' + new Date().toLocaleTimeString(), lines: L }; App.uiDirty = true; })
+    .catch(e => { App.storeChk = { sub: 'The check itself failed', lines: [String(e && e.message || e)] }; App.uiDirty = true; });
+}
+function drawStorePage(c, hits, btn) {
+  const S = App.storeChk || { sub: '', lines: [] };
+  c.fillStyle = '#E9E6DF'; c.font = '700 34px "Barlow Condensed", sans-serif'; c.fillText('STORE CHECK', 32, 118);
+  c.fillStyle = '#94A1A8'; c.font = '500 22px Barlow, sans-serif'; c.fillText(S.sub + ' · buys nothing, changes nothing', 32, 150);
+  btn(812, 84, 180, 'Check again', false, runStoreCheck);
+  c.font = '500 21px Barlow, sans-serif'; let y = 182; // the board's space: down to the chase rows at y 534
+  for (const line of S.lines) { // wrapped to the board's width
+    let rest = line, first = true;
+    while (rest && y < 500) { let n = rest.length; while (n > 10 && c.measureText(rest.slice(0, n)).width > 950) n = rest.lastIndexOf(' ', n - 1) > 10 ? rest.lastIndexOf(' ', n - 1) : n - 1;
+      c.fillStyle = first ? '#E9E6DF' : '#C9C4BA'; c.fillText((first ? '' : '   ') + rest.slice(0, n), 32, y); rest = rest.slice(n).trim(); first = false; y += 26; }
+    y += 3;
+  }
+  c.fillStyle = '#94A1A8'; c.font = '500 20px Barlow, sans-serif'; c.fillText('Take a screenshot of this page and send it to brecciastudiogames@gmail.com', 32, 522);
 }
 
 /* The Rooms page (in place of the timing board): create a room (open, or friends only), browse open rooms, your friends

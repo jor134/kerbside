@@ -82,6 +82,36 @@ window.KBUnlock = (() => {
   U.label = () => U.unlocked() ? '' : U.devicePurchase ? 'Bought · tap to check' : U.trial === 'available' ? 'Try free · then ' + U.price : 'Unlock · ' + U.price;
   // what a room needs to check: the pass (or the dev token) and who you are
   U.creds = () => ({ pass: U.pass || U.dev || '', id: U.id || '' });
+  // Store check (menu > Store check, like You Can't Hide's): asks Meta's store service everything again, fresh, and reports
+  // each answer or the exact error, then asks the Worker what it makes of it. For diagnosing an unlock on a headset. Read only:
+  // buys nothing, changes no unlock.
+  U.storeCheck = async () => {
+    const L = [], er = e => (e && e.name ? e.name : 'Error') + ': ' + String(e && e.message || e),
+      wait = (p, s = 10) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('no answer in ' + s + ' s'), { name: 'Timeout' })), s * 1000))]);
+    const dg = typeof window.getDigitalGoodsService === 'function';
+    L.push('Digital Goods API: ' + (dg ? 'present' : 'missing') + '   PaymentRequest: ' + (typeof PaymentRequest === 'function' ? 'present' : 'missing'));
+    L.push('Running as: ' + (document.referrer.startsWith('android-app://') ? document.referrer : matchMedia('(display-mode: standalone)').matches ? 'installed app' : 'browser tab'));
+    let svc = null;
+    if (dg) { try { svc = await wait(window.getDigitalGoodsService(BILLING)); L.push('Store service: available'); } catch (e) { L.push('Store service: ' + er(e)); } }
+    else L.push('Store service: not available (no Digital Goods API here)');
+    if (svc) {
+      if (typeof svc.getLoggedInUserId !== 'function') L.push('Meta user id: getLoggedInUserId is missing');
+      else try { const id = await wait(svc.getLoggedInUserId()); L.push('Meta user id: ' + (id ? 'yes (' + String(id).length + ' digits)' : 'empty')); } catch (e) { L.push('Meta user id: ' + er(e)); }
+      try { const d = await wait(svc.getDetails([SKU])) || [], it = d.find(x => skuOf(x) === SKU);
+        L.push('Pitside Pass add-on (' + SKU + '): ' + (it ? 'found, ' + (it.price ? it.price.value + ' ' + it.price.currency : 'no price') + (it.title ? ', "' + it.title + '"' : '') : 'not found, ' + d.length + ' item(s) returned')); }
+      catch (e) { L.push('Pitside Pass add-on (' + SKU + '): ' + er(e)); }
+      for (const fn of ['listPurchases', 'listPurchaseHistory']) {
+        if (typeof svc[fn] !== 'function') { L.push(fn + ': missing'); continue; }
+        try { const p = await wait(svc[fn]()) || []; L.push(fn + ': ' + p.length + ' item(s)' + (p.length ? ': ' + p.map(skuOf).join(', ') : '')); }
+        catch (e) { L.push(fn + ': ' + er(e)); }
+      }
+    }
+    L.push('At launch: ' + (U.err || 'no error') + '; owned ' + (U.owned ? 'yes' : 'no') + (U.claim ? ' (restored on this headset)' : '') + '; creator unlock ' + (U.dev ? 'yes' : 'no'));
+    try { await wait(refresh(), 15); L.push('Pitside server: owned ' + (U.owned ? 'yes' : 'no') + (U.check ? ', Meta says: ' + U.check : '') + (U.err ? ', error: ' + U.err : '')); }
+    catch (e) { L.push('Pitside server: ' + er(e)); }
+    window.KBLog && KBLog('store check: ' + L.join(' | '));
+    return L;
+  };
   // Meta's purchase window. Resolves true once the Worker confirms the purchase.
   // this headset's own random id: the account for a purchase Meta confirmed in its purchase window but whose record the
   // headset can't read back (Meta's purchase list has been failing with clientAppUnavailable)
