@@ -68,13 +68,10 @@ window.KBUnlock = (() => {
       } catch (e) { U.err = String(e && e.message || e); }
     }
     if (U.svc) for (let k = 0; k < 6; k++) { if (await askMeta()) break; await new Promise(r => setTimeout(r, 2500)); }
-    // A purchase started here last time, and the app closed before Meta's window answered (Meta's store often takes over
-    // the headset to take the payment). While Meta's purchase list can't be read, that's the best proof there is.
-    const pending = +get('ps_pending') || 0, restored = !U.token && U.devicePurchase == null && pending && Date.now() - pending < 14 * 864e5; // only while Meta's purchase list can't be read
-    if (restored) { keep('pending:' + devId()); window.KBLog && KBLog('unlock: restored a purchase started before the app closed'); }
+    // No automatic restore any more (Dec 19 2026): a purchase unlocks only when Meta's store says so. Someone who paid and
+    // isn't unlocked takes it up with Meta.
     put('ps_pending', '');
     await refresh();
-    if (restored && U.owned) toastU('Welcome back! Your Pitside Pass is unlocked on this headset: racing and the room screen. Thanks!');
     setInterval(async () => { if (U.store && !U.owned && !document.hidden) { if (U.svc && !/^\d{5,25}$/.test(U.uid) && U.devicePurchase == null) await askMeta(); refresh(); } }, 30000); // a purchase Meta was slow to confirm shows up without a restart
   })();
   // may this player start the screen? (the room has the final say)
@@ -126,12 +123,10 @@ window.KBUnlock = (() => {
     if (!U.svc || typeof PaymentRequest !== 'function') { toastU('Buying Pitside Pass works in the Pitside app from the Meta Horizon Store.'); return false; }
     try {
       const req = new PaymentRequest([{ supportedMethods: BILLING, data: { sku: SKU } }], { total: { label: 'Total', amount: { currency: 'USD', value: '0' } } }); // Meta sets the price
-      put('ps_pending', String(Date.now())); // if the app is closed while Meta's store takes the payment, the next launch finds this
-      const res = await req.show(); put('ps_pending', ''); await res.complete('success');
+      const res = await req.show(); await res.complete('success');
       window.KBLog && KBLog('purchase window: ' + JSON.stringify(res.details || {}).slice(0, 160));
       keep(res.details && res.details.purchaseToken ? String(res.details.purchaseToken) : 'paid:' + devId());
     } catch (e) {
-      put('ps_pending', ''); // the app was still open to hear the answer, so nothing is left hanging
       const why = String(e && (e.name + ' ' + e.message) || e); window.KBLog && KBLog('purchase window failed: ' + why);
       if (/already|owned/i.test(why)) keep(U.token || 'owned:' + devId()); // Meta says this account owns it already: that's the proof we can get
       else { if (!/abort|cancel/i.test(why)) toastU('The purchase didn’t go through: ' + (e.message || e)); return false; }
@@ -152,15 +147,6 @@ window.KBUnlock = (() => {
     toastU(dbg ? msg + '\n[debug] ' + U.status() : msg); refresh();
   };
   U.refresh = refresh;
-  // "Already paid? Restore": for buyers whose purchase the app never heard about (bought before the automatic restore,
-  // or from the store page). Takes the player's word for it until Meta's purchase list works again.
-  U.restore = async () => {
-    if (U.devicePurchase === false) { toastU('Meta says this account hasn’t bought Pitside Pass yet. Unlock is on the Screen row.'); return false; } // Meta's list works: it decides
-    keep(U.token || 'restore:' + devId()); window.KBLog && KBLog('unlock: restore pressed');
-    await refresh();
-    toastU(U.owned ? 'Pitside Pass restored on this headset: racing and the room screen are yours. Thanks for buying it!' : 'Couldn’t restore right now (' + (U.err || U.check || 'no answer') + '). Check your connection, or email brecciastudiogames@gmail.com.');
-    return U.owned;
-  };
   // creator code typed on the room keyboard as dev:CODE (Type a link): unlocks this headset for testing
   U.devCode = async code => {
     if (/^n(ue|ü|u)?r?(burg)?ring|^nring\b/i.test(code)) { const N = window.KBNring; if (!N) return; const want = !/off$/i.test(code.trim()); if (N.on() !== want) N.toggle(); const on = N.on(); window.KBLog && KBLog('Nürburgring ' + (on ? 'on' : 'off')); toastU(on ? 'Nürburgring on for this headset: it’s in the car’s circuit list.' : 'Nürburgring off for this headset.'); window.KB && KB.desertChanged && KB.desertChanged(); return; }
