@@ -3406,13 +3406,8 @@ function drawXRPanel() {
   const UL = window.KBUnlock, buyLabel = UL && UL.label && UL.label();
   if (buyLabel) { // not unlocked yet: the unlock (or the free session) comes first on the row
     btn(32, y7, 200, buyLabel, false, () => { UL.buy().then(() => { App.uiDirty = true; }); });
-    // already paid but still locked: restore (tap twice, so a curious tap doesn't do it)
-    const armed = window.restoreArmed && performance.now() - window.restoreArmed < 4000;
-    btn(242, y7, 120, armed ? 'Tap: I paid' : 'Restore', armed, () => {
-      if (!armed) { window.restoreArmed = performance.now(); toast('Already bought Pitside Pass? Tap Restore again to unlock it on this headset.', 4000); setTimeout(() => { App.uiDirty = true; }, 4100); }
-      else { window.restoreArmed = 0; UL.restore && UL.restore().then(() => { App.uiDirty = true; }); }
-      App.uiDirty = true;
-    });
+    // a creator code (yours): the headset keyboard opens and the code unlocks everything on this headset (Restore was here until Dec 19)
+    btn(242, y7, 120, 'Creator code', false, () => { if (sc && sc.typeCode) sc.typeCode(); });
     btn(372, y7, 140, '🌐 Browser', mode === 'browser', () => screenFromHeadset(k => k.openBrowser()));
     btn(522, y7, 150, '⌨ Type a link', !!(sc && sc.linkOpen && sc.linkOpen()), () => screenFromHeadset(k => k.typeLink()));
     btn(682, y7, 140, 'Paste link', mode === 'link', () => screenFromHeadset(k => k.pasteLink()));
@@ -4562,7 +4557,7 @@ const DRIVER_VER = '7';
 window.KBLoadDriver = () => { // the racing-driver avatar model, loaded the first time someone needs one
   if (window.__kbDriverTag) return; const sc = document.createElement('script'); sc.src = 'driver.js?v=' + DRIVER_VER; sc.async = true; document.head.appendChild(sc); window.__kbDriverTag = sc;
 };
-const TUT_VER = '7', SCREEN_VER = '29', RALLY_VER = '34';
+const TUT_VER = '7', SCREEN_VER = '30', RALLY_VER = '34';
 let rallyLoading = null;
 function loadRally() { // the desert rally (rally.js): loaded at start, it's small; the models come only when they're needed
   if (window.KBRally) return Promise.resolve();

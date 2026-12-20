@@ -323,15 +323,16 @@
   let imeMode = null, imePrev = '';
   const SENT = ' '; // a space kept in front in page mode, so Backspace still registers when the box looks empty
   function hbKey(k) { if (!S.hb) return; try { S.hb.sendEvent({ type: 'keydown', key: k }); S.hb.sendEvent({ type: 'keyup', key: k }); } catch (e) { } }
-  function imeOpen(mode) { // mode: 'page' (into the page), 'address' (address or search), 'link' (a stream link to play)
+  function imeOpen(mode) { // mode: 'page' (into the page), 'address' (address or search), 'link' (a stream link to play), 'code' (a creator code)
     const was = imeMode; imeMode = mode; ime.value = imePrev = mode === 'page' ? SENT : '';
     try { ime.focus({ preventScroll: true }); ime.setSelectionRange(ime.value.length, ime.value.length); } catch (e) { }
-    if (was !== mode) toast(mode === 'page' ? 'Type on the headset keyboard: it goes into the box you tapped.' : mode === 'link' ? 'Type the stream link (.m3u8 or .mp4) on the headset keyboard, then press Enter to play it.' : 'Type an address or a search on the headset keyboard, then press Enter.', 5000);
+    if (was !== mode) toast(mode === 'code' ? 'Type your creator code on the headset keyboard, then press Enter.' : mode === 'page' ? 'Type on the headset keyboard: it goes into the box you tapped.' : mode === 'link' ? 'Type the stream link (.m3u8 or .mp4) on the headset keyboard, then press Enter to play it.' : 'Type an address or a search on the headset keyboard, then press Enter.', 5000);
   }
   function imeDone() { imeMode = null; imePrev = ''; ime.value = ''; try { ime.blur(); } catch (e) { } }
   function imeSubmit() {
     const text = ime.value.trim(), mode = imeMode; imeDone(); if (!text) return;
-    window.KBLog && KBLog('typed (' + mode + '): ' + (/^dev:/i.test(text) ? 'dev code' : text.slice(0, 40)));
+    window.KBLog && KBLog('typed (' + mode + '): ' + (mode === 'code' || /^dev:/i.test(text) ? 'dev code' : text.slice(0, 40)));
+    if (mode === 'code') { if (window.KBUnlock) KBUnlock.devCode(text.replace(/^dev:/i, '').trim()); return; }
     if (mode === 'link') { if (/^dev:/i.test(text) && window.KBUnlock) { KBUnlock.devCode(text.slice(4).trim()); return; } playLink(/^https?:\/\//i.test(text) ? text : 'https://' + text); }
     else go(text);
   }
@@ -572,6 +573,7 @@
   }
   // for checking a browser that won't connect: open the cloud browser's own page in a new tab
   function testLink() { if (browsing() && S.s.embed) window.open(S.s.embed, '_blank', 'noopener'); }
-  window.KBScreen = { typeLink, pasteLink, linkOpen: () => S.linkMode && S.kbOpen, set, setLock, toggleLock, locked: () => !!S.lock, remote, ctl, frame, onSelect, playLink, share, stop, canShare, openBrowser, openOverlay, browsing, testLink, failed: () => !!S.failed, state: () => S.s,
+  const typeCode = () => imeOpen('code'); // menu > Creator code: the headset keyboard, straight to the creator unlock (no screen needed)
+  window.KBScreen = { typeLink, typeCode, pasteLink, linkOpen: () => S.linkMode && S.kbOpen, set, setLock, toggleLock, locked: () => !!S.lock, remote, ctl, frame, onSelect, playLink, share, stop, canShare, openBrowser, openOverlay, browsing, testLink, failed: () => !!S.failed, state: () => S.s,
     mesh: () => S.strip, meshes: () => [S.strip, S.kb, browsing() ? S.mesh : null].filter(m => m && m.visible), _S: S };
 })();
