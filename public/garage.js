@@ -832,9 +832,20 @@ function drawCarPanel() {
         K.list.forEach((k, i) => btn(24 + i * 242, 396, 232, R.spec(k).name, false, () => K.set(k), hv === k, 48));
       }
       btn(24, 458, 330, 'Start race', true, startCarRace, false, 60);
-      c.font = '500 17px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
-      if (lvl === 'pro' && car.bots) { c.fillText('Pro: manual gears, no assists,', 372, 482); c.fillText('wheelspin and lock-ups on.', 372, 504); }
-      else { c.fillText('Set your seat, wheel and assists', 372, 482); c.fillText('under Car setup first.', 372, 504); }
+      // laps and pit stops (a pit stop race: tyres wear, at least one stop for fresh ones or +30 s; 2 laps or more)
+      const laps = S2 ? S2.cfg.laps || 3 : 3, pits = !!(S2 && S2.cfg.pits), setL = v => { if (S2) { S2.cfg.laps = v; S2.save(); } }, setP = () => { if (S2) { S2.cfg.pits = !S2.cfg.pits; S2.save(); } };
+      if (!(look_ === 'lemans' || look_ === 'gt')) {
+        lab('LAPS AND PIT STOP', 388);
+        [3, 5, 10].forEach((v, k) => btn(24 + k * 122, 396, 112, v + ' laps', false, () => setL(v), laps === v, 48));
+        btn(392, 396, 352, pits ? 'Pit stop: on' : 'Pit stop: off', false, setP, pits, 48);
+        c.font = '500 17px Barlow, sans-serif'; c.fillStyle = '#94A1A8';
+        if (pits && car.bots) { c.fillText('Tyres wear. Stop once for fresh', 372, 482); c.fillText('tyres or get +30 s.', 372, 504); }
+        else if (lvl === 'pro' && car.bots) { c.fillText('Pro: manual gears, no assists,', 372, 482); c.fillText('wheelspin and lock-ups on.', 372, 504); }
+        else { c.fillText('Set your seat, wheel and assists', 372, 482); c.fillText('under Car setup first.', 372, 504); }
+      } else { // the class picker has the row above: laps and pit stop beside Start race
+        [3, 5, 10].forEach((v, k) => btn(372 + k * 66, 458, 60, String(v), false, () => setL(v), laps === v, 60));
+        btn(576, 458, 168, pits ? 'Pits: on' : 'Pits: off', false, setP, pits, 60);
+      }
       }
     }
   } else if (car.tab === 'colour') { // your race car's colour: the formula car (yours on the grid and here), not the hypercars' liveries

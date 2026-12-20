@@ -6,7 +6,7 @@
 <title>Pitside</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
-<script src="boot.js?v=6"></script><script src="unlock.js?v=27" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
+<script src="boot.js?v=6"></script><script src="unlock.js?v=27" defer></script><script src="pitlane.js?v=1" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -1550,7 +1550,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) { scenery.model.visible = App.scenery && !circuitModelShown(); scenery.real.visible = App.scenery && !CM.real; } placeSat(); } // placeSat shows or hides the trees
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '85';
+const GARAGE_VER = '86';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -2208,6 +2208,11 @@ async function loadCircuitModel(tr) {
       tr.walls = { L, R };
       let near = 0; for (let i = 0; i < tr.N; i++) if (L[i] < 60 || R[i] < 60) near++;
       KBLog(`circuit model: walls beside ${Math.round(near / tr.N * 100)}% of the lap`);
+    }
+    // the pit lane for pit stop races (pitlane.js): the model's own where its road map has one, else one of our own
+    if (window.KBPitLane && !tr.rally) {
+      const t1 = performance.now(); tr.pit = KBPitLane(tr, G, F, conf.pit);
+      KBLog(`pit lane: ${tr.pit ? (tr.pit.kind === 'model' ? "the model's" : 'made') + ', ' + Math.round(tr.pit.len) + ' m on the ' + (tr.pit.side > 0 ? 'left' : 'right') + ', leaves at ' + Math.round(tr.pit.sIn) + ' m' : 'none'} (${Math.round(performance.now() - t1)} ms)`);
     }
     // the track takes the model's road heights (smoothed a little), so cars sit on its tarmac
     const hs = tr.pts.map(p => { const [mx, mz] = F.toModel(p.x, p.z), h = G.hAt(mx, mz); return h == null ? null : h * F.s; });
@@ -4585,7 +4590,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs Pitside Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs Pitside Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '96'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '97'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();

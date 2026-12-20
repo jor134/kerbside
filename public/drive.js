@@ -136,11 +136,17 @@ function makeSim(THREE) {
     const pr = tr.project(tmp.set(c.x, 0, c.z), c.hint); c.hint = pr.i;
     const off = Math.abs(pr.lat), PH = phOf(c), WHEELBASE = wbOf(c), open = !!tr.open;
     c.lat = pr.lat;
+    // pit stops (when the race has them): in the pit lane, or on the way into it
+    const pit = c.pitOn && !open ? tr.pit : null;
+    if (pit) pitTrack(c, pit, tr, pr);
+    const inPit = !!(pit && c.inPit), pitZone = c.pitZone = inPit || !!(pit && c.pitNear);
+    c.tyreG = c.pitOn ? 1 - TYRE_LOSS * Math.min(1, c.wear || 0) : 1;
     if (open && c.air) inp = { steer: 0, throttle: 0, brake: 0 }; // in the air: the wheels have nothing to push on
     // gravel traps and sand (from the map and the satellite photo, index.html KBGravel): less grip than grass and it drags hard
     const gravel = !open && off > KERB && !!(window.KBGravel && window.KBGravel(c.x, c.z));
-    c.surf = open ? 1 : off <= HW ? 1 : off <= KERB ? 0.92 : gravel ? 0.38 : 0.5; // the desert: sand everywhere, and the vehicles' grip is for sand
-    c.gravel = gravel;
+    c.surf = open || inPit ? 1 : off <= HW ? 1 : off <= KERB ? 0.92 : gravel ? 0.38 : 0.5; // the desert: sand everywhere, and the vehicles' grip is for sand
+    c.gravel = gravel && !inPit;
+    c.surf *= c.tyreG; // worn tyres grip less
     const grass = c.surf < 0.6, v = c.v, av = Math.abs(v);
     let a = 0, spin = 0, lock = 0;
     // Optional tyre limits (Wheelspin and lock-ups): the tyres share their grip between cornering and driving or braking.
@@ -157,7 +163,7 @@ function makeSim(THREE) {
     }
     if (inp.brake > 0) {
       if (v > 0.3) {
-        let b = PH.brk(av) * inp.brake * (grass ? 0.55 : 1);
+        let b = PH.brk(av) * inp.brake * (grass ? 0.55 : 1) * (c.tyreG || 1);
         if (c.slip) {
           const Gb = PH.brk(av) * c.surf * (0.93 + Math.min(0.1, av / 600)), avail = Math.sqrt(Math.max(0, Gb * Gb - latUse * latUse * 0.8));
           if (b > avail) { lock = clamp((b - avail) / 3 + 0.4, 0, 1); b = avail * 0.8; }
@@ -177,6 +183,7 @@ function makeSim(THREE) {
     if (v >= 0 && nv < 0 && !(inp.brake > 0)) nv = 0;
     if (v <= 0 && nv > 0 && !(inp.throttle > 0)) nv = 0;
     c.v = clamp(nv, -8, 100);
+    if (inPit) pitSpeed(c, pit, dt);
     c.steer += (clamp(inp.steer, -1, 1) - c.steer) * Math.min(1, dt * 10);
     const delta = c.steer * PH.steerMax(Math.abs(c.v)) * (1 - 0.75 * (c.lock || 0)); // locked fronts barely steer
     c.wheelA = -delta; // shown on the car: the front wheels turn by this much (the car's heading turns the same way: h -= r)
@@ -195,27 +202,69 @@ function makeSim(THREE) {
     if (open && tr.blocks) bump(c, tr.blocks);
     // the circuit model's own walls where it has them (index.html loadCircuitModel), else an invisible barrier at the edge
     // of the run-off; the car's body is about a metre either side of its centre
-    const wall = open ? Infinity : tr.walls ? (pr.lat > 0 ? tr.walls.L[pr.i] : tr.walls.R[pr.i]) - 1 : WALL;
+    const wall = open || pitZone ? Infinity : tr.walls ? (pr.lat > 0 ? tr.walls.L[pr.i] : tr.walls.R[pr.i]) - 1 : WALL;
     if (off > wall) { // bounce back off it
       const n = tr.nrm[pr.i], sg = Math.sign(pr.lat), ex = off - wall + (tr.walls ? 0.3 : 0);
       c.x -= n.x * sg * ex; c.z -= n.z * sg * ex;
       const ty = Math.atan2(tr.tan[pr.i].x, tr.tan[pr.i].z);
       c.h = wrapA(c.h + wrapA(ty - c.h) * 0.5); c.v *= 0.6; c.wallHit = { s: pr.s, lat: pr.lat, wall, t: Date.now() };
     }
-    if (off > LIMIT && !open) { c.offT += dt; if (c.offT > 0.25) c.invalid = true; } else c.offT = 0;
+    if (off > LIMIT && !open && !pitZone) { c.offT += dt; if (c.offT > 0.25) c.invalid = true; } else c.offT = 0;
     // lost off the track (stuck on a bank, wedged, far out on the run-off): after 4 s slow and well wide, put the car back
     // on the line where it left, pointing along it. In the desert, anywhere is fair however far from the route (finding
     // your way back is part of the rally): only when dug in (full throttle, going nowhere) for 6 s.
-    if (open ? (inp.throttle > 0.5 && Math.abs(c.v) < 1.5 && !c.remote) : (off > 15 && Math.abs(c.v) < 4)) c.lostT = (c.lostT || 0) + dt; else c.lostT = 0;
+    if (pitZone) c.lostT = 0;
+    else if (open ? (inp.throttle > 0.5 && Math.abs(c.v) < 1.5 && !c.remote) : (off > 15 && Math.abs(c.v) < 4)) c.lostT = (c.lostT || 0) + dt; else c.lostT = 0;
     if (c.lostT > (open ? 6 : 4)) {
       const p = tr.pts[pr.i]; c.x = p.x; c.z = p.z; c.h = Math.atan2(tr.tan[pr.i].x, tr.tan[pr.i].z); c.v = 0; c.lostT = 0;
       KBLog(`back on the track at ${Math.round(pr.s)} m`);
     }
-    let ds = wrapD(pr.s - c.prevS, tr.length);
+    // in the pit lane the car's place on the lap goes evenly from where the lane leaves the track to where it rejoins
+    const sNow = inPit && c.inPit ? (((pit.sIn + c.pitA / pit.len * pit.span) % tr.length) + tr.length) % tr.length : pr.s;
+    if (inPit) c.lat = pit.side * 50; // well away from the cars on the track, so they don't steer round it
+    let ds = wrapD(sNow - c.prevS, tr.length);
     if (Math.abs(ds) > 80) ds = 0;
-    c.dist += ds; c.prevS = pr.s;
-    if (open && tr.hAt) flyAndLand(c, dt, tr); else c.y = carY(tr, c, pr.s);
+    c.dist += ds; c.prevS = sNow;
+    if (c.pitOn) c.wear = (c.wear || 0) + Math.abs(ds) / (c.wearDist || 1e9);
+    if (open && tr.hAt) flyAndLand(c, dt, tr); else c.y = inPit && tr.hAt ? (tr.hAt(c.x, c.z) ?? carY(tr, c, sNow)) : carY(tr, c, sNow);
     c.roll = (c.roll || 0) + c.v * dt; // distance the wheels have turned through
+  }
+  // Pit stops. tr.pit (pitlane.js): the lane's points every 2 m (pts, cum), where it is on the lap (sIn, span), which side
+  // (side), the speed limit stretch (laneFrom-laneTo) and the boxes (box). A car goes in by driving into the lane past the
+  // white line (a computer car that wants to pit, as soon as it is on the lane); on the limited stretch it is held to
+  // 80 km/h; stopping at its box holds it for the tyre change (fresh tyres: wear back to 0). Out at the lane's end, or
+  // by leaving the lane.
+  const TYRE_LOSS = 0.14, PIT_V = 22.2, BOX_T = 2.6;
+  function pitTrack(c, pit, tr, pr) {
+    const P = pit.pts, n = P.length;
+    if (!c.inPit) {
+      const dIn = wrapD(pr.s - pit.sIn, tr.length);
+      c.pitNear = dIn > -30 && dIn < pit.laneFrom + 40 && Math.sign(pr.lat) === pit.side && Math.abs(pr.lat) > HW - 1;
+      if (!(dIn > -30 && dIn < pit.laneFrom + 40)) return;
+      let bj = -1, bd = 1e9;
+      for (let j = 0; j < n && pit.cum[j] <= pit.laneFrom + 40; j++) { const d = (P[j].x - c.x) ** 2 + (P[j].z - c.z) ** 2; if (d < bd) { bd = d; bj = j; } }
+      if (bj >= 0 && bd < 16 && (c.wantPit || pit.dl[bj] > HW + 1)) { c.inPit = true; c.pitJ = bj; c.pitA = pit.cum[bj]; c.boxT = 0; c.boxed = false; c.pitNear = false; c.pitEvt = 'in'; }
+      return;
+    }
+    let bj = c.pitJ, bd = 1e9;
+    for (let k = Math.max(0, c.pitJ - 6); k < Math.min(n, c.pitJ + 14); k++) { const d = (P[k].x - c.x) ** 2 + (P[k].z - c.z) ** 2; if (d < bd) { bd = d; bj = k; } }
+    c.pitJ = bj;
+    const k2 = Math.min(n - 1, bj + 1), k1 = k2 - 1, sx = P[k2].x - P[k1].x, sz = P[k2].z - P[k1].z, sl = Math.hypot(sx, sz) || 1;
+    c.pitA = clamp(pit.cum[k1] + ((c.x - P[k1].x) * sx + (c.z - P[k1].z) * sz) / sl, 0, pit.len);
+    if (Math.sqrt(bd) > 12 || c.pitA >= pit.len - 2) { c.inPit = false; c.pitNear = false; c.pitEvt = c.boxed ? 'out' : 'through'; }
+  }
+  function pitSpeed(c, pit, dt) {
+    if (c.pitA > pit.laneFrom - 5 && c.pitA < pit.laneTo && c.v > PIT_V) c.v = Math.max(PIT_V, c.v - 14 * dt); // the limiter
+    if (!c.boxed && Math.abs(c.pitA - (c.boxA ?? pit.box)) < 8 && Math.abs(c.v) < 1.5) { // stopped at the box: the crew changes the tyres
+      c.boxT = (c.boxT || 0) + dt; c.v = 0;
+      if (c.boxT >= BOX_T) { c.boxed = true; c.pitDone = true; c.wantPit = false; c.wear = 0; c.pitEvt = 'tyres'; }
+    }
+    else if (c.boxT > 0 && !c.boxed) c.v = 0; // held still until the change is done
+  }
+  function pitPoint(pit, a, out) {
+    a = clamp(a, 0, pit.len); const cum = pit.cum; let lo = 0, hi = cum.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= a) lo = m; else hi = m; }
+    const u = (a - cum[lo]) / ((cum[hi] - cum[lo]) || 1); out.x = pit.pts[lo].x + (pit.pts[hi].x - pit.pts[lo].x) * u; out.z = pit.pts[lo].z + (pit.pts[hi].z - pit.pts[lo].z) * u; return out;
   }
   // The desert's solid things (rally.js layout): fort walls and towers, palm trunks, camels, the oasis rocks. Hitting one
   // pushes the vehicle back out of it and costs it half its speed; the vehicle counts as a circle about a metre and a bit
@@ -268,7 +317,11 @@ function makeSim(THREE) {
     const L = tr.length, i = profIdx(P, tr, ai.dist), VP = P.vplan || P.vmax;
     // speed it wants: the plan a little ahead (so it brakes in time), scaled by skill
     const sa = ai.dist + Math.max(0, ai.v) * 0.35, ia = profIdx(P, tr, sa), sw = (((sa % L) + L) % L) / P.seg, fr = sw - Math.floor(sw), j = (ia + 1) % tr.N;
-    let vt = (VP[ia] + (VP[j] - VP[ia]) * fr) * ai.skill;
+    let vt = (VP[ia] + (VP[j] - VP[ia]) * fr) * ai.skill * Math.sqrt(ai.tyreG || 1); // worn tyres: slower through the corners
+    // its pit stop: on its lap, into the lane, the limiter, stop at the box
+    const pit = ai.pitOn ? tr.pit : null;
+    if (pit && !ai.pitDone && ai.pitAt != null && ai.dist > ai.pitAt) ai.wantPit = true;
+    const pIn = pit && !ai.inPit && ai.wantPit ? wrapD(pit.sIn - ai.prevS, L) : null; // metres to where the lane leaves the track
     // level: how accurate (mistakes: braking late into a corner, wandering off the line) and how aggressive (how close
     // it follows, how readily it pulls out to pass, how much room it leaves alongside)
     const lv = ai.lv || AI_LV.amateur;
@@ -296,6 +349,12 @@ function makeSim(THREE) {
     }
     ai.vtF = ai.vtF == null ? vt : ai.vtF + (vt - ai.vtF) * Math.min(1, dt * 3); vt = ai.vtF;
     if (ai.wait > 0) { ai.wait -= dt; vt = 0; }
+    if (pit && (ai.inPit || pIn != null)) {
+      const a = ai.inPit ? ai.pitA : -Math.max(0, pIn), vIn = PIT_V - 0.7;
+      if (a < pit.laneTo) vt = Math.min(vt, Math.sqrt(vIn * vIn + 2 * 7 * Math.max(0, pit.laneFrom - a)));
+      const bx = ai.boxA ?? pit.box;
+      if (!ai.boxed && a < bx + 6) vt = Math.min(vt, Math.sqrt(2 * 4 * Math.max(0, bx - a - 0.5))); // past the box: missed it, drives on out
+    }
     // where to steer: the racing line, or the lane it is passing in, pushed over if a car is alongside
     let tLat = (ai.laneT ? ai.laneTarget : P.line[i]) + ai.wob;
     for (const o of others) {
@@ -305,7 +364,10 @@ function makeSim(THREE) {
     }
     ai.tLat = ai.tLat == null ? tLat : ai.tLat + clamp(tLat - ai.tLat, -2.5 * dt, 2.5 * dt); // drift across, never snap
     const Ld = Math.max(10, ai.v * 0.6), sAim = ai.dist + Ld;
-    poseAt(tr, sAim, ai.tLat, aimT);
+    if (pit && pIn != null && pIn > Ld && pIn < 400) ai.tLat = ai.tLat + clamp(pit.side * 5.5 - ai.tLat, -2.5 * dt, 2.5 * dt); // over to the pit side
+    if (pit && ai.inPit) pitPoint(pit, ai.pitA + Ld, aimT);
+    else if (pit && pIn != null && pIn <= Ld && pIn > -60) pitPoint(pit, Ld - pIn, aimT);
+    else poseAt(tr, sAim, ai.tLat, aimT);
     const dx = aimT.x - ai.x, dz = aimT.z - ai.z;
     const fwd = dx * Math.sin(ai.h) + dz * Math.cos(ai.h), left = dx * Math.cos(ai.h) - dz * Math.sin(ai.h);
     const alpha = Math.atan2(left, Math.max(0.5, fwd)), delta = Math.atan(2 * WHEELBASE * Math.sin(alpha) / Math.max(1, Math.hypot(dx, dz)));
@@ -318,6 +380,7 @@ function makeSim(THREE) {
     else if (err > -3) thr = clamp(hold * (1 + err / 3), 0, 1); // a little too fast: lift and let drag do it
     else brk = clamp((-err - 3) / 6, 0, 1);
     if (ai.wait > 0) { thr = 0; brk = 1; }
+    if (ai.inPit && !ai.boxed && err < 0) { thr = 0; brk = Math.max(brk, clamp(-err / 2, 0, 1)); } // stopping at the box: on the brakes properly
     ai.thr = (ai.thr || 0) + clamp(thr - (ai.thr || 0), -dt * 6, dt * 4);
     ai.brk = (ai.brk || 0) + clamp(brk - (ai.brk || 0), -dt * 6, dt * 5);
     stepCar(ai, { steer, throttle: ai.thr, brake: ai.brk }, dt, tr);
@@ -325,7 +388,7 @@ function makeSim(THREE) {
     // (9 m), pros not past the white line (7.6 m). Past that it is eased back towards the road, losing speed and turning
     // back along it, instead of ploughing on into the scenery and being popped back on the track later.
     const wide = lv.wide || 9, aOff = Math.abs(ai.lat);
-    if (aOff > wide) {
+    if (aOff > wide && !ai.pitZone && !(pIn != null && pIn < 80)) {
       const n = tr.nrm[ai.hint], sg = Math.sign(ai.lat), k = Math.min(1, dt * 5), ex = (aOff - wide) * k;
       ai.x -= n.x * sg * ex; ai.z -= n.z * sg * ex; ai.lat -= sg * ex;
       const ty = Math.atan2(tr.tan[ai.hint].x, tr.tan[ai.hint].z);
@@ -333,8 +396,8 @@ function makeSim(THREE) {
       ai.tLat = clamp(ai.tLat, -wide + 2, wide - 2);
     }
     // stuck (spun or beached) for a few seconds: put it back on the track, like a racing game does
-    if (ai.wait <= 0 && ai.v < 3) ai.stuckT = (ai.stuckT || 0) + dt; else ai.stuckT = 0;
-    if (ai.stuckT > 4 || Math.abs(ai.lat) > 30) {
+    if (ai.wait <= 0 && ai.v < 3 && !ai.inPit) ai.stuckT = (ai.stuckT || 0) + dt; else ai.stuckT = 0;
+    if (!ai.pitZone && (ai.stuckT > 4 || Math.abs(ai.lat) > 30)) {
       const p = new THREE.Vector3(), pose = poseAt(tr, ai.dist, P.line[i], p);
       ai.x = p.x; ai.z = p.z; ai.h = pose.yaw; ai.v = 12; ai.stuckT = 0; ai.tLat = P.line[i]; ai.hint = pose.i;
     }
@@ -437,7 +500,7 @@ const AI_NAMES = ['ACE', 'BOX', 'DUX', 'FIN', 'GIL', 'HAL', 'IVO', 'JAX', 'KAI',
 const AI_COLORS = ['#2E6FD9', '#F28A1E', '#2BB5A0', '#C9CED3', '#2F8F4E', '#E66BB0', '#E8C33A', '#8E5BD6', '#22336B', '#6B7A85'];
 
 const cfg = Object.assign({
-  type: 'tt', laps: 3, pace: 85, rivals: 9, skill: 88, gridPos: 'back', view: 'chase',
+  type: 'tt', laps: 3, pits: false, pace: 85, rivals: 9, skill: 88, gridPos: 'back', view: 'chase',
   touch: 'tilt', tiltInv: false, quest: 'wheel', autoThrottle: false, brakeAssist: false, steerAssist: false, handsAuto: true,
   color: '#D2342B', sound: true, ownGhost: true, comfort: 'medium', name: '', drawTrack: true, boards: true, seatDy: -0.09, seatDz: 0.06, wheelDy: 0, wheelDz: 0, gears: 'manual', slip: false, aiLevel: 'amateur', rallyG: 3, carClass: 'formula'
 }, store.get('drive:cfg', {}));
@@ -625,6 +688,7 @@ function setBoards(on) { cfg.boards = on; saveCfg(); layoutBoards(true); }
 // the track's heights changed under the cars (a full circuit model arrived, index.html): sit every car back on the road
 window.KBDriveTrackChanged = reshaped => {
   const tr = D.track; if (!tr) return;
+  showPitLane();
   if (reshaped) { // the track itself changed shape (a circuit model's own line): new speed plans, and the grid put back on it
     // every car's plan is rebuilt for the new shape, each vehicle kind's own too (a hypercar kept its plan for the old
     // shape: a different number of points, so it read past its end and the race locked up, Melbourne Dec 2026)
@@ -986,7 +1050,7 @@ const Net = {
   publishSetup() {
     if (!D.track || !this.isHost()) return;
     if (D.track.rally) { this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, rally: true, name: D.trackName || 'Desert rally', laps: 1, aiLevel: cfg.aiLevel, g: cfg.rallyG || 3 } }); return; }
-    this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, aiLevel: cfg.aiLevel, hc: window.KBGarage && KBGarage.look() === 'gt' ? 'gt' : !!(window.KBGarage && KBGarage.look() === 'lemans'), outline: KB.packTrack(D.track) } }); // the host's bot level (and its rules) apply to everyone
+    this.send({ t: 'setup', setup: { circuitKey: D.track.circuitKey, name: D.trackName || 'Circuit', laps: cfg.laps, pits: !!cfg.pits, aiLevel: cfg.aiLevel, hc: window.KBGarage && KBGarage.look() === 'gt' ? 'gt' : !!(window.KBGarage && KBGarage.look() === 'lemans'), outline: KB.packTrack(D.track) } }); // the host's bot level (and its rules) apply to everyone
   },
   sendBots() {
     const now = performance.now(); if (now - (this.lastBots || 0) < 95) return; this.lastBots = now;
@@ -1013,6 +1077,7 @@ const roomCode = () => { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ'; let s = ''; for (l
 
 /* ---------------- Circuit ---------------- */
 function setDriveTrack(tr, name) {
+  if (!tr.pit && !tr.rally && !tr.open && window.KBPitLane) tr.pit = KBPitLane(tr, null, null); // no circuit model (yet): a pit lane of our own
   D.track = tr; D.prof = Sim.buildProfile(tr); D.profs = {};
   if (name) D.trackName = name;
   const b = store.get('drive:best:' + tr.circuitKey + ':' + Math.round(tr.keyLen || tr.length), null);
@@ -1039,6 +1104,35 @@ async function loadCircuitFor(sess) {
 }
 
 /* ---------------- Race control ---------------- */
+// The pit lane on the ground for a pit stop race: dark tarmac with white edges, and the yellow box. Most circuit models'
+// road maps hold only the racing surface, so the lane is often one of our own (pitlane.js) and this is all there is of it.
+function showPitLane() {
+  const tr = D.track, pit = tr && tr.pit, on = !!(D.active && D.pits && pit);
+  if (D.pitVis && (D.pitVis.pit !== pit || !on)) { KB.modelGroup.remove(D.pitVis.model); KB.realWorld.remove(D.pitVis.real); D.pitVis = null; }
+  if (!on || D.pitVis) return;
+  const P = pit.pts, n = P.length, hAt = (x, z, j) => { const h = tr.hAt ? tr.hAt(x, z) : null; return (h ?? Sim.trackY(tr, pit.s[j])) + 0.06; };
+  const strip = (w0, w1, a0, a1, color, lift) => { // a band from w0 to w1 metres across the lane (left +), between a0 and a1 along it
+    const pos = [], idx = [];
+    for (let j = 0; j < n; j++) {
+      if (pit.cum[j] < a0 - 2 || pit.cum[j] > a1 + 2) continue;
+      const a = P[Math.max(0, j - 1)], b = P[Math.min(n - 1, j + 1)]; let dx = b.x - a.x, dz = b.z - a.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+      const lx = dz, lz = -dx, y = hAt(P[j].x, P[j].z, j) + lift;
+      pos.push(P[j].x + lx * w0, y, P[j].z + lz * w0, P[j].x + lx * w1, y, P[j].z + lz * w1);
+    }
+    for (let k = 0; k + 1 < pos.length / 6; k++) idx.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+    return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 - lift * 100 }));
+  };
+  const make = () => {
+    const g = new THREE.Group();
+    g.add(strip(-3.2, 3.2, 0, pit.len, 0x3b4044, 0), strip(3.0, 3.3, 0, pit.len, 0xe9e6df, 0.01), strip(-3.3, -3.0, 0, pit.len, 0xe9e6df, 0.01),
+      strip(-2.4, 2.4, pit.box - 4, pit.box + 4, 0xf2b233, 0.02), strip(-3.0, 3.0, pit.laneFrom - 0.5, pit.laneFrom + 0.5, 0xe9e6df, 0.02), strip(-3.0, 3.0, pit.laneTo - 0.5, pit.laneTo + 0.5, 0xe9e6df, 0.02));
+    return g;
+  };
+  const model = make(), real = KB.onLayer(make(), KB.REAL);
+  KB.modelGroup.add(model); KB.realWorld.add(real);
+  D.pitVis = { pit, model, real };
+}
 function clearField() {
   if (RL() && RL().fx) RL().fx.reset(); // the desert's dust and tyre tracks
   for (const [id, r] of D.remotes) if (r.bot) { dropMeshes(r); D.remotes.delete(id); }
@@ -1128,6 +1222,20 @@ function startRace(kind) {
     for (const g of D.fieldGhosts || []) { const e = { g, dist: -1e9, lat: 0, v: 0 }; addMeshes(e, g.color, g.tla, 0.55); D.ghosts.push(e); }
   }
   if (D.kind === 'tt' && cfg.ownGhost && D.ownGhost) { D.ownGhostEnt = { dist: 0, veh: D.ownGhost.veh || (D.player && D.player.veh) }; addMeshes(D.ownGhostEnt, '#E9E6DF', 'PB', 0.4); }
+  // pit stops (races of 2 laps or more, on a circuit with a pit lane): tyres wear, at least one stop for fresh ones or +30 s
+  const pit = tr.pit, laps = cfg.laps;
+  D.pits = !D.rally && !rolling && !!pit && laps >= 2 && (D.kind === 'online' && !Net.isHost() ? !!(Net.setup && Net.setup.pits) : !!cfg.pits);
+  for (const car of [D.player, ...D.ais]) {
+    Object.assign(car, { pitOn: D.pits, wear: 0, wearDist: 0.55 * laps * tr.length, pitDone: false, inPit: false, wantPit: false, pitAt: null });
+    if (D.pits && !car.isPlayer) { // each computer car stops once, somewhere between a third and two thirds of the race
+      const lo = Math.max(1, Math.ceil(laps * 0.35)), hi = Math.max(lo, Math.min(laps - 1, Math.floor(laps * 0.7)));
+      car.pitAt = (lo + Math.floor(Math.random() * (hi - lo + 1))) * tr.length + wrapD(pit.sIn, tr.length) - 350;
+      const nb = D.ais.indexOf(car); // its team's box: spread along the lane either side of yours (the yellow one)
+      car.boxA = clamp(pit.box + (nb % 2 ? 1 : -1) * 14 * (1 + (nb >> 1) % 4), pit.laneFrom + 15, pit.laneTo - 15);
+    }
+  }
+  showPitLane();
+  if (D.pits) setTimeout(() => toast(`Pit stop race: tyres wear and lose grip. Stop at least once for fresh tyres or get +30 s. The pit lane is on the ${pit.side > 0 ? 'left' : 'right'}; 80 km/h limit; stop in the yellow box.`, 8000), 1500);
   D.state = rolling ? 'race' : 'lights';
   D.goHold = 0.6 + Math.random() * 1.6;
   if (D.kind === 'online' && Net.startAt) { const ms = Net.startAt % 1000; D.goHold = 0.6 + ms / 1000 * 1.6; }
@@ -1267,6 +1375,11 @@ function simStep(dt, inp) {
   if (racing) D.raceT += dt;
   c.slip = (!!cfg.slip || proRules()) && D.state !== 'finished';
   Sim.stepCar(c, D.state === 'finished' ? { steer: inp.steer, throttle: 0, brake: 0.25 } : inp, dt, tr);
+  if (c.pitEvt) { // the pit lane
+    const e = c.pitEvt; c.pitEvt = null;
+    if (D.state === 'race') UI.flash(e === 'in' ? 'Pit lane · 80 km/h' : e === 'tyres' ? 'Fresh tyres' : e === 'through' ? 'No stop: tyres not changed' : 'Out of the pits');
+    if (window.KBLog) KBLog(`pits: ${e} at ${fmt(D.raceT)}, tyres ${Math.round((1 - Math.min(1, c.wear)) * 100)}%`);
+  }
   if (D.rally) rallyStep(c); else lapTiming(c, L, tr);
   rivalsAndNet(c, dt, tr, P, L);
 }
@@ -1314,7 +1427,8 @@ function lapTiming(c, L, tr) {
     D.lap.n = lapsDone; D.lap.start = D.raceT; c.invalid = false; D.ghostRec = [];
     D.lap.lastSectors = D.lap.sectors; D.lap.sectors = []; D.lap.sectorStart = D.raceT;
     if (D.kind !== 'tt' && D.lap.n >= cfg.laps && D.finishT == null) {
-      D.finishT = D.raceT * 1000; D.state = 'finished'; UI.flash('Finished P' + (standings().findIndex(r => r.you) + 1));
+      const noStop = D.pits && !c.pitDone;
+      D.finishT = (D.raceT + (noStop ? 30 : 0)) * 1000; D.state = 'finished'; UI.flash((noStop ? 'No pit stop: +30 s · ' : '') + 'Finished P' + (standings().findIndex(r => r.you) + 1));
       if (D.kind === 'online') Net.send({ t: 'finish', time: D.finishT });
       setTimeout(() => { if (D.active && D.state === 'finished') showResults(); }, 3500);
     }
@@ -1335,7 +1449,7 @@ function rivalsAndNet(c, dt, tr, P, L) {
     if (D.state === 'race' || D.state === 'finished') {
       for (const a of D.ais) {
         Sim.stepAI(a, dt, tr, P, field);
-        if (a.fin == null && a.dist >= (D.rally ? D.track.stage.len : cfg.laps * L)) { a.fin = D.raceT * 1000; if (a.botId && D.kind === 'online') Net.send({ t: 'finish', bot: a.botId, time: a.fin }); }
+        if (a.fin == null && a.dist >= (D.rally ? D.track.stage.len : cfg.laps * L)) { a.fin = (D.raceT + (D.pits && !a.pitDone ? 30 : 0)) * 1000; if (a.botId && D.kind === 'online') Net.send({ t: 'finish', bot: a.botId, time: a.fin }); }
       }
     }
     for (const a of D.ais) Sim.collide(c, a, 0.75);
@@ -1791,6 +1905,11 @@ function drawXrMenu() {
   c.fillText('B / Y: menu · thumbstick press: recentre · triggers: throttle and brake · hands: MENU button on your left wrist.', 32, XH - 24);
   xmHits = hits; xmTex.needsUpdate = true;
 }
+function pitText(p) {
+  const pit = D.track.pit, life = Math.round((1 - Math.min(1, p.wear || 0)) * 100);
+  const status = p.inPit ? (p.boxed ? 'Pit exit' : p.boxT > 0 ? 'Changing tyres' : 'Box in ' + Math.max(0, Math.round(pit.box - p.pitA)) + ' m') : p.pitDone ? 'Pitted' : 'Pit stop due';
+  return { status, tyres: 'Tyres ' + life + '%', life };
+}
 function drawHud() {
   const c = hudCanvas.getContext('2d'), p = D.player;
   c.clearRect(0, 0, hudW, hudH);
@@ -1811,6 +1930,7 @@ function drawHud() {
   c.fillStyle = D.player.invalid ? '#F2B233' : '#E9E6DF';
   c.fillText(D.rally ? fmt(D.finishT != null ? D.finishT / 1000 : D.raceT + D.pen) : D.lapStarted ? fmt(D.raceT - D.lap.start) : '–', 540, 72);
   c.fillStyle = '#94A1A8'; c.fillText('Best ' + fmt(D.lap.best), 540, 118);
+  if (D.pits) { c.font = '600 28px "Barlow Condensed"'; const t = pitText(p); c.fillStyle = p.inPit || !p.pitDone ? '#F2B233' : '#94A1A8'; c.fillText(t.status, 340, 160); c.fillStyle = '#94A1A8'; c.fillText(t.tyres, 540, 160); }
   const lights = UI.lightsN || 0;
   if (D.state === 'lights') for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(80 + i * 120, 190, 22, 0, Math.PI * 2); c.fillStyle = i < lights ? '#D2342B' : '#3A454C'; c.fill(); }
   else if (UI.flashText && performance.now() < UI.flashUntil) { c.fillStyle = '#E9E6DF'; c.font = '700 40px "Barlow Condensed"'; c.fillText(UI.flashText, 28, 200); }
@@ -1970,6 +2090,7 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
 <div id="dHud" hidden>
   <div class="box"><span id="hPos">–</span><small>position</small></div>
   <div class="box"><span id="hLap">–</span><small>lap</small></div>
+  <div class="box" id="hTyreB" hidden><span id="hTyre">–</span><small id="hTyreL">tyres</small></div>
   <div class="box"><span id="hTime">–</span><small id="hTimeL">lap time</small></div>
   <div class="box"><span id="hBest">–</span><small>best</small></div>
 </div>
@@ -2032,6 +2153,8 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
     $('#hTime').style.color = p.invalid ? 'var(--flag)' : '';
     $('#hTimeL').textContent = D.rally ? (D.pen ? `stage time (+${D.pen} s)` : 'stage time') : p.invalid ? 'track limits' : 'lap time';
     $('#hBest').textContent = fmt(D.lap.best);
+    $('#hTyreB').hidden = !D.pits;
+    if (D.pits) { const t = pitText(p); $('#hTyre').textContent = t.life + '%'; $('#hTyreL').textContent = p.inPit || !p.pitDone ? t.status.toLowerCase() : 'tyres'; }
     if (D.kind !== 'tt') {
       const you = st.findIndex(r => r.you), lo = Math.max(0, Math.min(you - 2, st.length - 5)), show = st.slice(lo, lo + 5);
       $('#dStand').innerHTML = show.map((r, i) => `<li class="${r.you ? 'you' : ''}"><span>${lo + i + 1}</span><span class="c" style="background:${r.color}"></span><span>${r.tla}</span><span class="g">${r.gap}</span></li>`).join('');
@@ -2060,7 +2183,8 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
       h += `<h4>Circuit</h4><div class="row"><select id="dCirc">${circuits.map(s => `<option value="${s.session_key}" ${tr && String(s.circuit_key) === String(tr.circuitKey) ? 'selected' : ''}>${s.circuit_short_name || s.location} (${new Date(s.date_start).getFullYear()})</option>`).join('')}</select><button class="ghost" id="dLoadCirc">Load</button></div>`;
       h += `<h4>Race</h4>` + seg('type', [['tt', 'Time trial'], ['ghosts', 'Real drivers'], ['ai', 'AI race'], ['online', 'Online']], cfg.type);
       if (cfg.type === 'tt') h += `<label class="chk"><input type="checkbox" id="dOwnGhost" ${cfg.ownGhost ? 'checked' : ''}> Race my best-lap ghost</label><p class="sub">Flying laps. Leaving the track for more than a moment cancels the lap.</p>`;
-      if (cfg.type !== 'tt' && !(cfg.type === 'online' && Net.ws && !Net.isHost())) h += `<h4>Laps</h4>` + seg('laps', [[1, '1'], [3, '3'], [5, '5'], [10, '10']], cfg.laps);
+      if (cfg.type !== 'tt' && !(cfg.type === 'online' && Net.ws && !Net.isHost())) h += `<h4>Laps</h4>` + seg('laps', [[1, '1'], [3, '3'], [5, '5'], [10, '10']], cfg.laps) +
+        (cfg.type !== 'ghosts' ? `<h4>Pit stop</h4>` + seg('pits', [['0', 'Off'], ['1', 'On']], cfg.pits ? '1' : '0') + `<p class="sub">Tyres wear and lose grip; stop at least once for fresh ones or get +30 s. 2 laps or more.</p>` : '');
       if (cfg.type === 'ghosts') {
         h += `<label>Session to race<select id="dGhostSess">${ghostSessions.length ? ghostSessions.map(s => `<option value="${s.session_key}">${s.session_name} (${new Date(s.date_start).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })})</option>`).join('') : '<option value="">No sessions at this circuit this season</option>'}</select></label>`;
         h += `<label>Their pace: <b id="dPaceV">${cfg.pace}%</b> of real<input type="range" id="dPace" min="60" max="100" value="${cfg.pace}"></label>`;
@@ -2118,7 +2242,7 @@ body.driving #bar, body.driving #dock, body.driving #board, body.driving #transp
     m.querySelectorAll('[data-seg]').forEach(s => s.querySelectorAll('button').forEach(b => b.onclick = () => {
       const k = s.dataset.seg, v = b.dataset.v;
       if (k === 'view') setView(v);
-      else { cfg[k] = k === 'laps' ? +v : v; saveCfg(); if (k === 'touch' && v === 'tilt') Tilt.enable().catch(e => toast(e.message, 7000)); if (k === 'laps' && Net.isHost()) Net.publishSetup(); }
+      else { cfg[k] = k === 'laps' ? +v : k === 'pits' ? v === '1' : v; saveCfg(); if (k === 'pits' && Net.isHost()) Net.publishSetup(); if (k === 'touch' && v === 'tilt') Tilt.enable().catch(e => toast(e.message, 7000)); if (k === 'laps' && Net.isHost()) Net.publishSetup(); }
       this.refresh();
     }));
     const on = (id, ev, fn) => { const el = m.querySelector('#' + id); if (el) el[ev] = fn; };
@@ -2385,7 +2509,7 @@ const Drive = {
   },
   close() {
     endRace(); Net.leave(); if (RL() && RL().fx) RL().fx.reset();
-    this.active = D.active = false;
+    this.active = D.active = false; showPitLane();
     document.body.classList.remove('driving');
     $('#dMenu').hidden = true; UI.hud(false); $('#dTouch').hidden = true;
     xrMenuMesh.visible = hudMesh.visible = vig.visible = false; updateCockpit();
