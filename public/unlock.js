@@ -8,7 +8,7 @@ window.KBUnlock = (() => {
   const BILLING = 'https://quest.meta.com/billing', SKU = 'room_screen';
   const get = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
   const skuOf = p => p && (p.itemId || p.sku || p.itemID);
-  const U = { gate: null, owned: false, store: false, svc: null, uid: '', price: '$9.99', pass: get('ps_pass'), id: get('ps_id'), dev: get('ps_dev'), trial: '', trialLeft: 0, check: '', err: '', token: get('ps_tok') };
+  const U = { gate: null, owned: false, store: false, svc: null, uid: '', price: '$9.99', pass: get('ps_pass'), id: get('ps_id'), dev: get('ps_dev'), trial: '', trialLeft: 0, check: '', err: '', token: /^(restore|pending):/.test(get('ps_tok') || '') ? '' : get('ps_tok') } // an old vouched-for restore no longer counts (Dec 19 2026);
   const key = () => { const el = document.getElementById('relayKey'); return (el && el.value.trim()) || ''; };
   const api = (path, body) => fetch(location.origin + path + '?key=' + encodeURIComponent(key()), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.ok ? r.json() : r.json().catch(() => ({})).then(j => { throw new Error(j.error || 'HTTP ' + r.status); }));
   async function refresh() { // ask the Worker what this player may do with the screen

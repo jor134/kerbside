@@ -96,6 +96,9 @@ async function passAnswer(q, env) {
     // No usable Meta user id (Meta has been returning '5' to the PWA): trust the purchase the headset reports, like You Can't Hide
     // does. The account is the purchase token. Links and sharing cost nothing; the cloud browser is limited per account and in total.
     if (!token) return json({ gate: true, owned: false, check: 'no user id', trial: 'unavailable' });
+    // Restores the player vouched for (the old Restore button, 'restore:', and the automatic restore after an interrupted
+    // purchase, 'pending:') stopped counting Dec 19 2026: only a purchase Meta's store reported unlocks. A buyer left out asks Meta.
+    if (/^(restore|pending):/.test(token)) return json({ gate: true, owned: false, check: 'restore not accepted: ask Meta about the purchase', trial: 'unavailable' });
     const acct = (await sha('pitside-tok:' + token)).slice(0, 24), rec = await ledger(env, { op: 'get', acct });
     return json({ gate: true, owned: true, check: 'headset purchase (unverified)', claim: true, id: await makeTag(env, 'id', acct, 7),
       pass: await makeTag(env, 'claim', acct, 2), trial: 'used', trialLeft: 0, capMin: STORE.dayCapMin, usedMin: Math.round(rec.min || 0) });
