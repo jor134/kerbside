@@ -13,7 +13,7 @@
     const W = Math.min(opt.window || 1100, (L - 300) / 2);
     const c = Math.cos(F.th || 0), sn = Math.sin(F.th || 0), fs = F.s || 1, fr = F.refl || 1;
     const fromModel = (mx, mz) => [fs * (c * fr * mx - sn * mz) + (F.tx || 0), fs * (sn * fr * mx + c * mz) + (F.tz || 0)];
-    const v = { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }, lerpVectors(a, b, t) { this.x = a.x + (b.x - a.x) * t; this.y = a.y + (b.y - a.y) * t; this.z = a.z + (b.z - a.z) * t; return this; } };
+    const v = vec();
     const gx = mx => (mx - G.x0) / cell, gz = mz => (mz - G.z0) / cell;
     const lineAt = s => { tr.at(((s % L) + L) % L / L, v); const [mx, mz] = F.toModel(v.x, v.z); return [gx(mx), gz(mz)]; };
     // the lap every 2 m, in grid cells; the window around the start line
@@ -101,7 +101,8 @@
     const box = cum[a0] + (cum[a1] - cum[a0]) * 0.55;
     return { kind, pts: pts.map(p => ({ x: p[0], z: p[1] })), cum, lat, s: sArr, dl: lat.map(Math.abs), len, sIn, sOut, span, side, box, laneFrom: cum[a0], laneTo: cum[a1] };
   }
-  const vec = () => ({ x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }, lerpVectors(a, b, t) { this.x = a.x + (b.x - a.x) * t; this.y = a.y + (b.y - a.y) * t; this.z = a.z + (b.z - a.z) * t; return this; } });
+  // the page's tracks want three.js vectors (tr.at normalizes the tangent); the Node test has none
+  const vec = () => typeof THREE !== 'undefined' ? new THREE.Vector3() : ({ x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }, lerpVectors(a, b, t) { this.x = a.x + (b.x - a.x) * t; this.y = a.y + (b.y - a.y) * t; this.z = a.z + (b.z - a.z) * t; return this; }, normalize() { const l = Math.hypot(this.x, this.y, this.z) || 1; this.x /= l; this.y /= l; this.z /= l; return this; } });
   // No lane in the road map (most models' road maps hold only the racing surface): a lane of our own beside the start
   // straight (the straightest stretch near the line), 16 m out from the middle, on the side with more tarmac in the road map there (where the real pit lane
   // usually is), or with the walls further out. It leaves the track and runs alongside for about 530 m.
@@ -134,7 +135,8 @@
   function pitLane(tr, G, F, opt) {
     let r = null;
     try { r = G && F && !(opt && opt.made) ? findPitLane(tr, G, F, opt) : null; } catch (e) { r = null; }
-    return r || makeLane(tr, G, F);
+    if (!r) try { r = makeLane(tr, G, F); } catch (e) { r = null; if (typeof console !== 'undefined') console.warn('pit lane:', e); }
+    return r; // never stops a circuit loading: no lane just means no pit stop races there
   }
   if (typeof window !== 'undefined') window.KBPitLane = pitLane;
   if (typeof module !== 'undefined') module.exports = pitLane;
