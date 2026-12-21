@@ -119,25 +119,43 @@
       bend += Math.abs(o) * 0.0004; // nearer the line when it's a close call
       if (bend < bestBend) { bestBend = bend; o0 = o; }
     }
+    return laneAlong(tr, G, F, o0 - 330, o0 + 200, 0, 'made');
+  }
+  // a lane of our own from sA to sB round the lap (pit entry to pit exit): leaves the track over the first 70 m, 16 m
+  // out from the middle, back on over the last 70 m; side 1 left, -1 right, 0 the side with more tarmac or room
+  function laneAlong(tr, G, F, sA, sB, side, kind) {
+    const L = tr.length, v = vec(), t = vec(), OFF = 16, EDGE = 5, span = ((sB - sA) % L + L) % L;
+    if (span < 200 || span > L / 2) return null;
+    const at = (s, lat) => { tr.at(((s % L) + L) % L / L, v, t); let nx = t.z, nz = -t.x; const n = Math.hypot(nx, nz) || 1; nx /= n; nz /= n;
+      const i = Math.round(((s % L) + L) % L / L * tr.N) % tr.N; if (tr.nrm && nx * tr.nrm[i].x + nz * tr.nrm[i].z < 0) { nx = -nx; nz = -nz; } return [v.x + nx * lat, v.z + nz * lat]; };
     const score = sd => { let n = 0;
-      for (let s = o0 - 300; s <= o0 + 120; s += 10) for (let o = 10; o <= 22; o += 3) {
+      for (let s = sA + 30; s <= sA + span - 30; s += 10) for (let o = 10; o <= 22; o += 3) {
         const [x, z] = at(s, sd * o);
         if (G && F) { const [mx, mz] = F.toModel(x, z), i = Math.floor((mx - G.x0) / G.cell), k = Math.floor((mz - G.z0) / G.cell); if (i >= 0 && k >= 0 && i < G.nx && k < G.nz && G.sd[k * G.nx + i] <= 0) n++; }
         if (tr.walls) { const pr = tr.project(v.set(x, 0, z), -1), w = (sd > 0 ? tr.walls.L : tr.walls.R)[pr.i]; if (w > o) n += 0.5; }
       }
       return n; };
-    const side = score(1) >= score(-1) ? 1 : -1;
-    const ease = u => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+    if (!side) side = score(1) >= score(-1) ? 1 : -1;
+    const ease = u => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u), R = Math.min(70, span / 4);
     const pts = [];
-    for (let u = -330; u <= 200; u += 2) { const o = EDGE + (OFF - EDGE) * (u < -260 ? ease((u + 330) / 70) : u > 130 ? 1 - ease((u - 130) / 70) : 1); pts.push(at(o0 + u, side * o)); }
-    return describe(tr, pts, 10, 'made');
+    for (let u = 0; u <= span; u += 2) { const o = EDGE + (OFF - EDGE) * (u < R ? ease(u / R) : u > span - R ? 1 - ease((u - span + R) / R) : 1); pts.push(at(sA + u, side * o)); }
+    return describe(tr, pts, 10, kind);
   }
+  // opt.a, opt.b: pit entry and exit set by hand (CIRCUIT_MODELS pit, or marked with the laser on the table circuit), as
+  // [x, z] in the circuit model's own metres (opt.track: the track's own metres), and opt.side if known
   function pitLane(tr, G, F, opt) {
     let r = null;
+    if (opt && opt.a && opt.b) try {
+      const v = vec(), sOf = p => { const [x, z] = F && !opt.track ? fromModelF(F, p[0], p[1]) : p; return tr.project(v.set(x, 0, z), -1).s; };
+      r = laneAlong(tr, G, F, sOf(opt.a), sOf(opt.b), opt.side || 0, 'set');
+      if (r) return r;
+    } catch (e) { r = null; }
     try { r = G && F && !(opt && opt.made) ? findPitLane(tr, G, F, opt) : null; } catch (e) { r = null; }
     if (!r) try { r = makeLane(tr, G, F); } catch (e) { r = null; if (typeof console !== 'undefined') console.warn('pit lane:', e); }
     return r; // never stops a circuit loading: no lane just means no pit stop races there
   }
+  function fromModelF(F, mx, mz) { const c = Math.cos(F.th), sn = Math.sin(F.th), x = F.refl * mx; return [F.s * (c * x - sn * mz) + F.tx, F.s * (sn * x + c * mz) + F.tz]; }
+  pitLane.fromModel = fromModelF;
   if (typeof window !== 'undefined') window.KBPitLane = pitLane;
   if (typeof module !== 'undefined') module.exports = pitLane;
 })();
