@@ -532,16 +532,18 @@
     return false;
   }
   let lastSig = '', lastKbSig = '';
-  // before anyone puts something on: the You Can't Hide trailer plays, muted and looping (the garage music carries on).
+  // before anyone puts something on: the studio's trailers play in turn (Danger Back, then You Can't Hide), muted, round and round (the garage music carries on).
   // It only runs while you're in the garage with nothing on the screen, so it costs nothing in races or at the table.
-  const AT = { v: null, tex: null };
+  const AT = { v: null, tex: null, at: 0, src: ['media/danger-back-trailer.mp4?v=1', 'media/ych-trailer.mp4?v=2'] };
+  function nextTrailer() { AT.at = (AT.at + 1) % AT.src.length; AT.v.src = AT.src[AT.at]; } // attract() starts it, if the screen is still free
   function attract() {
     const want = !S.s && !S.err && App.env === 'garage' && !(window.KBDrive && KBDrive.active);
     if (want) {
       if (!AT.v) {
         const v = AT.v = document.createElement('video');
-        v.muted = true; v.loop = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; v.style.display = 'none';
-        v.src = 'media/ych-trailer.mp4?v=2'; document.body.appendChild(v);
+        v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; v.style.display = 'none';
+        v.addEventListener('ended', nextTrailer); v.addEventListener('error', () => setTimeout(nextTrailer, 3000)); // (a file that won't load is passed over)
+        v.src = AT.src[0]; document.body.appendChild(v);
         AT.tex = new THREE.VideoTexture(v);
         v.addEventListener('playing', () => { if (!S.s && !S.err) { scrMat.map = AT.tex; scrMat.needsUpdate = true; } });
       }
