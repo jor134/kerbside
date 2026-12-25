@@ -6,7 +6,7 @@
 <title>Pitside</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
-<script src="boot.js?v=6"></script><script src="unlock.js?v=27" defer></script><script src="pitlane.js?v=3" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
+<script src="boot.js?v=6"></script><script src="unlock.js?v=27" defer></script><script src="pitlane.js?v=3" defer></script><script src="bake.js?v=1" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -1912,7 +1912,7 @@ const CIRCUIT_MODELS = {
   23: { file: 'montreal', v: 7, fill: 0x535a2d, credit: 'Circuit Gilles Villeneuve model by Dave Love (Sketchfab), CC BY 4.0' },
   7: { file: 'spa', v: 6, fill: 0x445238, parts: 2, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
   2: { file: 'silverstone', v: 10, fill: 0x545938, parts: 2, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  39: { file: 'monza', v: 7, fill: 0x6f765e, parts: 2, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  39: { file: 'monza', v: 7, light: 1, fill: 0x6f765e, parts: 2, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   10: { file: 'melbourne', v: 3, fill: 0x545938, parts: 2, follow: true, pit: { a: [-383.2, 189.8], b: [-21.5, 548.5], side: 1 }, // pit entry and exit (model metres; from the laser marks on the table, Dec 2026)
     credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // the 2018 layout: race its line
   nurburgring: { file: 'nurburgring', v: 2, parts: 4, own: true, gz: true, credit: 'Nürburgring Gesamtstrecke 1967 model by Dave Love (Sketchfab), CC BY 4.0' }, // test track (dev only): the 28 km Nordschleife + Südschleife, raced on its model's own line; road map gzipped (55 MB raw)
@@ -1948,6 +1948,7 @@ function fillGround(G, color) {
 const CM_BRIGHT = 1.15; // circuit models' brightness
 function circuitModelShown() { return !!(CM.model && modelTrackMode === 'real'); }
 function clearCircuitModel() {
+  if (window.KBBake) KBBake.clear();
   CM.gen++; if (CM.desert) { desertSky(false); CM.desert = false; }
   // free the old model's GPU memory; parts with several materials (the desert's gate banners) and anything that isn't a
   // real texture are handled, and a failure here never stops the next circuit loading
@@ -2287,6 +2288,7 @@ async function loadCircuitModel(tr) {
     group.matrixAutoUpdate = false; group.matrix.copy(M);
     const real = group.clone(); real.matrixAutoUpdate = false; real.matrix.copy(M); onLayer(real, REAL);
     CM.model = group; CM.real = real; CM.fit = F;
+    if (conf.light && window.KBBake) KBBake.attach(base, conf.light, group, F); // baked light and shadow (bake.js, dev test)
     // the flat green ground goes 2 m under the model's lowest point. Measured with every part's full chain of
     // placements (Le Mans keeps its parts inside sub-groups: measuring only each part's own placement left the
     // ground 15 m too high there, showing through the low parts of the circuit)
@@ -4407,6 +4409,7 @@ function safeTick(name, fn) {
   }
 }
 function frameBody(time, frame) {
+  { const b = window.KBBake && window.KBDrive && KBDrive.active ? KBBake.sun() : null; if (b) sun.position.copy(b); else sun.position.set(0.5, 1, 0.35); } // the sun from where the circuit's baked shadows have it
   setDepthRange();
   const now = performance.now(), dt = Math.min(0.1, App.lastT ? (now - App.lastT) / 1000 : 0.016); App.lastT = now; App.dtLast = dt; frameNo++;
   // Each add-on runs on its own: an error in one (say the garage) must not stop the others (say poker)
@@ -4620,7 +4623,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs Pitside Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs Pitside Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '97'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '98'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
