@@ -1,10 +1,10 @@
-/* Baked light and shadow for a circuit (dev test: Monza). tools/bake_light.py works out beforehand what the sun and the
+/* Baked light and shadow for the circuits that have it (CIRCUIT_MODELS light: Montreal, Monza). On unless switched off in the race menu. tools/bake_light.py works out beforehand what the sun and the
    open sky reach; this puts it on the circuit's own surfaces, so it costs the headset a lookup and no shadow drawing.
    <name>.light.bin.gz: 4 bytes for each corner of the model (sky, sun, is it on the ground map); <name>.light.jpg: the
    ground from above. Off = the materials are exactly as they were (their shaders are put back), so frame rates can be compared. */
 (() => {
   let cur = null; // the circuit in place: { base, v, group, sun (world direction), data, map, busy }
-  const on = () => { try { return localStorage.getItem('ps_bake') === '1'; } catch (e) { return false; } };
+  const on = () => { try { return localStorage.getItem('ps_bake') !== '0'; } catch (e) { return true; } };
   const log = s => window.KBLog && KBLog('baked light: ' + s);
   const mats = () => { const s = new Set(); if (cur) cur.group.traverse(o => { if (o.isMesh && o.geometry.userData.kbl) s.add(o.material); }); return s; };
   async function load(c) {
@@ -46,7 +46,7 @@
 		vec2 e = min(vKblUv, 1.0 - vKblUv); float g = vKbl.z * smoothstep(0.0, 0.015, min(e.x, e.y));
 		float gl = texture2D(kblMap, clamp(vKblUv, 0.0, 1.0)).r, sk = vKbl.x, sn = vKbl.y;
 		vec3 shade = vec3(0.93, 0.98, 1.06), warm = vec3(1.24, 1.18, 1.07); // shadows lean to the sky's blue, sunlit parts to the sun
-		float all = mix(0.22, 1.0, gl); vec3 ground = mix(shade, warm, gl) * all;
+		float all = mix(0.36, 1.0, gl); vec3 ground = mix(shade, warm, gl) * all;
 		reflectedLight.directDiffuse *= mix(warm * 1.1 * sn, ground, g);
 		reflectedLight.indirectDiffuse *= mix(mix(shade, warm, sn) * mix(0.35, 1.0, sk), ground, g);
 		totalEmissiveRadiance *= mix(mix(shade, warm, sn) * mix(0.30, 1.0, 0.5 * sk + 0.5 * sn), ground, g);
@@ -66,7 +66,7 @@
     attach(base, v, group, F) { cur = { base, v, group, F, map: null }; return apply(); },
     clear() { if (cur && cur.map) cur.map.dispose(); cur = null; },
     has: () => !!cur && !cur.bad, busy: () => !!(cur && cur.busy),
-    toggle() { const w = !on(); try { localStorage.setItem('ps_bake', w ? '1' : ''); } catch (e) {} apply(); return w; },
+    toggle() { const w = !on(); try { localStorage.setItem('ps_bake', w ? '1' : '0'); } catch (e) {} apply(); return w; },
     // which way the baked sun shines on the circuit as it lies in the world (null: not in use): the live sun is turned to match
     sun() { const c = cur; if (!c || !c.on) return null; if (!c.dir) { const F = c.F, k = Math.cos(F.th), s = Math.sin(F.th), [x, y, z] = c.sunM; c.dir = new THREE.Vector3(k * F.refl * x - s * z, y, s * F.refl * x + k * z).normalize(); } return c.dir; }
   };

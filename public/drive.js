@@ -1868,7 +1868,7 @@ function drawXrMenu() {
     c.fillStyle = '#94A1A8'; c.font = '600 26px "Barlow Condensed"'; c.fillText('View', 32, y - 8);
     let x = 32;
     for (const [v, l] of [['cockpit', 'Cockpit'], ['chase', 'Chase'], ['rc', 'Table (RC)']]) { btn(x, y, 200, l, D.view === v, () => setView(v)); x += 214; }
-    if (D.view !== 'rc' && window.KBBake && KBBake.has() && window.KBUnlock && KBUnlock.dev) btn(x, y, 318, KBBake.busy() ? 'Baked light: loading' : KBBake.on() ? 'Baked light: on (test)' : 'Baked light: off (test)', KBBake.on(), () => KBBake.toggle()); // dev: compare the look and the frame rate mid-race
+    if (D.view !== 'rc' && window.KBBake && KBBake.has()) btn(x, y, 318, KBBake.busy() ? 'Shadows: loading' : KBBake.on() ? 'Shadows: on' : 'Shadows: off', KBBake.on(), () => KBBake.toggle()); // the circuit's baked light and shadow (bake.js)
     if (D.view === 'rc') btn(x, y, 230, 'Place table', App.placing, () => { App.placing = true; App.placed = false; });
     y += 108;
     c.fillStyle = '#94A1A8'; c.fillText('Steering', 32, y - 8);

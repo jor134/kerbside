@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 typedef struct { float lo[3], hi[3]; int a, n; } Node; // n>0: leaf, triangles a..a+n; n=0: children a, a+1
-typedef struct { float v0[3], e1[3], e2[3]; float uv[6]; int tex; int cls; } Tri; // tex -1 solid; cls bit 1 = ground
+typedef struct { float v0[3], e1[3], e2[3]; float uv[6]; int tex; int cls; } Tri; // tex -1 solid; cls 1 things, 2 ground that casts shadows, 4 terrain that doesn't
 static Tri *T; static Node *N; static int nn; static int nT;
 static const uint8_t **TX; static const int *TW, *TH;
 static float *cen; static int *ord;
@@ -86,7 +86,7 @@ void corners(int n, const float *V, const float *VN, const int *cut, const float
 // ground map: for each cell, the ground's height (cast down on ground triangles from top[]) and the share of its area in the sun
 void groundsun(int w, int h, float x0, float z0, float cell, const float *top, const float *S, int sub, float *ht, float *sun) {
 #pragma omp parallel for schedule(dynamic, 8)
-  for (int j = 0; j < h; j++) { uint32_t s = 747796405u * (j + 1) | 1; for (int i = 0; i < w; i++) { long q = (long)j * w + i; float o[3] = {x0 + (i + 0.5f) * cell, top[q], z0 + (j + 0.5f) * cell}, d[3] = {0, -1, 0}; float t = cast(o, d, 0, 80, 2, 0, 0, 0, 0); if (t < 0) { o[1] += 60; t = cast(o, d, 0, 60, 2, 0, 0, 0, 0); } /* ground higher than the road map says: far from the road */ ht[q] = t < 0 ? NAN : o[1] - t; if (t < 0) { sun[q] = 1; continue; }
+  for (int j = 0; j < h; j++) { uint32_t s = 747796405u * (j + 1) | 1; for (int i = 0; i < w; i++) { long q = (long)j * w + i; float o[3] = {x0 + (i + 0.5f) * cell, top[q], z0 + (j + 0.5f) * cell}, d[3] = {0, -1, 0}; float t = cast(o, d, 0, 80, 6, 0, 0, 0, 0); if (t < 0) { o[1] += 60; t = cast(o, d, 0, 60, 6, 0, 0, 0, 0); } /* ground higher than the road map says: far from the road */ ht[q] = t < 0 ? NAN : o[1] - t; if (t < 0) { sun[q] = 1; continue; }
       float a = 0; for (int k = 0; k < sub; k++) { float p[3] = {x0 + (i + (k % 2 + rf(&s)) * 0.5f) * cell, ht[q] + 0.06f, z0 + (j + (k / 2 % 2 + rf(&s)) * 0.5f) * cell}; a += sunlit(p, S, 0.018f, &s); } sun[q] = a / sub; } }
 }
 void groundsky(int w, int h, float x0, float z0, float cell, const float *ht, int rays, float reach, float *out) {

@@ -4,7 +4,7 @@
 #                        4 bytes a corner in the order the app reads the pieces: open sky, sun, on the ground map?, 0
 #   <name>.light.jpg     the ground from above: sun shadow and open sky as one brightness
 # usage: python3 tools/bake_light.py monza --parts 2 [--sun 0.70,0.60,0.38] [--px 4096]
-import argparse, ctypes, gzip, os, struct, subprocess, time
+import argparse, ctypes, gzip, os, re, struct, subprocess, time
 import numpy as np, cv2
 from bake_read import read_glb, read_road
 ap = argparse.ArgumentParser(); ap.add_argument('name'); ap.add_argument('--parts', type=int, default=1); ap.add_argument('--sun', default='0.70,0.60,0.38'); ap.add_argument('--px', type=int, default=4096)
@@ -26,7 +26,8 @@ for k in range(a.parts):
 V = []; UV = []; TX = []; CL = []; VN = []; CUT = []; OWN = []; off = 0
 for p in prims:
     ix = p['idx'].reshape(-1, 3); m = p['m']; n = len(ix); V.append(p['P'][ix].reshape(n, 9)); VN.append(p['N'][ix].reshape(n, 9)); UV.append(p['uv'][ix].reshape(n, 6)); OWN.append(ix + off); off += len(p['P'])
-    TX.append(np.full(n, m['tex'], np.int32)); CL.append(np.full(n, 0 if m['draw'] == 'overlay' or (m['ground'] and m['draw'] == 'cutout') else 2 if m['ground'] else 1, np.int32)); CUT.append(np.full(n, m['draw'] == 'cutout', np.int32))
+    TX.append(np.full(n, m['tex'], np.int32)); terrain = m['ground'] and re.search('grass|grs|gravel|sand', m['name'], re.I) # lies on the ground: casts no shadow (models leave loose bits of it in the air)
+    CL.append(np.full(n, 0 if m['draw'] == 'overlay' or (m['ground'] and m['draw'] == 'cutout') else 4 if terrain else 2 if m['ground'] else 1, np.int32)); CUT.append(np.full(n, m['draw'] == 'cutout', np.int32))
 cat = lambda L, t: np.ascontiguousarray(np.concatenate(L).astype(t)); V = cat(V, np.float32); VN = cat(VN, np.float32); UV = cat(UV, np.float32); TX = cat(TX, np.int32); CL = cat(CL, np.int32); CUT = cat(CUT, np.int32); OWN = cat(OWN, np.int64)
 tp = (ctypes.POINTER(ctypes.c_uint8) * max(1, len(texs)))(*[t.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8)) for t in texs]); tw = np.array([t.shape[1] for t in texs], np.int32); th = np.array([t.shape[0] for t in texs], np.int32)
 C.build(len(V), f_(V), f_(UV), i_(TX), i_(CL), tp, i_(tw), i_(th)); print(len(V), 'triangles,', off, 'corners, tree', round(time.time() - t0), 's', flush=True)
