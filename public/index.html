@@ -1566,7 +1566,7 @@ function setDrawTrack(on) {
 function applyScenery() { if (scenery) { scenery.model.visible = App.scenery && !circuitModelShown(); scenery.real.visible = App.scenery && !CM.real; } placeSat(); } // placeSat shows or hides the trees
 App.env = 'garage'; App.garageLook = 'casino'; /* every launch starts in the virtual garage, dressed as the casino */ App.ptWindow = store.get('ptWindow', false); App.ptSize = store.get('ptSize', 'M');
 let garageLoading = null;
-const GARAGE_VER = '87';
+const GARAGE_VER = '88';
 function loadGarage() {
   if (window.KBGarage) return Promise.resolve();
   return garageLoading || (garageLoading = new Promise((res, rej) => {
@@ -4453,7 +4453,7 @@ function setDepthRange() {
   // Sat in a car in the headset, the bodywork is often nearer to your eyes than the 10 cm where drawing starts, and it was cut
   // open there. Racing: the near cut is switched off (depth clamp), so everything in front of your eyes draws, at no cost to
   // depth accuracy far away. Browsers without it, and the garage (nothing far away there), start drawing at 3 cm instead.
-  const cab = xr && (fullDrive || !!(window.KBGarage && KBGarage.seated && KBGarage.seated()));
+  const cab = xr && (fullDrive || !!(window.KBGarage && App.env === 'garage' && KBGarage.inCar && KBGarage.inCar()));
   const clampOn = cab && fullDrive && !!DClamp.ext;
   if (DClamp.on !== clampOn && DClamp.ext) { DClamp.on = clampOn; const gl = renderer.getContext(); clampOn ? gl.enable(0x864F) : gl.disable(0x864F); }
   const near = xr ? (cab && !clampOn ? 0.03 : 0.1) : 0.05, far = fullDrive ? 12000 : xr ? 1500 : (drive || panelView() ? 20000 : 3000);

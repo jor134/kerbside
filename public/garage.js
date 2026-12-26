@@ -67,6 +67,98 @@ function buildCouch() {
   g.position.set(COUCH.x, 0, COUCH.z); g.name = 'couch';
   return g;
 }
+/* What holds the show car up. The formula car stands on two pit-crew lift jacks, one under the nose and one under the tail:
+   a tube frame on two wheels, a padded saddle and a long handle, latched down. The Le Mans and GT cars stand on their own
+   built-in air jacks: four rams that come down from the floor. All in the show car's frame (nose +z, the floor LIFT below). */
+const LIFT = 0.22;
+// x, z and the car's underside there, for the front and the rear pair (measured on each model)
+const RAMS = {
+  hyper_ferrari: [[0.42, 0.7, 0.098], [0.42, -0.8, 0.116]], hyper_peugeot: [[0.38, 0.6, 0.075], [0.42, -0.7, 0.069]], hyper_alpine: [[0.42, 0.7, 0.125], [0.42, -0.8, 0.13]],
+  gt_bmw: [[0.42, 0.7, 0.063], [0.42, -0.8, 0.063]], gt_porsche: [[0.42, 0.7, 0.058], [0.42, -0.8, 0.058]], gt_supra: [[0.42, 0.7, 0.07], [0.42, -0.8, 0.07]]
+};
+const F1JACKS = { nose: { z: 2.2, y: 0.234, w: 0.11 }, tail: { z: -2.65, y: 0.255, w: 0.075 } };
+let jacksF1 = null, ramG = null; const ramKind = {};
+const jackRed = toon(0xd2342b, 'plastic'), jackChrome = toon(0xc9d0d5, 'metal');
+function jackKit() { // collects parts by material and hands them back as one mesh each
+  const by = new Map(), UP = new THREE.Vector3(0, 1, 0);
+  const put = (geo, mat, m) => { if (m) geo.applyMatrix4(m); if (!by.has(mat)) by.set(mat, []); by.get(mat).push(geo.toNonIndexed()); };
+  const kit = {
+    tube(a, b, r, mat, r2, seg = 14) { // a round bar from a to b
+      const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), L = d.length(), q = new THREE.Quaternion().setFromUnitVectors(UP, d.clone().normalize());
+      put(new THREE.CylinderGeometry(r2 == null ? r : r2, r, L, seg), mat, new THREE.Matrix4().compose(A.addScaledVector(d, 0.5), q, new THREE.Vector3(1, 1, 1)));
+    },
+    ball(a, r, mat) { put(new THREE.SphereGeometry(r, 12, 8), mat, new THREE.Matrix4().makeTranslation(...a)); }, // rounds off where bars meet
+    block(w, h, d, x, y, z, mat, rx = 0, rz = 0) { put(new THREE.BoxGeometry(w, h, d), mat, new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, 0, rz)).setPosition(x, y, z)); },
+    plate(pts, x, t, mat) { // a flat side plate, its outline in (z, y), t thick, at x
+      const sh = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1]))), g = new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false });
+      put(g, mat, new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(x + t / 2, 0, 0));
+    },
+    done(g) {
+      for (const [mat, list] of by) {
+        const n = list.reduce((k, o) => k + o.attributes.position.count, 0), P = new Float32Array(n * 3), N = new Float32Array(n * 3); let k = 0;
+        for (const o of list) { P.set(o.attributes.position.array, k); N.set(o.attributes.normal.array, k); k += o.attributes.position.array.length; o.dispose(); }
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.add(new THREE.Mesh(geo, mat));
+      }
+      return g;
+    }
+  };
+  return kit;
+}
+// One lift jack: the saddle's top at height h over the origin, the handle reaching out towards -z. w: half the saddle's width
+function liftJack(h, w) {
+  const K = jackKit(), F = teamMat, D = M.dark, S = jackChrome, R = M.rubber, ax = -0.24, wr = 0.075, hx = 0.17;
+  // wheels: tyre, rim, hub nut
+  for (const s of [-1, 1]) {
+    const x = s * (hx + 0.065);
+    K.tube([x - 0.025, wr, ax], [x + 0.025, wr, ax], wr, R, wr, 28); K.tube([x - 0.028, wr, ax], [x + 0.028, wr, ax], 0.05, S, 0.05, 24);
+    K.tube([x - 0.034, wr, ax], [x + 0.034, wr, ax], 0.016, D, 0.016, 6);
+    // side plates from the axle up to the saddle, and the leg down to the foot
+    K.plate([[ax - 0.05, 0.05], [ax + 0.05, 0.05], [0.05, h - 0.09], [0.05, h - 0.045], [-0.05, h - 0.045], [ax - 0.05, 0.17]], s * hx, 0.012, F);
+    K.tube([s * hx, h - 0.07, 0.02], [s * hx, 0.03, 0.1], 0.016, F); K.tube([s * hx, 0.1, ax + 0.03], [s * hx, 0.05, 0.095], 0.013, F);
+    K.ball([s * hx, 0.03, 0.1], 0.016, F);
+    // the handle's rails, closing in towards the grip
+    K.tube([s * hx, 0.14, ax - 0.02], [s * 0.13, 0.25, -0.62], 0.017, F); K.ball([s * 0.13, 0.25, -0.62], 0.017, F); K.tube([s * 0.13, 0.25, -0.62], [s * 0.075, 0.5, -1.22], 0.017, F); K.ball([s * 0.075, 0.5, -1.22], 0.017, F);
+    K.tube([s * 0.2, 0.5, -1.22], [s * 0.32, 0.5, -1.22], 0.021, R); K.tube([s * 0.32, 0.5, -1.22], [s * 0.328, 0.5, -1.22], 0.024, D); K.tube([s * 0.192, 0.5, -1.22], [s * 0.2, 0.5, -1.22], 0.024, D); // rubber grips
+    // saddle horns that keep the car centred
+    K.block(0.014, 0.05, 0.1, s * (w + 0.007), h + 0.003, 0, F, 0, -s * 0.25);
+  }
+  K.tube([-0.2, 0.5, -1.22], [0.2, 0.5, -1.22], 0.016, F); // the grip's bar
+  K.tube([-hx - 0.06, wr, ax], [hx + 0.06, wr, ax], 0.013, S); // axle
+  K.tube([-hx - 0.03, 0.022, 0.1], [hx + 0.03, 0.022, 0.1], 0.022, R); // the foot it rests on once it's up
+  K.tube([-0.13, 0.25, -0.62], [0.13, 0.25, -0.62], 0.012, F); K.tube([-0.1, 0.4, -0.98], [0.1, 0.4, -0.98], 0.012, F); K.tube([-hx, 0.14, ax - 0.02], [hx, 0.14, ax - 0.02], 0.014, F);
+  // saddle: a cross tube, a steel plate and the rubber pad the car sits on
+  K.tube([-Math.max(hx, w), h - 0.065, 0], [Math.max(hx, w), h - 0.065, 0], 0.02, F); K.block(2 * w, 0.014, 0.11, 0, h - 0.037, 0, S); K.block(2 * w - 0.02, 0.03, 0.1, 0, h - 0.015, 0, R);
+  // damper from the axle to the saddle, and the release: a red lever at the grip, its cable down to the latch
+  K.tube([0, 0.1, ax + 0.01], [0, 0.1 + (h - 0.18) * 0.55, ax * 0.42], 0.021, D); K.tube([0, 0.1 + (h - 0.18) * 0.5, ax * 0.47], [0, h - 0.07, -0.01], 0.01, S);
+  K.block(0.02, 0.012, 0.16, 0.05, 0.525, -1.17, jackRed, 0.35); K.block(0.05, 0.04, 0.05, 0.05, 0.5, -1.2, D);
+  K.tube([0.05, 0.49, -1.18], [0.02, 0.36, -0.9], 0.004, R, 0.004, 6); K.tube([0.02, 0.36, -0.9], [0.02, 0.22, -0.56], 0.004, R, 0.004, 6); K.tube([0.02, 0.22, -0.56], [0, 0.15, ax - 0.03], 0.004, R, 0.004, 6);
+  return K.done(new THREE.Group());
+}
+function buildJacks() { // the formula car's pair; the other cars' rams are made when one is shown (jacksFor)
+  jacksF1 = new THREE.Group(); jacksF1.name = 'jacks';
+  const J = F1JACKS;
+  const f = liftJack(J.nose.y + LIFT, J.nose.w); f.position.set(0, -LIFT, J.nose.z); f.rotation.y = Math.PI;
+  const r = liftJack(J.tail.y + LIFT, J.tail.w); r.position.set(0, -LIFT, J.tail.z);
+  jacksF1.add(f, r); ramG = new THREE.Group(); ramG.name = 'air jacks';
+  return [jacksF1, ramG];
+}
+function airJacks(kind) {
+  const K = jackKit(), T = RAMS[kind], G = -LIFT;
+  for (const [x, z, y] of T) for (const s of [-1, 1]) {
+    const X = s * x;
+    K.tube([X, y + 0.05, z], [X, y - 0.012, z], 0.034, M.dark, 0.034, 20); K.tube([X, y - 0.012, z], [X, y - 0.022, z], 0.04, jackChrome, 0.04, 20); // the cylinder's end and its collar, in the floor
+    K.tube([X, y - 0.02, z], [X, G + 0.03, z], 0.021, jackChrome, 0.021, 20); // the ram
+    K.tube([X, G + 0.036, z], [X, G + 0.02, z], 0.03, M.dark, 0.024, 20); K.tube([X, G, z], [X, G + 0.02, z], 0.056, M.steel, 0.05, 28); // its foot
+    const top = y - 0.03, bot = G + 0.045; // the red safety collar clipped round the ram, so it can't sink
+    K.tube([X, bot, z], [X, top, z], 0.029, jackRed, 0.029, 20); K.block(0.012, Math.min(0.06, (top - bot) * 0.6), 0.03, X + s * 0.036, (top + bot) / 2, z, jackRed);
+  }
+  return K.done(new THREE.Group());
+}
+function jacksFor(kind) { // null: the formula car
+  jacksF1.visible = !kind; ramG.visible = !!kind;
+  if (kind && RAMS[kind] && !ramKind[kind]) ramG.add(ramKind[kind] = airJacks(kind));
+  for (const k in ramKind) ramKind[k].visible = k === kind;
+}
 function build() {
   const G = new THREE.Group(); G.name = 'garage';
   // floor with painted bay markings
@@ -94,7 +186,7 @@ function build() {
   const car = new THREE.Group();
   car.add(new THREE.Mesh(KB.CarGeo.body, carMat), new THREE.Mesh(KB.CarGeo.dark, garageDark));
   car.position.set(2.6, 0.22, -1.6); car.rotation.y = Math.PI; G.add(car);
-  box(G, 0.5, 0.2, 0.3, 2.6, 0.1, -1.6 + 2.6, M.steel); box(G, 0.5, 0.2, 0.3, 2.6, 0.1, -1.6 - 2.3, M.steel);
+  car.add(...buildJacks()); // the first two children are the formula car (syncHyper hides them for the other classes)
   // tool chests along the right wall, beside the car and under the room screen (screen.js)
   for (const z of [1.4, 2.85, 4.3]) {
     box(G, 0.62, 1.0, 1.4, W / 2 - 0.45, 0.5, z, teamMat);
@@ -1006,6 +1098,7 @@ function syncHyper() {
     if (hyper.g) built.car.add(hyper.g); // the show car's group already faces out of the garage, on its jacks
     if (inCar()) setSpot(seatSpotInCar());
   }
+  if (jacksF1) jacksFor(want);
   for (let k = 0; k < 2; k++) if (built.car.children[k]) built.car.children[k].visible = !want; // the formula car's body and dark parts
   if (carMat.userData.hex !== carHex()) { carMat.userData.hex = carHex(); carMat.color.set(carHex()); }
 }
@@ -1554,7 +1647,7 @@ function skyInfo() {
   const spa = built.G.getObjectByName('spa'), d = desert.g && desert.g.group.getObjectByName('desert-sky');
   return `garage sky ${built.sky.visible ? 'on' : 'OFF'} (in ${built.sky.parent === built.G ? 'garage' : 'elsewhere'}), desert sky ${d ? (d.visible ? 'on' : 'OFF') : 'none'}, Spa ${spa ? (spa.visible ? 'SHOWN' : 'hidden') : 'not loaded'}, far ${KB.camera.far}`;
 }
-window.KBGarage = { seated: () => App.env === 'garage' && inCar(), frame, music: musicCtl, skyInfo, wallMenuPose, carGetIn, look: () => look_, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
+window.KBGarage = { frame, music: musicCtl, skyInfo, wallMenuPose, carGetIn, look: () => look_, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
   recenterCar: () => { if (!inCar()) return; setSpot(seatSpotInCar()); if (built) built.carUI.anchor = null; },
   carDbg: () => { if (!built) return 'not built'; const P = built.carUI.panel, h = KB.xrHead(); return `in car ${inCar()} · shown ${carShown()} · panel ${P.visible ? 'on' : 'off'} in scene ${!!P.parent} · ${P.position.distanceTo(h).toFixed(2)} m from you`; },
   setLook, look: () => look_, seatAt, carSelect: carPanelSelect, uiSelect, inCar, getOutOfCar, seated: () => spot && spot.seat != null ? spot.seat : -1,
