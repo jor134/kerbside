@@ -3746,6 +3746,18 @@ const xtTex = new THREE.CanvasTexture(xtCv);
 const xtMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56 * 200 / 1024), new THREE.MeshBasicMaterial({ map: xtTex, transparent: true, depthTest: false }));
 xtMesh.visible = false; xtMesh.renderOrder = 30; scene.add(xtMesh);
 let xtUntil = 0, xtFresh = false;
+/* ================= Frame rate: 72 a second =================
+   The headset's own default can be higher (90). 72 gives the GPU 13.9 ms a frame instead of 11.1, which goes into keeping
+   the resolution up. Asked for at the start, and again if the headset goes back above it by itself. */
+const FPS = 72;
+function lockFrameRate(session) {
+  const rates = session.supportedFrameRates ? Array.from(session.supportedFrameRates) : [];
+  if (!session.updateTargetFrameRate || !rates.some(r => Math.abs(r - FPS) < 0.5)) { KBLog(`frame rate: can't be set here (running at ${session.frameRate || '?'})`); return; }
+  const rate = rates.find(r => Math.abs(r - FPS) < 0.5); let tries = 0;
+  const set = why => { if (tries++ > 5) return; session.updateTargetFrameRate(rate).then(() => KBLog(`frame rate: ${rate} asked for (${why}), running at ${session.frameRate || '?'}`)).catch(e => KBLog('frame rate: ' + (e.message || e))); };
+  session.addEventListener('frameratechange', () => { if (session.frameRate > FPS + 0.5) set('was ' + session.frameRate); });
+  set('start');
+}
 /* ================= Dynamic resolution =================
    In the headset, when frames start coming late (the GPU can't finish one in time), each eye is drawn at a slightly lower
    resolution until it keeps up, then eased back up to full once it has had headroom for a while. Uses WebXR viewport
@@ -3765,7 +3777,8 @@ const DynRes = {
     if (!renderer.xr.isPresenting) { this.last = 0; this.avg = 0; return; }
     const dt = this.last ? t - this.last : 0; this.last = t;
     if (!dt || dt > 250) return; // first frame, or the app was paused
-    const sess = renderer.xr.getSession(), target = 1000 / ((sess && sess.frameRate) || 72); this.avg = this.avg ? this.avg + (dt - this.avg) * 0.1 : dt; this.hold -= dt;
+    const sess = renderer.xr.getSession(), target = 1000 / Math.min(FPS, (sess && sess.frameRate) || FPS), d = Math.min(dt, target * 1.6); // aims at 72 at most; one long hitch (something loading) counts as little more than a missed frame, so it doesn't cost sharpness
+    this.avg = this.avg ? this.avg + (d - this.avg) * 0.1 : d; this.hold -= dt;
     if (this.avg > target * 1.12 && this.hold <= 0 && this.scale > this.min) { // missing frames: step down now
       if (t - this.upAt < 8000) this.wait = Math.min(60000, this.wait * 2); // the last step up didn't hold: wait longer before trying again,
       this.scale = Math.max(this.min, +(this.scale - 0.06).toFixed(2)); this.hold = 600; this.good = 0; // or the picture flickers sharper and softer every few seconds
@@ -3789,7 +3802,7 @@ dbgMesh.visible = false; dbgMesh.renderOrder = 29; scene.add(dbgMesh);
 const v3s = v => v ? `${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)}` : '-';
 function debugLines() {
   const L = [], H = window.KBHang && KBHang._H, P = window.KBPoker && KBPoker._P, T = window.KBPoker && KBPoker._T && KBPoker._T(), G = window.KBGarage;
-  L.push('Resolution ' + Math.round(DynRes.scale * 100) + '% (dynamic' + (DynRes.ok ? '' : ', unsupported') + ') · frame ' + (DynRes.avg ? DynRes.avg.toFixed(1) : '-') + ' ms of ' + (1000 / 72).toFixed(1));
+  L.push('Resolution ' + Math.round(DynRes.scale * 100) + '% (dynamic' + (DynRes.ok ? '' : ', unsupported') + ') · frame ' + (DynRes.avg ? DynRes.avg.toFixed(1) : '-') + ' ms of ' + (1000 / FPS).toFixed(1) + ' · headset at ' + ((renderer.xr.isPresenting && renderer.xr.getSession().frameRate) || '-') + ' Hz');
   const eye = renderer.xr.isPresenting ? xrHead() : camera.position.clone();
   if (T) { // the poker table first: it's what we're chasing
     const w = new THREE.Vector3(); T.anchor.getWorldPosition(w); let o = T.g, chain = []; for (let k = 0; o && o !== scene && k < 12; k++) { chain.push(o.visible ? 1 : 0); o = o.parent; }
@@ -4272,6 +4285,7 @@ async function enterXR() {
     const mode = ready ? B.mode : App.arOK ? 'immersive-ar' : 'immersive-vr';
     const session = ready ? B.take() : await navigator.xr.requestSession(mode, { requiredFeatures: ['local-floor'], optionalFeatures: ['hit-test', 'hand-tracking'] });
     await renderer.xr.setSession(session);
+    try { lockFrameRate(session); } catch (e) { KBLog('frame rate: ' + e.message); }
     // Fixed foveated rendering: the edges of each lens are drawn at lower resolution, where the optics blur them anyway.
     // Frees a large share of the GPU for the middle of the view (Meta's own recommendation for hitting frame rate).
     try { if (renderer.xr.setFoveation) renderer.xr.setFoveation(1); const bl = session.renderState.baseLayer; if (bl && 'fixedFoveation' in bl) bl.fixedFoveation = 1; } catch (e) { /* not supported here */ }
