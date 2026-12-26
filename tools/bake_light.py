@@ -26,7 +26,7 @@ for k in range(a.parts):
 V = []; UV = []; TX = []; CL = []; VN = []; CUT = []; OWN = []; off = 0
 for p in prims:
     ix = p['idx'].reshape(-1, 3); m = p['m']; n = len(ix); V.append(p['P'][ix].reshape(n, 9)); VN.append(p['N'][ix].reshape(n, 9)); UV.append(p['uv'][ix].reshape(n, 6)); OWN.append(ix + off); off += len(p['P'])
-    TX.append(np.full(n, m['tex'], np.int32)); terrain = m['ground'] and re.search('grass|grs|gravel|sand|^top[-_]', m['name'], re.I) # lies on the ground: casts no shadow (models leave loose bits of it in the air)
+    TX.append(np.full(n, m['tex'], np.int32)); terrain = m['ground'] and re.search('grass|grs|gravel|sand|^top[-_0-9]', m['name'], re.I) # lies on the ground: casts no shadow (models leave loose bits of it in the air)
     CL.append(np.full(n, 0 if m['draw'] == 'overlay' or (m['ground'] and m['draw'] == 'cutout') else 4 if terrain else 2 if m['ground'] else 1, np.int32)); CUT.append(np.full(n, m['draw'] == 'cutout', np.int32))
 cat = lambda L, t: np.ascontiguousarray(np.concatenate(L).astype(t)); V = cat(V, np.float32); VN = cat(VN, np.float32); UV = cat(UV, np.float32); TX = cat(TX, np.int32); CL = cat(CL, np.int32); CUT = cat(CUT, np.int32); OWN = cat(OWN, np.int64)
 tp = (ctypes.POINTER(ctypes.c_uint8) * max(1, len(texs)))(*[t.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8)) for t in texs]); tw = np.array([t.shape[1] for t in texs], np.int32); th = np.array([t.shape[0] for t in texs], np.int32)
