@@ -1896,27 +1896,27 @@ async function loadSatellite(tr) {
 // (models/circuits/<name>.road.bin): turned, moved and scaled until the timing line runs down the model's road. The
 // track then takes the model's road heights, so cars sit on its tarmac.
 const CIRCUIT_MODELS = {
-  15: { file: 'barcelona', v: 5, fill: 0x4b5030, parts: 2, credit: 'Circuit de Barcelona-Catalunya model by Dave Love (Sketchfab), CC BY 4.0' },
-  6: { file: 'imola', v: 6, fill: 0x323d26, parts: 2, credit: 'Imola circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  4: { file: 'hungaroring', v: 3, fill: 0x3a4136, parts: 2, credit: 'Hungaroring model by Dave Love (Sketchfab), CC BY 4.0' },
-  55: { file: 'zandvoort', v: 5, fill: 0x828057, credit: 'Zandvoort circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  19: { file: 'redbullring', v: 4, fill: 0x4e582b, parts: 2, credit: 'Red Bull Ring model by Dave Love (Sketchfab), CC BY 4.0' },
-  49: { file: 'shanghai', v: 3, fill: 0x545938, parts: 2, credit: 'Shanghai International Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  63: { file: 'bahrain', v: 3, parts: 2, credit: 'Bahrain International Circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // no fill ground: it stood up through the walls as grey slabs
-  70: { file: 'yasmarina', v: 11, fill: 0x545938, parts: 2, follow: true, credit: 'Yas Marina Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  9: { file: 'austin', v: 8, fill: 0x38441d, parts: 2, credit: 'Circuit of the Americas model by Dave Love (Sketchfab), CC BY 4.0' },
-  61: { file: 'singapore', v: 3, parts: 2, follow: true, fill: 0x494740, credit: 'Marina Bay Street Circuit model by Dave Bored (Tyler_Dave, Sketchfab), CC BY 4.0' }, // an older layout (the bay section before 2023): race its line
-  46: { file: 'suzuka', v: 3, parts: 2, fill: 0x6a7039, snap: true, credit: 'Suzuka Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  22: { file: 'monaco', v: 5, parts: 2, credit: 'Circuit de Monaco model by SidewalkNZ (Sketchfab), CC BY 4.0' }, // no fill ground (it stood up through the walls as grey slabs); buildings faced with windows (tools/glb_patch.py --facade)
-  14: { file: 'interlagos', v: 7, parts: 2, follow: true, credit: 'Interlagos circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // no fill ground: the road grid's heights caught the banks' tops, so it stood up through them as olive slabs
+  15: { file: 'barcelona', v: 5, light: 1, fill: 0x4b5030, parts: 2, credit: 'Circuit de Barcelona-Catalunya model by Dave Love (Sketchfab), CC BY 4.0' },
+  6: { file: 'imola', v: 6, light: 1, fill: 0x323d26, parts: 2, credit: 'Imola circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  4: { file: 'hungaroring', v: 3, light: 1, fill: 0x3a4136, parts: 2, credit: 'Hungaroring model by Dave Love (Sketchfab), CC BY 4.0' },
+  55: { file: 'zandvoort', v: 5, light: 1, fill: 0x828057, credit: 'Zandvoort circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  19: { file: 'redbullring', v: 4, light: 1, fill: 0x4e582b, parts: 2, credit: 'Red Bull Ring model by Dave Love (Sketchfab), CC BY 4.0' },
+  49: { file: 'shanghai', v: 3, light: 1, fill: 0x545938, parts: 2, credit: 'Shanghai International Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  63: { file: 'bahrain', v: 3, light: 1, parts: 2, credit: 'Bahrain International Circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // no fill ground: it stood up through the walls as grey slabs
+  70: { file: 'yasmarina', v: 11, light: 1, fill: 0x545938, parts: 2, follow: true, credit: 'Yas Marina Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  9: { file: 'austin', v: 8, light: 1, fill: 0x38441d, parts: 2, credit: 'Circuit of the Americas model by Dave Love (Sketchfab), CC BY 4.0' },
+  61: { file: 'singapore', v: 3, light: 1, parts: 2, follow: true, fill: 0x494740, credit: 'Marina Bay Street Circuit model by Dave Bored (Tyler_Dave, Sketchfab), CC BY 4.0' }, // an older layout (the bay section before 2023): race its line
+  46: { file: 'suzuka', v: 3, light: 1, parts: 2, fill: 0x6a7039, snap: true, credit: 'Suzuka Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  22: { file: 'monaco', v: 5, light: 1, parts: 2, credit: 'Circuit de Monaco model by SidewalkNZ (Sketchfab), CC BY 4.0' }, // no fill ground (it stood up through the walls as grey slabs); buildings faced with windows (tools/glb_patch.py --facade)
+  14: { file: 'interlagos', v: 7, light: 1, parts: 2, follow: true, credit: 'Interlagos circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // no fill ground: the road grid's heights caught the banks' tops, so it stood up through them as olive slabs
   23: { file: 'montreal', v: 7, light: 1, fill: 0x535a2d, credit: 'Circuit Gilles Villeneuve model by Dave Love (Sketchfab), CC BY 4.0' },
   7: { file: 'spa', v: 6, light: 1, fill: 0x445238, parts: 2, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
   2: { file: 'silverstone', v: 10, light: 1, fill: 0x545938, parts: 2, credit: 'Silverstone Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   39: { file: 'monza', v: 7, light: 2, fill: 0x6f765e, parts: 2, credit: 'Monza circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  10: { file: 'melbourne', v: 3, fill: 0x545938, parts: 2, follow: true, pit: { a: [-383.2, 189.8], b: [-21.5, 548.5], side: 1 }, // pit entry and exit (model metres; from the laser marks on the table, Dec 2026)
+  10: { file: 'melbourne', v: 3, light: 1, fill: 0x545938, parts: 2, follow: true, pit: { a: [-383.2, 189.8], b: [-21.5, 548.5], side: 1 }, // pit entry and exit (model metres; from the laser marks on the table, Dec 2026)
     credit: 'Albert Park circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // the 2018 layout: race its line
-  nurburgring: { file: 'nurburgring', v: 2, parts: 4, own: true, gz: true, credit: 'Nürburgring Gesamtstrecke 1967 model by Dave Love (Sketchfab), CC BY 4.0' }, // test track (dev only): the 28 km Nordschleife + Südschleife, raced on its model's own line; road map gzipped (55 MB raw)
-  lemans: { file: 'lemans', v: 5, parts: 3, own: true, credit: 'Circuit de la Sarthe model by Dave Love (Sketchfab), CC BY 4.0' }, // the endurance circuit (dev only for now): no timing data, its racing line is the model's own (tools/circuit_line routed by its rubber marks)
+  nurburgring: { file: 'nurburgring', v: 2, light: 1, parts: 4, own: true, gz: true, credit: 'Nürburgring Gesamtstrecke 1967 model by Dave Love (Sketchfab), CC BY 4.0' }, // test track (dev only): the 28 km Nordschleife + Südschleife, raced on its model's own line; road map gzipped (55 MB raw)
+  lemans: { file: 'lemans', v: 5, light: 1, parts: 3, own: true, credit: 'Circuit de la Sarthe model by Dave Love (Sketchfab), CC BY 4.0' }, // the endurance circuit (dev only for now): no timing data, its racing line is the model's own (tools/circuit_line routed by its rubber marks)
   desert: { desert: true, credit: 'Sand Dunes by Helindu (Sketchfab), CC BY 4.0' } // the desert rally stage (rally.js): dunes, route, gates and bivouac made in the app
 };
 CIRCUIT_MODELS.desert2 = CIRCUIT_MODELS.desert3 = CIRCUIT_MODELS.desert; // the desert's other stages: the same dunes, their own route

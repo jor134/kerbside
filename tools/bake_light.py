@@ -19,20 +19,20 @@ for k in range(a.parts):
     for i, m in enumerate(mats):
         q = [p for p in pr if p['mat'] == i]; A = up = 0
         for p in q: v = p['P'][p['idx'].reshape(-1, 3)]; n = np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]); A += np.linalg.norm(n, axis=1).sum() / 2; up += np.abs(n[:, 1]).sum() / 2
-        m['ground'] = m['draw'] != 'cutout' and A > 400 and up / max(A, 1e-6) > 0.88 or m['draw'] != 'cutout' and up / max(A, 1e-6) > 0.7 and re.search('^grass|^sand|gravel', m['name'], re.I) is not None or m['draw'] == 'overlay' or (m['draw'] == 'cutout' and up / max(A, 1e-6) > 0.95); m['tex'] = -1
+        m['ground'] = m['draw'] != 'cutout' and A > 400 and up / max(A, 1e-6) > 0.88 or m['draw'] != 'cutout' and up / max(A, 1e-6) > 0.7 and re.search('^grass|^sand|gravel', m['name'], re.I) is not None or m['draw'] == 'overlay' or (m['draw'] == 'cutout' and up / max(A, 1e-6) > 0.95); m['tex'] = -1; m['wide'] = A > 120000 and up / A > 0.965 # big flat ground whatever its name
         if m['draw'] == 'cutout' and m['img'] is not None: m['tex'] = len(texs); texs.append(np.ascontiguousarray(np.asarray(m['img'].convert('RGBA'))[..., 3]))
         if m['ground']: print('ground:', m['name'])
     for p in pr: p['m'] = mats[p['mat']]; prims.append(p)
 V = []; UV = []; TX = []; CL = []; VN = []; CUT = []; OWN = []; off = 0
 for p in prims:
     ix = p['idx'].reshape(-1, 3); m = p['m']; n = len(ix); V.append(p['P'][ix].reshape(n, 9)); VN.append(p['N'][ix].reshape(n, 9)); UV.append(p['uv'][ix].reshape(n, 6)); OWN.append(ix + off); off += len(p['P'])
-    TX.append(np.full(n, m['tex'], np.int32)); terrain = m['ground'] and re.search('grass|grs|gravel|sand|^top[-_0-9]', m['name'], re.I) # lies on the ground: casts no shadow (models leave loose bits of it in the air)
+    TX.append(np.full(n, m['tex'], np.int32)); terrain = m['ground'] and (m['wide'] or re.search('grass|grs|gravel|sand|^top[-_0-9]', m['name'], re.I)) # lies on the ground: casts no shadow (models leave loose bits of it in the air)
     CL.append(np.full(n, 0 if m['draw'] == 'overlay' or (m['ground'] and m['draw'] == 'cutout') else 4 if terrain else 2 if m['ground'] else 1, np.int32)); CUT.append(np.full(n, m['draw'] == 'cutout', np.int32))
 cat = lambda L, t: np.ascontiguousarray(np.concatenate(L).astype(t)); V = cat(V, np.float32); VN = cat(VN, np.float32); UV = cat(UV, np.float32); TX = cat(TX, np.int32); CL = cat(CL, np.int32); CUT = cat(CUT, np.int32); OWN = cat(OWN, np.int64)
 tp = (ctypes.POINTER(ctypes.c_uint8) * max(1, len(texs)))(*[t.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8)) for t in texs]); tw = np.array([t.shape[1] for t in texs], np.int32); th = np.array([t.shape[0] for t in texs], np.int32)
 C.build(len(V), f_(V), f_(UV), i_(TX), i_(CL), tp, i_(tw), i_(th)); print(len(V), 'triangles,', off, 'corners, tree', round(time.time() - t0), 's', flush=True)
 # the ground map: the road and 45 m round it
-G = read_road(base + '.road.bin'); on = np.argwhere(G['sd'] <= 0); M = 45; c = G['cell']
+G = read_road(base + '.road.bin' + ('' if os.path.exists(base + '.road.bin') else '.gz')); on = np.argwhere(G['sd'] <= 0); M = 45; c = G['cell']
 x0 = G['x0'] + on[:, 1].min() * c - M; x1 = G['x0'] + on[:, 1].max() * c + M; z0 = G['z0'] + on[:, 0].min() * c - M; z1 = G['z0'] + on[:, 0].max() * c + M
 cell = max(x1 - x0, z1 - z0) / a.px; W = int((x1 - x0) / cell) & ~3; H = int((z1 - z0) / cell) & ~3; print('map', W, H, 'cell %.2f m' % cell)
 gx = ((x0 + (np.arange(W) + 0.5) * cell - G['x0']) / c - 0.5).astype(np.float32); gz = ((z0 + (np.arange(H) + 0.5) * cell - G['z0']) / c - 0.5).astype(np.float32)
