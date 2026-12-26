@@ -1554,7 +1554,7 @@ function skyInfo() {
   const spa = built.G.getObjectByName('spa'), d = desert.g && desert.g.group.getObjectByName('desert-sky');
   return `garage sky ${built.sky.visible ? 'on' : 'OFF'} (in ${built.sky.parent === built.G ? 'garage' : 'elsewhere'}), desert sky ${d ? (d.visible ? 'on' : 'OFF') : 'none'}, Spa ${spa ? (spa.visible ? 'SHOWN' : 'hidden') : 'not loaded'}, far ${KB.camera.far}`;
 }
-window.KBGarage = { frame, music: musicCtl, skyInfo, wallMenuPose, carGetIn, look: () => look_, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
+window.KBGarage = { seated: () => App.env === 'garage' && inCar(), frame, music: musicCtl, skyInfo, wallMenuPose, carGetIn, look: () => look_, startWindowPlacing, confirmWindow, canWindow, sessionEnded, setTeamColor, setAway, away, atPitwall, flatCam, lookBy, zoomBy, build: GARAGE_BUILD,
   recenterCar: () => { if (!inCar()) return; setSpot(seatSpotInCar()); if (built) built.carUI.anchor = null; },
   carDbg: () => { if (!built) return 'not built'; const P = built.carUI.panel, h = KB.xrHead(); return `in car ${inCar()} · shown ${carShown()} · panel ${P.visible ? 'on' : 'off'} in scene ${!!P.parent} · ${P.position.distanceTo(h).toFixed(2)} m from you`; },
   setLook, look: () => look_, seatAt, carSelect: carPanelSelect, uiSelect, inCar, getOutOfCar, seated: () => spot && spot.seat != null ? spot.seat : -1,
