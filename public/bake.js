@@ -1,4 +1,4 @@
-/* Baked light and shadow for the circuits that have it (CIRCUIT_MODELS light: Montreal, Monza). On unless switched off in the race menu. tools/bake_light.py works out beforehand what the sun and the
+/* Baked light and shadow for the circuits that have it (CIRCUIT_MODELS light). On unless switched off in the race menu. tools/bake_light.py works out beforehand what the sun and the
    open sky reach; this puts it on the circuit's own surfaces, so it costs the headset a lookup and no shadow drawing.
    <name>.light.bin.gz: 4 bytes for each corner of the model (sky, sun, is it on the ground map); <name>.light.jpg: the
    ground from above. Off = the materials are exactly as they were (their shaders are put back), so frame rates can be compared. */
