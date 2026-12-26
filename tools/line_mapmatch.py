@@ -7,7 +7,8 @@ from scipy.spatial import cKDTree
 rb,ptsf,out=sys.argv[1:4]
 g=open(rb,'rb').read(); nx,nz,cm,_=struct.unpack_from('<4i',g,0); x0,z0=struct.unpack_from('<2f',g,16); C=cm/100
 sd=np.frombuffer(g,'<i2',nx*nz,32).reshape(nz,nx)/10
-sk=skeletonize(sd<=0)
+W=np.frombuffer(g,np.uint8,nx*nz,32+4*nx*nz).reshape(nz,nx) if _==1 else np.zeros((nz,nx),np.uint8)  # the model's walls: never traced through (Monaco's hairpin)
+sk=skeletonize((sd<=0)&(W==0))
 from scipy import ndimage as _nd
 _l,_n=_nd.label(sk,structure=np.ones((3,3))); sk=_l==(1+int(np.argmax(np.bincount(_l.ravel())[1:])))  # the main road only: stray bits of surface can't be joined to anything
 ks,is_=np.nonzero(sk); n=len(ks); idx=-np.ones(sk.shape,int); idx[ks,is_]=np.arange(n)

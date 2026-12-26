@@ -93,6 +93,26 @@ function makeSim(THREE) {
   }
 
   // Speed the circuit allows at each point, and a racing line that cuts to the inside of corners.
+  // Where a computer car may put its middle, on a circuit whose road edges are known (index.html tr.edge): a car's half
+  // width and a bit in from each edge, the edges evened out along the lap so it never has to jump sideways.
+  function roadBand(tr) {
+    const N = tr.N, E = tr.edge, seg = tr.length / N, IN = 1.25, k1 = Math.max(1, Math.round(5 / seg)), k2 = Math.max(1, Math.round(14 / seg)), lo = new Float32Array(N), hi = new Float32Array(N), a = new Float32Array(N), b = new Float32Array(N);
+    for (let i = 0; i < N; i++) { let l = -99, h = 99; for (let k = -k1; k <= k1; k++) { const j = (i + k + N) % N; l = Math.max(l, E.lo[j]); h = Math.min(h, E.hi[j]); } l += IN; h -= IN; if (l > h - 0.4) { const m = (l + h) / 2; l = m - 0.2; h = m + 0.2; } a[i] = l; b[i] = h; }
+    for (let i = 0; i < N; i++) { let l = 0, h = 0; for (let k = -k2; k <= k2; k++) { const j = (i + k + N) % N; l += a[j]; h += b[j]; } lo[i] = l / (2 * k2 + 1); hi[i] = h / (2 * k2 + 1); }
+    return { lo, hi };
+  }
+  // The racing line inside that: the smoothest way round, as offsets from the lap's line, and how tightly it turns.
+  function roadLine(tr, B, line) {
+    const N = tr.N, seg = tr.length / N, L = Float32Array.from(line, (v, i) => clamp(v + (B.lo[i] + B.hi[i]) / 2, B.lo[i], B.hi[i])), X = i => tr.pts[i].x + tr.nrm[i].x * L[i], Z = i => tr.pts[i].z + tr.nrm[i].z * L[i];
+    for (let it = 0; it < 400; it++) for (let i = 0; i < N; i++) {
+      const p = (i - 1 + N) % N, q = (i + 1) % N, pp = (i - 2 + N) % N, qq = (i + 2) % N;
+      const tx = it < 200 ? (X(p) + X(q)) / 2 : (4 * (X(p) + X(q)) - X(pp) - X(qq)) / 6, tz = it < 200 ? (Z(p) + Z(q)) / 2 : (4 * (Z(p) + Z(q)) - Z(pp) - Z(qq)) / 6;
+      L[i] = clamp(L[i] + 0.6 * ((tx - X(i)) * tr.nrm[i].x + (tz - Z(i)) * tr.nrm[i].z), B.lo[i], B.hi[i]);
+    }
+    const kap = new Float32Array(N), w = Math.max(1, Math.round(7 / seg));
+    for (let i = 0; i < N; i++) { const a = (i - w + N) % N, b = (i + w) % N, h1 = Math.atan2(X(i) - X(a), Z(i) - Z(a)), h2 = Math.atan2(X(b) - X(i), Z(b) - Z(i)), d = Math.hypot(X(b) - X(i), Z(b) - Z(i)) + Math.hypot(X(i) - X(a), Z(i) - Z(a)); kap[i] = Math.abs(wrapA(h2 - h1)) / Math.max(1, d / 2); }
+    return { line: L, kap };
+  }
   function buildProfile(tr, ph) {
     ph = ph || PH; const TOP = ph.top || VTOP;
     const N = tr.N, seg = tr.length / N, raw = new Float32Array(N), kap = new Float32Array(N);
@@ -101,6 +121,14 @@ function makeSim(THREE) {
       raw[i] = Math.abs(Math.atan2(a.z * b.x - a.x * b.z, a.x * b.x + a.z * b.z)) / (2 * seg);
     }
     for (let i = 0; i < N; i++) { let m = 0; for (let k = -2; k <= 2; k++) m = Math.max(m, raw[(i + k + N) % N]); kap[i] = m; } // tightest nearby
+    const line0 = new Float32Array(N), line = new Float32Array(N); // the line it drives, metres to the left of the lap's line
+    for (let i = 0; i < N; i++) line0[i] = Math.sign(tr.curv[i]) * Math.min(4.5, kap[i] * 300);
+    for (let i = 0; i < N; i++) { let s = 0; for (let k = -12; k <= 12; k++) s += line0[(i + k + N) % N]; line[i] = s / 25; }
+    const band = tr.edge && !tr.open ? roadBand(tr) : null;
+    if (band) { // the road's real edges are known: a line that stays on it, and speeds for the turns that line really makes
+      const r = roadLine(tr, band, line); line.set(r.line);
+      for (let i = 0; i < N; i++) { let m = 0; for (let k = -2; k <= 2; k++) m = Math.max(m, r.kap[(i + k + N) % N]); kap[i] = m; }
+    }
     const vmax = new Float32Array(N);
     // (the race cars' grip grows with downforce; a rally vehicle's on sand doesn't: v = sqrt(grip / curvature))
     for (let i = 0; i < N; i++) vmax[i] = ph === PH ? (kap[i] > 0.0043 ? Math.min(VTOP, Math.sqrt(14 / (kap[i] - 0.0042))) : VTOP) : Math.min(TOP, Math.sqrt(ph.lat(0) * 0.9 / Math.max(1e-5, kap[i])));
@@ -112,10 +140,7 @@ function makeSim(THREE) {
       const i = k % N, j = (k + 1) % N, lim = Math.sqrt(vmax[i] * vmax[i] + 2 * Math.max(0.4, ph.eng(vmax[i]) - ph.drag(vmax[i])) * seg);
       if (vmax[j] > lim) vmax[j] = lim;
     }
-    const lineRaw = new Float32Array(N), line = new Float32Array(N);
-    for (let i = 0; i < N; i++) lineRaw[i] = Math.sign(tr.curv[i]) * Math.min(4.5, kap[i] * 300);
-    for (let i = 0; i < N; i++) { let s = 0; for (let k = -12; k <= 12; k++) s += lineRaw[(i + k + N) % N]; line[i] = s / 25; }
-    return { vmax, line, seg, kap, vplan: planSpeeds(vmax, N, seg, kap, ph) };
+    return { vmax, line, band, seg, kap, vplan: planSpeeds(vmax, N, seg, kap, ph) };
   }
   const profIdx = (P, tr, s) => Math.floor((((s % tr.length) + tr.length) % tr.length) / P.seg) % tr.N;
 
@@ -202,7 +227,7 @@ function makeSim(THREE) {
     if (open && tr.blocks) bump(c, tr.blocks);
     // the circuit model's own walls where it has them (index.html loadCircuitModel), else an invisible barrier at the edge
     // of the run-off; the car's body is about a metre either side of its centre
-    const wall = open || pitZone ? Infinity : tr.walls ? (pr.lat > 0 ? tr.walls.L[pr.i] : tr.walls.R[pr.i]) - 1 : WALL;
+    const wall = open || pitZone || c.onBand ? Infinity : tr.walls ? (pr.lat > 0 ? tr.walls.L[pr.i] : tr.walls.R[pr.i]) - 1 : WALL;
     if (off > wall) { // bounce back off it
       const n = tr.nrm[pr.i], sg = Math.sign(pr.lat), ex = off - wall + (tr.walls ? 0.3 : 0);
       c.x -= n.x * sg * ex; c.z -= n.z * sg * ex;
@@ -317,6 +342,9 @@ function makeSim(THREE) {
     const L = tr.length, i = profIdx(P, tr, ai.dist), VP = P.vplan || P.vmax;
     // speed it wants: the plan a little ahead (so it brakes in time), scaled by skill
     const sa = ai.dist + Math.max(0, ai.v) * 0.35, ia = profIdx(P, tr, sa), sw = (((sa % L) + L) % L) / P.seg, fr = sw - Math.floor(sw), j = (ia + 1) % tr.N;
+    // on the road (P.band: how far left and right its middle may go): running wide, it lifts until it's back in
+    const band = P.band, inB = (v, k, m = 0) => band ? clamp(v, band.lo[k] - m, band.hi[k] + m) : v;
+    const over = band ? Math.max(band.lo[i] - ai.lat, ai.lat - band.hi[i]) : -9;
     let vt = (VP[ia] + (VP[j] - VP[ia]) * fr) * ai.skill * Math.sqrt(ai.tyreG || 1); // worn tyres: slower through the corners
     // its pit stop: on its lap, into the lane, the limiter, stop at the box
     const pit = ai.pitOn ? tr.pit : null;
@@ -329,6 +357,7 @@ function makeSim(THREE) {
     if (ai.mT <= 0) { ai.mT = 3 + Math.random() * 5; ai.over = 1 + lv.err * Math.random() * Math.random(); ai.wobT = (Math.random() * 2 - 1) * lv.wob; }
     ai.wob = (ai.wob || 0) + ((ai.wobT || 0) - (ai.wob || 0)) * Math.min(1, dt * 0.6);
     if (VP[ia] < VTOP * 0.8) vt *= ai.over || 1; // too quick into this corner
+    if (over > 0.3 && ai.v > 8) vt = Math.max(8, vt * (1 - Math.min(0.4, (over - 0.3) * 0.35)));
     let lead = null, gap = 40;
     for (const o of others) {
       if (o === ai) continue;
@@ -338,9 +367,10 @@ function makeSim(THREE) {
     ai.laneT = Math.max(0, (ai.laneT || 0) - dt);
     if (lead && lead.v < ai.v + (lv.agg ? 3 : 0.5)) {
       if (!ai.laneT) { // look for a gap beside the car ahead and move over
-        const want = clamp(lead.lat + (lead.lat >= P.line[i] ? -3.4 : 3.4), -5.5, 5.5);
+        const side = lead.lat >= P.line[i] ? -3.4 : 3.4, fits = v => !band || v > band.lo[i] - 0.1 && v < band.hi[i] + 0.1;
+        const want = band ? (fits(lead.lat + side) ? lead.lat + side : lead.lat - side) : clamp(lead.lat + side, -5.5, 5.5);
         const free = others.every(o => o === ai || Math.abs(wrapD(o.dist - ai.dist, L)) > 10 || Math.abs(o.lat - want) > 2.4);
-        if (free && (lv.agg || gap > 18)) { ai.laneTarget = want; ai.laneT = 3.5; }
+        if (free && fits(want) && (lv.agg || gap > 18)) { ai.laneTarget = want; ai.laneT = 3.5; }
       }
       // tuck in behind at a steady gap, fading in as the cars overlap sideways (an on/off switch made it twitch)
       const ov = clamp((3.2 - Math.abs((ai.laneT ? ai.laneTarget : ai.lat) - lead.lat)) / 1.2, 0, 1);
@@ -360,10 +390,13 @@ function makeSim(THREE) {
     for (const o of others) {
       if (o === ai) continue;
       const d = wrapD(o.dist - ai.dist, L), dl = ai.lat - o.lat, room = (o.isPlayer ? 3.0 : 2.6) + (lv.agg ? -0.3 : 0.6);
-      if (Math.abs(d) < 7 && Math.abs(dl) < room) tLat = clamp(o.lat + (dl >= 0 ? room : -room), -6, 6);
+      if (Math.abs(d) < 7 && Math.abs(dl) < room) tLat = band ? o.lat + (dl >= 0 ? room : -room) : clamp(o.lat + (dl >= 0 ? room : -room), -6, 6);
     }
-    ai.tLat = ai.tLat == null ? tLat : ai.tLat + clamp(tLat - ai.tLat, -2.5 * dt, 2.5 * dt); // drift across, never snap
-    const Ld = Math.max(10, ai.v * 0.6), sAim = ai.dist + Ld;
+    tLat = inB(tLat, i);
+    const Ld = Math.max(band ? 7 : 10, ai.v * (band ? 0.45 : 0.6)), sAim = ai.dist + Ld;
+    if (band) { // it steers for the line further on, plus however far off the line it wants to be (passing, making room), kept on the road there
+      const k = profIdx(P, tr, sAim), dv = tLat - P.line[i]; ai.dv = ai.dv == null ? dv : ai.dv + clamp(dv - ai.dv, -2.5 * dt, 2.5 * dt); ai.tLat = inB(P.line[k] + ai.dv, k);
+    } else ai.tLat = ai.tLat == null ? tLat : ai.tLat + clamp(tLat - ai.tLat, -2.5 * dt, 2.5 * dt); // drift across, never snap
     if (pit && pIn != null && pIn > Ld && pIn < 400) ai.tLat = ai.tLat + clamp(pit.side * 5.5 - ai.tLat, -2.5 * dt, 2.5 * dt); // over to the pit side
     if (pit && ai.inPit) pitPoint(pit, ai.pitA + Ld, aimT);
     else if (pit && pIn != null && pIn <= Ld && pIn > -60) pitPoint(pit, Ld - pIn, aimT);
@@ -383,12 +416,22 @@ function makeSim(THREE) {
     if (ai.inPit && !ai.boxed && err < 0) { thr = 0; brk = Math.max(brk, clamp(-err / 2, 0, 1)); } // stopping at the box: on the brakes properly
     ai.thr = (ai.thr || 0) + clamp(thr - (ai.thr || 0), -dt * 6, dt * 4);
     ai.brk = (ai.brk || 0) + clamp(brk - (ai.brk || 0), -dt * 6, dt * 5);
+    ai.onBand = !!band; // held on the road by its edges (below), which stop short of the walls
     stepCar(ai, { steer, throttle: ai.thr, brake: ai.brk }, dt, tr);
     // How far off the road a rival can run: beginners into the run-off (11 m out from the middle), amateurs over the kerbs
     // (9 m), pros not past the white line (7.6 m). Past that it is eased back towards the road, losing speed and turning
     // back along it, instead of ploughing on into the scenery and being popped back on the track later.
+    // Where the road's edges are known, every level stays on it: past the edge it is held back and scrubs off speed.
     const wide = lv.wide || 9, aOff = Math.abs(ai.lat);
-    if (aOff > wide && !ai.pitZone && !(pIn != null && pIn < 80)) {
+    if (band) {
+      const k = profIdx(P, tr, ai.dist), past = Math.max(band.lo[k] - 0.5 - ai.lat, ai.lat - band.hi[k] - 0.5);
+      if (past > 0 && !ai.pitZone && !(pIn != null && pIn < 80)) {
+        const n = tr.nrm[ai.hint], sg = ai.lat > band.hi[k] ? 1 : -1, ex = past * Math.min(1, dt * 9);
+        ai.x -= n.x * sg * ex; ai.z -= n.z * sg * ex; ai.lat -= sg * ex;
+        const ty = Math.atan2(tr.tan[ai.hint].x, tr.tan[ai.hint].z); if (wrapA(ai.h - ty) * sg > 0) ai.h = wrapA(ai.h + wrapA(ty - ai.h) * Math.min(1, dt * 4));
+        ai.v *= 1 - Math.min(0.5, dt * 0.8);
+      }
+    } else if (aOff > wide && !ai.pitZone && !(pIn != null && pIn < 80)) {
       const n = tr.nrm[ai.hint], sg = Math.sign(ai.lat), k = Math.min(1, dt * 5), ex = (aOff - wide) * k;
       ai.x -= n.x * sg * ex; ai.z -= n.z * sg * ex; ai.lat -= sg * ex;
       const ty = Math.atan2(tr.tan[ai.hint].x, tr.tan[ai.hint].z);
@@ -699,6 +742,10 @@ window.KBDriveTrackChanged = reshaped => {
       if (!c) continue; const p = new THREE.Vector3(), pose = Sim.poseAt(tr, c.dist, c.lat || 0, p);
       c.x = p.x; c.z = p.z; c.h = pose.yaw; c.hint = pose.i; c.prevS = ((c.dist % tr.length) + tr.length) % tr.length;
     }
+  }
+  else if (tr.edge && D.prof && !D.prof.band) { // the circuit model has arrived with the road's edges: plan again with them
+    D.profs = {}; D.prof = Sim.buildProfile(tr); for (const c of [D.player, ...(D.ais || [])]) if (c && c.veh && c.vk) c.prof = profFor(c.veh);
+    if (D.player && D.player.vk) D.prof = D.player.prof;
   }
   for (const c of [D.player, ...(D.ais || [])]) if (c && c.prevS != null) c.y = Sim.carY(tr, c, c.prevS);
   layoutBoards(true);

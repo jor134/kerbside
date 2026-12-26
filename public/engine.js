@@ -1,5 +1,5 @@
-/* Race-car engine sound, shared by every part of Pitside: the recorded F1 loop (sfx/engine_f1.mp3, the same recording as
-   You Can't Hide's Grand Prix map; see sfx/CREDITS.md). Three users:
+/* Race-car engine sound, shared by every part of Pitside: the recorded loop (sfx/engine_car.mp3, made by
+   tools/engine_loop.py; see sfx/CREDITS.md). Three users:
    - your own car when you drive (KBEngine.player: in your head, pitch from the revs, louder on the throttle)
    - the cars around you: bots and friends when you drive, the live field going past the garage on the straight, and the
      little cars racing on the circuit table (KBEngine.pool: the nearest few each get a voice, placed where the car is,
@@ -11,7 +11,7 @@ window.KBEngine = (() => {
   // each sound: the file, its lead-in and loop length, the revs it was recorded at, and how the cars around you pitch it
   // (rate pb at a standstill, pb + ps at 85 m/s). The rally loop is a rally car at idle: pitched up for the revs.
   const SETS = {
-    f1: { file: 'sfx/engine_f1.mp3', pad: 0.25, len: 16, rpm: 10400, pb: 0.62, ps: 0.5 },
+    f1: { file: 'sfx/engine_car.mp3?v=1', pad: 0.25, len: 9.6543, rpm: 11000, pb: 0.56, ps: 0.52 }, // his recording (Dec 2026), its pull through one gear evened out at 410 Hz; at full revs it is where the recording itself tops out
     rally: { file: 'sfx/engine_rally.mp3?v=1', pad: 0.1, len: 4.806, rpm: 4350, pb: 1.12, ps: 1.32 } // revs about a fifth higher than first set
   };
   const bufs = {}, loading = {};

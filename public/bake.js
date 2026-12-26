@@ -14,6 +14,7 @@
     const h2 = new Uint8Array(b, 0, 2); if (h2[0] === 0x1f && h2[1] === 0x8b) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     if (cur !== c) return;
     const dv = new DataView(b), n = dv.getInt32(4, true), w = dv.getInt32(8, true), h = dv.getInt32(12, true), x0 = dv.getFloat32(16, true), z0 = dv.getFloat32(20, true), cell = dv.getFloat32(24, true);
+    c.toMap = new THREE.Matrix4().set(1 / (w * cell), 0, 0, -x0 / (w * cell), 0, 1, 0, 0, 0, 0, 1 / (h * cell), -z0 / (h * cell), 0, 0, 0, 1); // the model's metres to a place on the ground map
     c.sunM = [28, 32, 36].map(o => dv.getFloat32(o, true));
     const list = c.group.children.filter(m => m.isMesh && m.name !== 'fillGround'); let t = 0; for (const m of list) t += m.geometry.attributes.position.count;
     if (t !== n) throw new Error(`made for another version of the model (${n} corners, the model has ${t})`);
@@ -63,8 +64,16 @@
   }
   window.KBBake = {
     on, apply,
-    attach(base, v, group, F) { cur = { base, v, group, F, map: null }; return apply(); },
-    clear() { if (cur && cur.map) cur.map.dispose(); cur = null; },
+    attach(base, v, group, F, real) { cur = { base, v, group, F, real, map: null }; return apply(); },
+    clear() { if (cur && cur.map) cur.map.dispose(); cur = null; if (window.KBShadeU) { KBShadeU.kbsOn.value = 0; KBShadeU.kbsMap.value = null; } },
+    // before each drawing: where things in the scene are on the ground map (index.html shadeCompile). The headset draws the
+    // circuit in modelGroup, the screen cameras the life-size copy (layer REAL): each has its own place in the world
+    shade(cam) {
+      const U = window.KBShadeU, c = cur; if (!U) return;
+      const go = !!(c && c.on && c.map && window.KBDrive && KBDrive.active), g = go && ((cam.layers.mask & 1) ? c.group : c.real || c.group);
+      U.kbsOn.value = go ? 1 : 0; if (!go) return;
+      U.kbsMap.value = c.map; U.kbsM.value.copy(g.matrixWorld).invert().premultiply(c.toMap);
+    },
     has: () => !!cur && !cur.bad, busy: () => !!(cur && cur.busy),
     toggle() { const w = !on(); try { localStorage.setItem('ps_bake', w ? '1' : '0'); } catch (e) {} apply(); return w; },
     // which way the baked sun shines on the circuit as it lies in the world (null: not in use): the live sun is turned to match

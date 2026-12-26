@@ -6,7 +6,7 @@
 <title>Pitside</title>
 <meta name="description" content="A racing fan hangout: race the real-world circuits with friends, follow live races on a 3D circuit, watch together and play poker.">
 <meta name="theme-color" content="#20262B">
-<script src="boot.js?v=6"></script><script src="unlock.js?v=27" defer></script><script src="pitlane.js?v=3" defer></script><script src="bake.js?v=2" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
+<script src="boot.js?v=6"></script><script src="unlock.js?v=27" defer></script><script src="pitlane.js?v=3" defer></script><script src="bake.js?v=3" defer></script><!-- store app: asks for mixed reality at once and shows a loading card until the app is ready -->
 <script>
 (function fitCanvasText() { // no text on a canvas (headset windows, signs, screens) may run off its edges: squeeze it to fit instead
   const P = CanvasRenderingContext2D.prototype;
@@ -608,9 +608,24 @@ function applyGloss(m) {
   const env = on && refl > 0 ? envMap : null; if (m.envMap !== env) { m.envMap = env; m.needsUpdate = true; }
   m.reflectivity = refl;
 }
+// Cars, cockpit and hands in the shade: anything made with KBMat looks up the circuit's baked light (bake.js) where it is,
+// so a car darkens as it drives under a bridge or a tree. One switch for all of them (on: driving, with baked light in place).
+const shadeU = window.KBShadeU = { kbsOn: { value: 0 }, kbsM: { value: new THREE.Matrix4() }, kbsMap: { value: null } };
+function shadeCompile(sh) {
+  Object.assign(sh.uniforms, shadeU);
+  sh.vertexShader = 'uniform highp mat4 kbsM; varying highp vec2 vKbs;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+	{ highp vec4 kw = vec4(transformed, 1.0);
+	#ifdef USE_INSTANCING
+	kw = instanceMatrix * kw;
+	#endif
+	vKbs = (kbsM * (modelMatrix * kw)).xz; }`);
+  sh.fragmentShader = 'uniform float kbsOn; uniform sampler2D kbsMap; varying highp vec2 vKbs;\n' + sh.fragmentShader.replace('#include <envmap_fragment>', `#include <envmap_fragment>
+	if (kbsOn > 0.5) { vec2 ke = step(vec2(0.0), vKbs) * step(vKbs, vec2(1.0)); float kl = mix(1.0, texture2D(kbsMap, vKbs).r, ke.x * ke.y);
+		outgoingLight = (outgoingLight - totalEmissiveRadiance) * mix(vec3(0.37, 0.39, 0.43), vec3(1.04, 1.02, 1.0), kl) + totalEmissiveRadiance; }`);
+}
 function KBMat(params, gloss) {
   const m = new THREE.MeshPhongMaterial(Object.assign({ combine: THREE.AddOperation }, params));
-  m.userData.gloss = gloss || 'satin'; applyGloss(m); glossMats.push(m); return m;
+  m.userData.gloss = gloss || 'satin'; m.onBeforeCompile = shadeCompile; applyGloss(m); glossMats.push(m); return m;
 }
 window.KBMat = KBMat;
 function setGloss(on) { App.gloss = !!on; store.set('gloss', App.gloss); glossMats.forEach(applyGloss); const cb = document.getElementById('glossChk'); if (cb) cb.checked = App.gloss; }
@@ -618,6 +633,7 @@ function setGloss(on) { App.gloss = !!on; store.set('gloss', App.gloss); glossMa
 const hemi = new THREE.HemisphereLight(0xe4edf3, 0x46553f, 0.95); hemi.layers.enableAll(); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 0.85); sun.position.set(0.5, 1, 0.35); sun.layers.enableAll(); scene.add(sun);
 
+scene.onBeforeRender = (r, s, cam) => { if (window.KBBake) KBBake.shade(cam); }; // cars in the shade: which copy of the circuit this camera draws
 const modelGroup = new THREE.Group(); scene.add(modelGroup);
 const realWorld = new THREE.Group(); scene.add(realWorld);
 
@@ -1906,8 +1922,8 @@ const CIRCUIT_MODELS = {
   70: { file: 'yasmarina', v: 11, light: 1, fill: 0x545938, parts: 2, follow: true, credit: 'Yas Marina Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
   9: { file: 'austin', v: 8, light: 1, fill: 0x38441d, parts: 2, credit: 'Circuit of the Americas model by Dave Love (Sketchfab), CC BY 4.0' },
   61: { file: 'singapore', v: 3, light: 1, parts: 2, follow: true, fill: 0x494740, credit: 'Marina Bay Street Circuit model by Dave Bored (Tyler_Dave, Sketchfab), CC BY 4.0' }, // an older layout (the bay section before 2023): race its line
-  46: { file: 'suzuka', v: 3, light: 1, parts: 2, fill: 0x6a7039, snap: true, credit: 'Suzuka Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
-  22: { file: 'monaco', v: 5, light: 1, parts: 2, credit: 'Circuit de Monaco model by SidewalkNZ (Sketchfab), CC BY 4.0' }, // no fill ground (it stood up through the walls as grey slabs); buildings faced with windows (tools/glb_patch.py --facade)
+  46: { file: 'suzuka', v: 3, light: 1, parts: 2, fill: 0x6a7039, follow: true, credit: 'Suzuka Circuit model by Dave Love (Sketchfab), CC BY 4.0' },
+  22: { file: 'monaco', v: 5, light: 1, parts: 2, follow: true, credit: 'Circuit de Monaco model by SidewalkNZ (Sketchfab), CC BY 4.0' }, // no fill ground (it stood up through the walls as grey slabs); buildings faced with windows (tools/glb_patch.py --facade)
   14: { file: 'interlagos', v: 7, light: 1, parts: 2, follow: true, credit: 'Interlagos circuit model by Dave Love (Sketchfab), CC BY 4.0' }, // no fill ground: the road grid's heights caught the banks' tops, so it stood up through them as olive slabs
   23: { file: 'montreal', v: 7, light: 1, fill: 0x535a2d, credit: 'Circuit Gilles Villeneuve model by Dave Love (Sketchfab), CC BY 4.0' },
   7: { file: 'spa', v: 6, light: 1, fill: 0x445238, parts: 2, credit: 'Circuit de Spa-Francorchamps model by Dave Love (Sketchfab), CC BY 4.0' },
@@ -2238,6 +2254,26 @@ async function loadCircuitModel(tr) {
       let near = 0; for (let i = 0; i < tr.N; i++) if (L[i] < 60 || R[i] < 60) near++;
       KBLog(`circuit model: walls beside ${Math.round(near / tr.N * 100)}% of the lap`);
     }
+    // the road's edges: how far the tarmac runs either side of the line at each point (+ left), up to any wall. The
+    // timing line can run to one side of the model's road or off it (Monaco), so both edges may be on the same side.
+    // The computer cars keep between them (drive.js roadBand).
+    if (!tr.rally) {
+      const N = tr.N, st = 0.5, R = 18, z = R / st, lo = new Float32Array(N), hi = new Float32Array(N), ok = new Uint8Array(N); let pm = 0;
+      for (let q = 0; q < 2 * N; q++) { // twice round, so the first points know where the road was before them
+        const i = q % N, p = tr.pts[i], n = tr.nrm[i], on = [];
+        for (let k = -z; k <= z; k++) { const [mx, mz] = F.toModel(p.x + n.x * k * st, p.z + n.z * k * st); on.push(G.sdAt(mx, mz) <= 0 && !(G.walls && G.wallAt(mx, mz))); }
+        for (let k = 1; k < on.length - 1; k++) if (!on[k] && on[k - 1] && on[k + 1]) on[k] = true;
+        const runs = []; let a = -1; on.forEach((v, k) => { if (v && a < 0) a = k; if ((!v || k === on.length - 1) && a >= 0) { const e = v ? k : k - 1; if ((e - a) * st >= 4) runs.push([(a - z) * st, (e - z) * st]); a = -1; } });
+        ok[i] = 0; if (!runs.length) continue;
+        const gap = (r, x) => x < r[0] ? r[0] - x : x > r[1] ? x - r[1] : 0, r = runs.reduce((b, c) => gap(c, 0) + gap(c, pm) * 1.5 < gap(b, 0) + gap(b, pm) * 1.5 ? c : b);
+        lo[i] = r[0]; hi[i] = r[1];
+        if (hi[i] - lo[i] > 15) { const m = Math.min(hi[i] - 7.5, Math.max(lo[i] + 7.5, pm)); lo[i] = m - 7.5; hi[i] = m + 7.5; } // a wide apron or the pit lane alongside: the road's own width of it
+        pm = pm * 0.6 + (lo[i] + hi[i]) / 2 * 0.4; ok[i] = 1;
+      }
+      let miss = 0; for (let i = 0; i < N; i++) if (!ok[i]) { miss++; let a = 1; while (a < N && !ok[(i - a + N) % N]) a++; let b = 1; while (b < N && !ok[(i + b) % N]) b++; const A = (i - a + N) % N, B = (i + b) % N, u = a / (a + b); if (a >= N) { lo[i] = -5; hi[i] = 5; } else { lo[i] = lo[A] + (lo[B] - lo[A]) * u; hi[i] = hi[A] + (hi[B] - hi[A]) * u; } }
+      tr.edge = { lo, hi };
+      let w = 0; for (let i = 0; i < N; i++) w += hi[i] - lo[i]; KBLog(`circuit model: road edges found, ${(w / N).toFixed(1)} m wide on average${miss ? ', guessed at ' + miss + ' of ' + N + ' points' : ''}`);
+    }
     // the pit lane for pit stop races (pitlane.js): the model's own where its road map has one, else one of our own
     if (window.KBPitLane && !tr.rally) {
       const t1 = performance.now(); tr.modelFit = F; tr.modelGrid = G; tr.pit = KBPitLane(tr, G, F, pitMarks.get(tr.circuitKey) || conf.pit);
@@ -2289,7 +2325,7 @@ async function loadCircuitModel(tr) {
     const real = group.clone(); real.matrixAutoUpdate = false; real.matrix.copy(M); onLayer(real, REAL);
     CM.model = group; CM.real = real; CM.fit = F;
     if (conf.light && window.KBBake) { // baked light and shadow (bake.js): behind the loading screen, but a slow or missing file never holds the circuit up
-      await Promise.race([KBBake.attach(base, conf.light, group, F).catch(() => {}), new Promise(r => setTimeout(r, 8000))]);
+      await Promise.race([KBBake.attach(base, conf.light, group, F, real).catch(() => {}), new Promise(r => setTimeout(r, 8000))]);
       if (gen !== CM.gen) return;
     }
     // the flat green ground goes 2 m under the model's lowest point. Measured with every part's full chain of
@@ -4631,7 +4667,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
   const s2 = document.createElement('script'); s2.src = 'screen.js?v=' + SCREEN_VER; s2.async = true; document.head.appendChild(s2);
 })();
 (function loadEngine() { // race-car engine sound for your car, the cars around you, the garage straight and the table
-  const sc = document.createElement('script'); sc.src = 'engine.js?v=5'; document.head.appendChild(sc);
+  const sc = document.createElement('script'); sc.src = 'engine.js?v=6'; document.head.appendChild(sc);
 })();
 (function loadWeather() { // circuit weather: menu section, table sign, alerts
   const sc = document.createElement('script'); sc.src = 'forecast-panel.js?v=4'; sc.async = true; document.head.appendChild(sc);
@@ -4640,7 +4676,7 @@ window.addEventListener('error', e => { if (/rally\.js/.test(e.filename || '')) 
 window.KB_RACE_PAID = true;
 // free racing for everyone until this moment (Friday Dec 11 2026, 1 pm Toronto time); after it, racing needs Pitside Pass again
 window.KB_RACE_FREE_UNTIL = 0; // no free period: racing needs Pitside Pass (Montreal solo is free, drive.js FREE_SOLO_CIRCUIT)
-const DRIVE_VER = '99'; // bump whenever drive.js changes, so devices don't keep an old copy
+const DRIVE_VER = '100'; // bump whenever drive.js changes, so devices don't keep an old copy
 let driveLoading = null;
 function loadDrive() {
   if (window.KBDrive) return Promise.resolve();
